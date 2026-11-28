@@ -95,6 +95,19 @@ On **`test-dev` Production** (dev database), set each variable separately when t
 
 Register with Sadad: callback `…/api/payments/callback`, webhook `…/api/payments/webhook`. Live Production uses `SADAD_PUBLIC_ORIGIN=https://order.sushinaa.qa` and the same callback/webhook paths on that host. Do not put a live key on Production until sandbox sign-off. Local/CI keeps `PAYMENT_PROVIDER` unset or `mock`.
 
+## Error monitoring (Sentry)
+
+**Live site only** (`menu` / `order` / `admin` on production). Local work and `test-dev` never send errors — by design, not only by missing keys.
+
+In Sentry (AM Labs), the project is **Sushinaa**. Emails say things like “Something went wrong on Sushinaa” — plain language for the team, not engineering jargon.
+
+App code uses `src/observability/`; the Sentry SDK stays under `src/observability/vendors/sentry/`.
+
+| Variable | Where | Notes |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | **`sushinaa-menu` Production only** | Do not set on `test-dev`, Preview, or local `.env`. |
+| `SENTRY_AUTH_TOKEN` | **`sushinaa-menu` Production build only** | For readable error locations. Never `NEXT_PUBLIC`. Never on `test-dev`. |
+
 ## Guard
 
 `src/instrumentation.ts` and `initDb()` check the database once at startup.
