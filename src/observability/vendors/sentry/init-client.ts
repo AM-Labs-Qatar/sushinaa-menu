@@ -1,6 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
 import { OBSERVABILITY_TUNNEL_PATH } from "@/observability/tunnel";
-import { captureRouterTransitionStart } from "@/observability/vendors/sentry/capture";
 import { sentrySharedInitFields } from "@/observability/vendors/sentry/shared-init";
 
 export function initClientObservability() {
@@ -13,4 +12,5 @@ export function initClientObservability() {
   });
 }
 
-export { captureRouterTransitionStart as onRouterTransitionStart };
+/** Client-only Next router hook — not available on the edge SDK entry. */
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
