@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import './reset-rate';
 import {admin} from './admin';
 
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});

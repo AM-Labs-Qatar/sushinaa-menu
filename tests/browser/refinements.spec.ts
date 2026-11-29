@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import { admin } from './admin';
+import './reset-rate';
+import { admin, adminOrdersNav, openAdminNav } from './admin';
 
 test.use({ viewport: { width: 390, height: 844 } });
 const headers = (origin: string) => ({ Origin: origin });
@@ -87,7 +88,7 @@ test('sound is enabled by default, can be muted, and remembers the mute', async 
       return play.call(this).catch(()=>undefined);
     };
   });
-  await login(page.request,baseURL!); await page.goto('/admin'); await page.getByRole('button',{name:'Orders',exact:true}).click();
+  await login(page.request,baseURL!); await page.goto('/admin'); await openAdminNav(page); await adminOrdersNav(page).click();
   await expect(page.getByRole('button',{name:'Sound on',exact:true})).toHaveAttribute('aria-pressed','true');
   // Complete the baseline poll before creating an order in a separate customer session.
   await page.waitForTimeout(500);
@@ -96,7 +97,7 @@ test('sound is enabled by default, can be muted, and remembers the mute', async 
   await expect.poll(()=>page.evaluate(()=>(window as Window & { __chimes?: number }).__chimes ?? 0),{timeout:22000}).toBeGreaterThan(0);
   await page.getByRole('button',{name:'Sound on',exact:true}).click();
   await expect(page.getByRole('button',{name:'Enable sound',exact:true})).toHaveAttribute('aria-pressed','false');
-  await page.reload(); await page.getByRole('button',{name:'Orders',exact:true}).click();
+  await page.reload(); await openAdminNav(page); await adminOrdersNav(page).click();
   await expect(page.getByRole('button',{name:'Enable sound',exact:true})).toHaveAttribute('aria-pressed','false');
   await page.getByRole('button',{name:'Enable sound',exact:true}).click();
   await expect(page.getByRole('button',{name:'Sound on',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -146,7 +147,8 @@ test('CMS Print ticket waits for receipt assets and prints the isolated 80mm doc
   });
   const id=await order(page.request,baseURL!);
   await login(page.request,baseURL!); await page.goto('/admin');
-  await page.getByRole('button',{name:'Orders',exact:true}).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   await page.locator(`[data-order-id="${id}"]`).click();
   await page.getByRole('button',{name:'Print ticket',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>(window as Window & {__receiptPrint?:unknown}).__receiptPrint)).toBeTruthy();

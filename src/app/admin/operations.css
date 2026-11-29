@@ -321,8 +321,11 @@
 @media(prefers-reduced-motion:reduce){.admin-workspace *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 .ops-payment-badge { display:block; font-size:var(--text-9); color:var(--admin-c-948978)!important; font-weight:400; margin-bottom:var(--space-3); text-align:end; }
 @media(max-width:760px){
-  .admin-workspace .admin-sidebar{visibility:hidden;transition:transform var(--duration-ui),visibility var(--duration-ui)}
-  .admin-workspace.nav-open .admin-sidebar{visibility:visible}
+  .admin-workspace .admin-sidebar{visibility:hidden;pointer-events:none;transition:transform var(--duration-ui)}
+  .admin-workspace.nav-open .admin-sidebar{visibility:visible;pointer-events:auto}
+  /* The tools row is nowrap. At phone width it runs past the clipped page edge, so
+     Sound and Auto-print sit outside the viewport and cannot be scrolled into view. */
+  .ops-order-controls{flex-wrap:wrap;justify-content:flex-start}
   .ops-metric>div,.ops-live-stage>span>span{font-size:var(--text-12)}
   .ops-metric>small{font-size:var(--text-11)}.ops-metric>strong{font-size:var(--text-21);white-space:normal;overflow-wrap:anywhere}
   .ops-pace li,.ops-popular-row strong{font-size:var(--text-13)}
@@ -337,13 +340,15 @@
     width: 232px;
     transform: translateX(-110%);
     visibility: hidden;
-    transition: transform var(--duration-ui), visibility var(--duration-ui);
+    pointer-events: none;
+    transition: transform var(--duration-ui);
     box-shadow: 10px 0 60px color-mix(in srgb, var(--color-shadow) 20%, transparent);
   }
   .admin-workspace:has(.staff-punch)[dir="rtl"] .admin-sidebar { transform: translateX(110%); }
   .admin-workspace:has(.staff-punch).nav-open .admin-sidebar {
     transform: none;
     visibility: visible;
+    pointer-events: auto;
   }
   .admin-workspace:has(.staff-punch) .admin-main { margin-inline-start: 0; }
   .admin-workspace:has(.staff-punch) .ops-topbar .ops-mobile-menu {

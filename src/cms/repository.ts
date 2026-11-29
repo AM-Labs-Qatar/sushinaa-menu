@@ -1,4 +1,3 @@
-import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { db, initDb } from "./db";
 import { withCardPhotos } from "./card-photos";
@@ -80,15 +79,9 @@ export async function readMenu(): Promise<MenuSnapshot> {
   };
 }
 export const MENU_CACHE_TAG = "cms-menu";
-// Public pages share the last published menu across requests instead of querying
-// and re-validating the whole document on every view. Saves invalidate the tag;
-// the time limit only bounds staleness on self-hosted multi-instance setups.
-export const getMenu = cache(
-  unstable_cache(readMenu, [MENU_CACHE_TAG, "portrait-photos-v1"], {
-    tags: [MENU_CACHE_TAG],
-    revalidate: 300,
-  }),
-);
+// One read per request. A cross-request cache kept serving the pre-save menu to
+// pages after revalidateTag, while /api/menu could already see the new revision.
+export const getMenu = cache(readMenu);
 const conflict = () =>
   new ConflictError(
     "The menu changed in another session. Reload before saving to avoid overwriting those changes.",

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { admin } from './admin';
+import './reset-rate';
+import { admin, adminOrdersNav, openAdminNav } from './admin';
 
 test.use({ viewport: { width:390, height:844 } });
 for(const lang of ['en','ar']) test(`mandatory branded car picker completes checkout and reaches CMS (${lang})`,async({page,browser,baseURL},info)=>{
@@ -63,7 +64,7 @@ for(const lang of ['en','ar']) test(`mandatory branded car picker completes chec
   expect(details.customer.brand).toBe('Toyota');expect(details.customer.car).toBe('');
   expect((await(await staff.request.get(`/cms/orders/${id}/ticket`)).text())).toContain('Toyota');
   expect((await(await staff.request.get(`/cms/orders/${id}/receipt`)).text())).toContain('Toyota');
-  const staffPage=await staff.newPage();await staffPage.goto('/admin');await staffPage.getByRole('button',{name:'Orders',exact:true}).click();
+  const staffPage=await staff.newPage();await staffPage.goto('/admin');await openAdminNav(staffPage);await adminOrdersNav(staffPage).click();
   await staffPage.locator(`[data-order-id="${id}"]`).click();await expect(staffPage.locator('.kitchen-facts')).toContainText('Toyota');
   await staff.close();
 });

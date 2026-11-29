@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import "./reset-rate";
 
 test.use({ viewport: { width: 390, height: 844 } });
 

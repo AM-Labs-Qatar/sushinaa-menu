@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { createClient } from '@libsql/client';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { test, expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
-import { admin } from './admin';
+import './reset-rate';
+import { admin, adminOrdersNav, openAdminNav } from './admin';
 
 const shots = '/tmp/sushinaa-phase1-shots';
 mkdirSync(shots, { recursive: true });
@@ -59,7 +60,8 @@ test('auto-print is off by default and calls window.print once per order', async
   }]);
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   const card = page.locator(`[data-order-id="${id}"]`);
   await expect(card).toBeVisible();
   await page.getByLabel('Order branch').selectOption('down-town');
@@ -68,18 +70,15 @@ test('auto-print is off by default and calls window.print once per order', async
   await expect(page.getByRole('status')).toContainText('Updates paused', { timeout: 20000 });
   await page.screenshot({ path: `${shots}/orders-not-printed-en.png`, fullPage: true });
   await page.unroute('**/api/admin/orders?*since=*');
-  await page.locator('summary', { hasText: 'Date & search' }).click();
-  await page.getByLabel('Order reference or last 4 phone digits').fill(id);
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByLabel('Search orders').fill(id);
   await expect(card).toBeVisible();
   await expect(card).not.toContainText('Not printed');
   expect(await page.evaluate(() => (window as Window & { __prints?: number }).__prints ?? 0)).toBe(0);
-  await expect(page.getByRole('button', { name: 'Auto-print on this device' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Auto-print on this device' })).toHaveAttribute('aria-pressed', 'false');
   await card.click();
   await page.getByRole('button', { name: 'Accept order' }).click();
+  await expect(page.getByRole('button', { name: 'Reprint ticket' })).toBeVisible({ timeout: 20000 });
   await page.getByRole('button', { name: 'Back to orders' }).click();
-  const item = page.locator('li').filter({ has: card });
-  await expect(item.getByRole('button', { name: 'Reprint' })).toBeVisible({ timeout: 20000 });
   const times = () => page.evaluate((orderId) => {
     const root = window as Window & { __printed?: string[] };
     return (root.__printed ?? []).filter((value) => value.includes(orderId)).length;
@@ -96,10 +95,12 @@ test('staff screen and branch orders in Arabic', async ({ page, baseURL }) => {
   }]);
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'المستخدمون', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'الموظفون' })).toBeVisible();
   await page.screenshot({ path: `${shots}/staff-ar.png`, fullPage: true });
-  await page.getByRole('button', { name: /الطلبات/ }).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   await page.getByLabel('فرع الطلب').selectOption('down-town');
   await expect(page.locator(`[data-order-id="${id}"]`)).toBeVisible();
   await page.route('**/api/admin/orders?*since=*', (route) => route.abort());
@@ -110,7 +111,8 @@ test('staff screen and branch orders in Arabic', async ({ page, baseURL }) => {
 test('staff screen in English', async ({ page, baseURL }) => {
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Users', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Staff' })).toBeVisible();
   await page.screenshot({ path: `${shots}/staff-en.png`, fullPage: true });
 });
@@ -136,11 +138,10 @@ test('auto-print works with a status filter, a search or page 2 open', async ({ 
   }]);
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Orders', exact: true }).click();
-  await page.getByLabel('Order status').selectOption('collected');
-  await page.locator('summary', { hasText: 'Date & search' }).click();
-  await page.getByLabel('Order reference or last 4 phone digits').fill('0000');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Order history', exact: true }).click();
+  await page.getByRole('radio', { name: /^Collected/ }).click();
+  await page.getByLabel('Search orders').fill('0000');
   await page.getByRole('button', { name: 'Next' }).click({ timeout: 2000 }).catch(() => undefined);
   await expect(page.getByRole('button', { name: 'Auto-print on this device' })).toHaveCount(0);
   expect(await page.evaluate((orderId) => {
@@ -172,7 +173,8 @@ test('auto-print retries an order whose claim request failed on the network', as
   });
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   await page.locator(`[data-order-id="${id}"]`).click();
   await page.getByRole('button', { name: 'Accept order' }).click();
   await expect.poll(() => page.evaluate((orderId) => {
@@ -201,7 +203,8 @@ test('auto-print queue continues when afterprint never fires', async ({ page, ba
   }]);
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   await page.locator(`[data-order-id="${first}"]`).click();
   await page.getByRole('button', { name: 'Accept order' }).click();
   await expect.poll(() => page.evaluate(() => ((window as Window & { __printed?: string[] }).__printed ?? []).length), { timeout: 20000 }).toBeGreaterThan(0);
@@ -250,19 +253,20 @@ test('admin can change a user\'s role and branch and reset a password from Setti
   });
   expect(signed.status()).toBe(200);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const row = page.locator('li').filter({ hasText: username });
-  await row.getByRole('button', { name: 'Change role and branch' }).click();
-  await row.getByLabel('Change branch').selectOption('al-thumama');
-  await row.getByRole('button', { name: 'Save role and branch' }).click();
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Users', exact: true }).click();
+  const row = page.locator('tr').filter({ hasText: username });
+  await row.getByRole('button', { name: 'Change role', exact: true }).click();
+  await page.getByLabel('Change branch').selectOption('al-thumama');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row).toContainText('Al-Thumama');
-  await row.getByRole('button', { name: 'Change role and branch' }).click();
-  await row.getByLabel('Change role').selectOption('admin');
-  await row.getByRole('button', { name: 'Save role and branch' }).click();
+  await row.getByRole('button', { name: 'Change role', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Change role', exact: true }).selectOption('admin');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row).toContainText('Admin');
-  await row.getByRole('button', { name: 'Reset password' }).click();
-  await row.getByLabel('New password').fill('password13');
-  await row.getByRole('button', { name: 'Save password' }).click();
+  await row.getByRole('button', { name: 'Reset password', exact: true }).click();
+  await page.getByLabel('New password').fill('password13');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await other.request.get('/api/admin/session')).status()).toBe(401);
   await other.close();
   void id;
@@ -290,7 +294,8 @@ test('reopening the orders screen does not auto-print orders paid more than 2 ho
   client.close();
   await signIn(page, baseURL!);
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => ((window as Window & { __printed?: string[] }).__printed ?? []).length)).toBe(0);
 });
@@ -304,7 +309,8 @@ test('orders screen shows the paused notice when the server returns 503', async 
   });
   await page.goto('/admin');
   const ready = page.waitForResponse((response) => response.url().includes('/api/admin/orders') && response.ok());
-  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await openAdminNav(page);
+  await adminOrdersNav(page).click();
   await ready;
   fail = true;
   await expect(page.getByRole('status')).toContainText('Updates paused, retrying', { timeout: 20000 });
