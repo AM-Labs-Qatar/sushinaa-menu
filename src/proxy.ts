@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isObservabilityTunnelPath } from "@/observability/tunnel";
 
 const LEGACY_HOST = "sushinaa-menu.vercel.app";
 const ADMIN_HOST = "admin.sushinaa.qa";
@@ -32,7 +33,7 @@ export function rewritePosTrailingSlash(pathname: string): string | null {
  * Returns the no-slash path, or null when this request must not 308.
  */
 function pageTrailingSlashTarget(pathname: string): string | null {
-  if (isPosApiPath(pathname)) return null;
+  if (isPosApiPath(pathname) || isObservabilityTunnelPath(pathname)) return null;
   if (pathname === "/" || !pathname.endsWith("/")) return null;
   const stripped = pathname.replace(/\/+$/, "");
   return stripped || "/";

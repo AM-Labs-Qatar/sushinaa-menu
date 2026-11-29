@@ -85,3 +85,9 @@ test("site root and the POS API are not trailing-slash redirected", () => {
   assert.equal(posRoot.status, 200);
   assert.equal(posRoot.headers.get("location"), null);
 });
+
+test("observability tunnel is not trailing-slash redirected", () => {
+  const res = proxy(request("menu.sushinaa.qa", "/monitoring/"));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("location"), null);
+});

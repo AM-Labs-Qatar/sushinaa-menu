@@ -239,7 +239,6 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
           <textarea value={notes[activeUnit] ?? ""} maxLength={400} rows={3} placeholder={t.commentPlaceholder}
             onChange={(e) => setNotes((prev) => prev.map((note, index) => index === activeUnit ? e.target.value : note))} />
         </label>
-        {ordering ? null : <p className="choice-note">{t.viewOnlyNotice}</p>}
         <div className="detail-foot">
           <div className="line-qty">
             <button
