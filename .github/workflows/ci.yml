@@ -5,8 +5,32 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      browser: ${{ steps.filter.outputs.browser }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # `every`: a file must match ** and all exclusions. Default `some` treats
+          # `**` as enough and never skips. Docs/copy-only PRs → browser=false.
+          predicate-quantifier: every
+          filters: |
+            browser:
+              - "**"
+              - "!docs/**"
+              - "!README.md"
+              - "!AGENTS.md"
+              - "!CLAUDE.md"
+              - "!data/initial-menu.json"
+              - "!tests/fixtures/original-copy.json"
+
   check:
     name: check
     runs-on: ubuntu-latest
@@ -30,6 +54,8 @@ jobs:
 
   browser:
     name: browser
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     env:
       # Dedicated file so seed/build/playwright never share a live writer lock.
@@ -47,3 +73,33 @@ jobs:
       - run: npm run cms:seed
       - run: npm run build
       - run: npm run test:e2e
+
+  # Required check for branch rulesets. Succeeds when Playwright was skipped on
+  # purpose (docs/copy-only) or when the browser job passed.
+  browser-result:
+    name: browser-result
+    runs-on: ubuntu-latest
+    needs: [changes, browser]
+    if: always() && !cancelled()
+    steps:
+      - name: Gate Playwright
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          NEED_BROWSER: ${{ needs.changes.outputs.browser }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT need_browser=$NEED_BROWSER browser=$BROWSER_RESULT"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "changes job did not succeed"
+            exit 1
+          fi
+          if [ "$NEED_BROWSER" != "true" ]; then
+            echo "Playwright skipped: docs/copy-only paths"
+            exit 0
+          fi
+          if [ "$BROWSER_RESULT" = "success" ]; then
+            exit 0
+          fi
+          echo "Playwright required but did not succeed ($BROWSER_RESULT)"
+          exit 1
