@@ -36,7 +36,10 @@ import { cartMatchesPlaced } from '@/ordering/checkout/cart-matches-placed';
 const emptyCustomer: Customer = { name: '', phone: '', plate: 'Q', brand: '', colour: '', car: '', instructions: '' };
 type Step = 'menu' | 'details' | 'review' | 'payment' | 'receipt';
 type PaymentMethodUi = 'mock' | 'pay_at_pickup' | 'sadad';
-type Receipt = { id: string; orderNumber?: number | null; paymentStatus: PaymentStatus; totalMinor: number; paymentMethod: PaymentMethodUi; status: string; arrivedAt?: string | null; updatedAt?: string | null; details?: CustomerReceiptDetails; failedPaymentCount?: number };
+type Receipt = { id: string; orderNumber?: number | null; paymentStatus: PaymentStatus; totalMinor: number; paymentMethod: PaymentMethodUi; status: string; arrivedAt?: string | null; updatedAt?: string | null; resumable?: boolean; details?: CustomerReceiptDetails; failedPaymentCount?: number };
+function resumeReceipt(order: { status: string; updatedAt?: string | null; resumable?: boolean }) {
+  return typeof order.resumable === 'boolean' ? order.resumable : shouldResumeCustomerReceipt(order);
+}
 export function OrderingExperience({
   initialNow,
   branchId,
@@ -68,6 +71,7 @@ function Experience({
 }) {
   const { lang, t } = useLocale();
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodUi>('mock');
+  const [paymentProvider, setPaymentProvider] = useState<PaymentMethodUi | null>(null);
   const [redirecting, setRedirecting] = useState(false);
   const text = (en: string, ar: string) => lang === 'ar' ? ar : en;
   const menu = useMenu();
@@ -93,25 +97,37 @@ function Experience({
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponPending, setCouponPending] = useState(false);
-  /** Scoped per branch so a Downtown receipt does not open on Al Thumama. */
+  /** Written for this branch. A new tab on another branch still finds it below. */
   const orderKey = `sushinaa-order-id:${branchId}`;
   const legacyOrderKey = 'sushinaa-order-id';
   function forgetStoredOrder() {
     try {
-      localStorage.removeItem(orderKey);
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key === legacyOrderKey || key?.startsWith('sushinaa-order-id:')) keys.push(key);
+      }
+      for (const key of keys) localStorage.removeItem(key);
       sessionStorage.removeItem(orderKey);
-      localStorage.removeItem(legacyOrderKey);
       sessionStorage.removeItem(legacyOrderKey);
     } catch { /* Storage unavailable. */ }
   }
   function readStoredOrderId() {
     try {
-      return (
+      const direct = (
         localStorage.getItem(orderKey)
         || sessionStorage.getItem(orderKey)
         || localStorage.getItem(legacyOrderKey)
         || sessionStorage.getItem(legacyOrderKey)
       );
+      if (direct) return direct;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith('sushinaa-order-id:')) continue;
+        const id = localStorage.getItem(key);
+        if (id) return id;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -141,9 +157,10 @@ function Experience({
     void fetch('/api/orders').then(async r => {
       if (!r.ok) return;
       const data = await r.json() as { paymentProvider?: 'mock' | 'pay_at_pickup' | 'sadad' };
-      if (data.paymentProvider === 'pay_at_pickup') setPaymentMethod('pay_at_pickup');
-      else if (data.paymentProvider === 'sadad') setPaymentMethod('sadad');
-      else if (data.paymentProvider === 'mock') setPaymentMethod('mock');
+      if (data.paymentProvider === 'pay_at_pickup' || data.paymentProvider === 'sadad' || data.paymentProvider === 'mock') {
+        setPaymentProvider(data.paymentProvider);
+        setPaymentMethod(data.paymentProvider);
+      }
     }).catch(() => {});
     return () => window.clearInterval(timer);
   }, []);
@@ -191,13 +208,7 @@ function Experience({
       }
       const saved = await response.json() as Receipt;
       if (cancel) return;
-      const receiptBranch = saved.details?.branchId;
-      if (receiptBranch && receiptBranch !== branchId) {
-        forgetStoredOrder();
-        finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
-        return;
-      }
-      if (!shouldResumeCustomerReceipt(saved)) {
+      if (!resumeReceipt(saved)) {
         forgetStoredOrder();
         finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
         return;
@@ -245,7 +256,7 @@ function Experience({
   }, []);
   useEffect(() => {
     if (!['receipt', 'menu'].includes(step) || !receipt?.id) return;
-    if (!shouldResumeCustomerReceipt(receipt)) {
+    if (!resumeReceipt(receipt)) {
       forgetStoredOrder();
       return;
     }
@@ -355,7 +366,7 @@ function Experience({
     finally { setBusy(false); busyRef.current = false; }
   }
   const branchName = branch ? text(branch.name, branch.nameAr) : '';
-  const activeReceipt = receipt && shouldResumeCustomerReceipt(receipt) ? receipt : null;
+  const activeReceipt = receipt && resumeReceipt(receipt) ? receipt : null;
   const activeStep = step === 'receipt' && !activeReceipt ? 'menu' : step;
   const viewStep: Step = activeStep === 'payment' && status && !status.open ? 'review' : activeStep;
   const confirmed = activeReceipt && (activeReceipt.paymentStatus === 'paid' || activeReceipt.paymentMethod === 'pay_at_pickup');
@@ -455,7 +466,7 @@ function Experience({
           </button>
           {(['details', 'review'] as Step[]).includes(viewStep) && <span aria-label={text(`Step ${['details', 'review'].indexOf(viewStep) + 1} of 2`, `الخطوة ${['details', 'review'].indexOf(viewStep) + 1} من ٢`)}>{['details', 'review'].indexOf(viewStep) + 1} / 2</span>}
         </div>}
-        <main id="main" className={`checkout-main${viewStep === 'details' || viewStep === 'review' || viewStep === 'receipt' ? ' has-step-action' : ''}`}>
+        <main id="main" className={`checkout-main${viewStep === 'details' || viewStep === 'review' || viewStep === 'receipt' ? ' has-step-action' : ''}`} {...(viewStep === 'receipt' && activeReceipt ? { 'data-order-id': activeReceipt.id } : {})}>
           {/*
             Keep the fixed CTA outside `.checkout-step`. Step enter/back animations use
             transform, which would otherwise reparent `position: fixed` and make the
@@ -506,7 +517,8 @@ function Experience({
                 </details>
               </>
               : receiptBody(true))}
-            {viewStep === 'receipt' && activeReceipt && <div data-order-id={activeReceipt.id}>
+            {viewStep === 'review' && paymentProvider === 'mock' && <div className="checkout-payment-choice" role="radiogroup" aria-label={text('Payment method', 'طريقة الدفع')}>{(['mock', 'pay_at_pickup'] as const).map(method => <button key={method} type="button" role="radio" aria-checked={paymentMethod === method} onClick={() => setPaymentMethod(method)}>{method === 'mock' ? text('Mock payment', 'دفع تجريبي') : text('Pay at pickup', 'الدفع عند الاستلام')}</button>)}</div>}
+            {viewStep === 'receipt' && activeReceipt && <div>
               <header className="order-status">
                 <p className="order-confirmed" role="status">{activeReceipt.paymentMethod === 'pay_at_pickup' ? text('Order received', 'تم استلام الطلب') : text('Payment confirmed', 'تم تأكيد الدفع')}</p>
                 {activeReceipt.orderNumber != null && <p className="order-number" dir="ltr"><span>{text('Order number', 'رقم الطلب')}</span>{formatOrderNumber(activeReceipt.orderNumber)}</p>}
