@@ -83,9 +83,7 @@ export async function generateMetadata(): Promise<Metadata> {
       url: SITE.url,
       siteName: brand,
       title,
-      description: ar
-        ? "تصفح قائمة السوشي في قطر. لا يتم الدفع على هذه الصفحة."
-        : `${SITE.tagline}. Browse the Sushinaa QR menu in Qatar. No payment on this page.`,
+      description,
       images: [{ url: "/og.jpg", width: 1200, height: 630, alt: ar ? `قائمة ${brand}` : `${brand} QR menu` }],
     },
     twitter: {
