@@ -18,7 +18,9 @@ jobs:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
-          # Any non-safe path → run Playwright. Docs/copy-only PRs skip the ~7m job.
+          # `every`: a file must match ** and all exclusions. Default `some` treats
+          # `**` as enough and never skips. Docs/copy-only PRs → browser=false.
+          predicate-quantifier: every
           filters: |
             browser:
               - "**"
