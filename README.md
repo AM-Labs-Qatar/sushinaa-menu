@@ -1,6 +1,6 @@
 # Sushinaa menu CMS
 
-The bilingual QR menu for Sushinaa, backed by a persistent menu CMS. Guests browse dishes with a category dropdown that follows the scroll, bilingual search, and dietary filters. They can save items with individual notes to show staff. Selections stay on the device; nothing is submitted to the kitchen and the menu does not take payment. Prices are in QAR.
+The bilingual QR menu for Sushinaa, backed by a persistent menu CMS. Guests browse dishes with a category dropdown that follows the scroll, bilingual search, and dietary filters. On the car-collection host they can check out for pickup; otherwise selections stay on the device. Prices are in QAR.
 
 ## Run locally
 

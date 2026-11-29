@@ -383,7 +383,6 @@ const COPY_KEYS = [
   "clearSearch",
   "searchResultsOne",
   "searchResultsOther",
-  "viewOnlyNotice",
   "dietary",
   "menuFeed",
   "loading",
@@ -463,7 +462,12 @@ const FIELD_KEYS = [
 const copySchema = z
   .object(Object.fromEntries(COPY_KEYS.map((k) => [k, text])))
   .strict();
-const RETIRED_COPY_KEYS = ["inOrderZero", "inOrderOne", "inOrderOther"];
+const RETIRED_COPY_KEYS = [
+  "inOrderZero",
+  "inOrderOne",
+  "inOrderOther",
+  "viewOnlyNotice",
+];
 const DEFAULT_CATEGORY_HINT: Record<string, string> = {
   en: "Tap here for categories",
   ar: "اضغط هنا للتصنيفات",

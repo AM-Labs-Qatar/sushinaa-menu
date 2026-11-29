@@ -21,8 +21,8 @@ export function PrivacyView() {
       <LegalShell title={t.privacyTitle}>
         <p>{t.updated}</p>
         <p>
-          سوشينا مطبخ سوشي في قطر. هذه القائمة تتيح لك تصفح الأطباق وحفظ اختياراتك لتعرضها على
-          الموظفين. لا تُرسل الاختيارات إلينا، ولا يتم الدفع على هذا الموقع.
+          سوشينا مطبخ سوشي في قطر. هذا الموقع قائمتنا الرقمية. عند توفّر الاستلام بالسيارة يذهب
+          طلبك إلى المطبخ بعد إتمام الطلب؛ التصفح وحده لا يُرسل شيئاً للمطبخ.
         </p>
         <section id="collection"><h2>بيانات الاستلام</h2><CollectionNotice title={t.privacyTitle} /></section>
         <h2>من نحن</h2>
@@ -53,9 +53,9 @@ export function PrivacyView() {
     <LegalShell title={t.privacyTitle}>
       <p>{t.updated}</p>
       <p>
-        {SITE.name} is a sushi kitchen in Qatar. This QR menu lets you browse dishes and save your
-        selections to show staff. Selections are not sent to us, and we do not take payment on this
-        website.
+        {SITE.name} is a sushi kitchen in Qatar. This site is our digital menu. When car collection
+        is available, your order goes to the kitchen after checkout; browsing alone does not send
+        anything to the kitchen.
       </p>
       <section id="collection"><h2>Car collection orders</h2><CollectionNotice title={t.privacyTitle} /></section>
       <h2>Who we are</h2>
@@ -100,8 +100,8 @@ export function TermsView() {
       <LegalShell title={t.termsTitle}>
         <p>{t.termsUpdated}</p>
         <p>
-          هذا الموقع قائمة رقمية لسوشينا. ليس صفحة دفع. حفظ الأصناف في اختياراتك لا ينشئ طلباً. يؤكد
-          الفريق الطلبات على واتساب أو عند الكاشير.
+          هذا الموقع القائمة الرقمية لسوشينا. طلبات الاستلام بالسيارة على موقع الطلب تذهب إلى المطبخ
+          بعد الدفع أو تأكيد الاستلام. حفظ الأصناف أثناء التصفح وحده لا ينشئ طلباً.
         </p>
         <h2>الأسعار</h2>
         <p>
@@ -131,8 +131,9 @@ export function TermsView() {
     <LegalShell title={t.termsTitle}>
       <p>{t.termsUpdated}</p>
       <p>
-        This site is a digital menu for {SITE.name}. It is not a checkout. Saving items to your
-        selections does not place an order. Our team confirms orders on WhatsApp or at the counter.
+        This site is the digital menu for {SITE.name}. Car-collection orders on the order site go to
+        the kitchen after checkout or pay-at-pickup confirmation. Saving items while browsing alone
+        does not place an order.
       </p>
       <h2>Prices</h2>
       <p>
