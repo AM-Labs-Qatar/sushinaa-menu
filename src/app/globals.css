@@ -1740,7 +1740,6 @@ button {
 .search-result small { color: var(--color-cream-mute); margin-top: var(--space-4); }
 .search-result > span:last-child { flex-shrink: 0; font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .line-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-caption); color: var(--color-c-8b2025); margin-top: var(--space-6); }
-.view-only-notice { color: var(--color-c-655c50); font-size: var(--text-caption); line-height: 1.5; }
 .ticket .line-main { min-width: 0; overflow-wrap: anywhere; }
 .line-unit { font-variant-numeric: tabular-nums; }
 

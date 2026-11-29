@@ -56,8 +56,8 @@ export async function generateMetadata(): Promise<Metadata> {
   const brand = strings(lang, menu.copy).brand;
   const title = ar ? `${brand} · قائمة` : `${brand} · QR menu`;
   const description = ar
-    ? `${brand}. قائمة سوشي في قطر. اختر البروتين وعدد القطع والصوص، واحفظ اختياراتك لتعرضها على الموظفين. واتساب ${SITE.whatsappDisplay}.`
-    : `${SITE.tagline}. Sushinaa QR menu in Qatar. Pick protein, pieces, and sauces, and save your selections to show staff. WhatsApp ${SITE.whatsappDisplay}.`;
+    ? `${brand}. قائمة سوشي في قطر. اختر البروتين وعدد القطع والصوص. اطلب للاستلام بالسيارة عند توفّر الاستلام. واتساب ${SITE.whatsappDisplay}.`
+    : `${SITE.tagline}. Sushinaa QR menu in Qatar. Pick protein, pieces, and sauces. Order for car collection when pickup is open. WhatsApp ${SITE.whatsappDisplay}.`;
   return {
     metadataBase: new URL(SITE.url),
     title: { default: title, template: `%s · ${brand}` },

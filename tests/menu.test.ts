@@ -89,6 +89,7 @@ test("older stored menus drop retired copy keys and gain Arabic delivery areas",
     raw.copy[lang].inOrderZero = "old";
     raw.copy[lang].inOrderOne = "old";
     raw.copy[lang].inOrderOther = "old";
+    raw.copy[lang].viewOnlyNotice = "old";
   }
   delete raw.settings.areasAr;
   delete raw.copy.en.categoryHint;
@@ -96,6 +97,8 @@ test("older stored menus drop retired copy keys and gain Arabic delivery areas",
   const parsed = menuSchema.parse(normalizeStoredMenu(raw));
   assert.equal("inOrderZero" in parsed.copy.en, false);
   assert.equal("inOrderOther" in parsed.copy.ar, false);
+  assert.equal("viewOnlyNotice" in parsed.copy.en, false);
+  assert.equal("viewOnlyNotice" in parsed.copy.ar, false);
   assert.equal(parsed.copy.en.categoryHint, "Tap here for categories");
   assert.equal(parsed.copy.ar.categoryHint, "اضغط هنا للتصنيفات");
   assert.deepEqual(parsed.settings.areasAr, [

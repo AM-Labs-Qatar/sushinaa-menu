@@ -3735,7 +3735,7 @@
       "moreOf": "More {0}",
       "piecesHint": "{0} pcs",
       "company": "Company",
-      "menuBlurb": "Let the good times roll. New on the menu: sushi burger, crispy calamari, and gyoza. Browse rolls, starters, bowls, and boxes. Prices in QAR update when you change protein, pieces, or sauce. Save your selections to show staff. No payment on this page.",
+      "menuBlurb": "Let the good times roll. New on the menu: sushi burger, crispy calamari, and gyoza. Browse rolls, starters, bowls, and boxes. Prices in QAR update when you change protein, pieces, or sauce.",
       "privacyBlurb": "How Sushinaa uses the selections saved on your device, WhatsApp, and anonymous analytics.",
       "termsBlurb": "Terms for using the Sushinaa QR menu. Prices in QAR. No payment on this site.",
       "contactBlurb": "Message Sushinaa on WhatsApp +974 5507 5933. Delivery across Doha.",
@@ -3746,7 +3746,6 @@
       "clearSearch": "Clear search",
       "searchResultsOne": "{0} dish found",
       "searchResultsOther": "{0} dishes found",
-      "viewOnlyNotice": "Saved on this device for you to show staff. Items and notes are not sent to the kitchen.",
       "itemNumber": "Item {0}"
     },
     "ar": {
@@ -3834,7 +3833,7 @@
       "moreOf": "أكثر من {0}",
       "piecesHint": "{0} حبات",
       "company": "الشركة",
-      "menuBlurb": "جديد في القائمة: برجر سوشي، كاليماري مقرمش، وجيوزا. تصفح الرولات والمقبلات والأطباق والبوكسات. الأسعار بالريال وتتغير مع البروتين وعدد القطع والصوص. احفظ اختياراتك لتعرضها على الموظفين، ولا يتم الدفع في هذه الصفحة.",
+      "menuBlurb": "جديد في القائمة: برجر سوشي، كاليماري مقرمش، وجيوزا. تصفح الرولات والمقبلات والأطباق والبوكسات. الأسعار بالريال وتتغير مع البروتين وعدد القطع والصوص.",
       "privacyBlurb": "كيف تستخدم سوشينا الاختيارات المحفوظة على جهازك، وواتساب، والتحليلات المجهولة.",
       "termsBlurb": "شروط استخدام قائمة سوشينا. الأسعار بالريال القطري. لا يتم الدفع على هذا الموقع.",
       "contactBlurb": "راسل سوشينا على واتساب +974 5507 5933. التوصيل في الدوحة.",
@@ -3845,7 +3844,6 @@
       "clearSearch": "مسح البحث",
       "searchResultsOne": "عدد الأطباق المطابقة: {0}",
       "searchResultsOther": "عدد الأطباق المطابقة: {0}",
-      "viewOnlyNotice": "محفوظة على هذا الجهاز لعرضها على الموظفين. لا تُرسل الأصناف والملاحظات إلى المطبخ.",
       "itemNumber": "الصنف {0}"
     }
   },
