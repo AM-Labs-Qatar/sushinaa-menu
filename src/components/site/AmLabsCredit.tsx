@@ -25,7 +25,7 @@ function useShowAmLabsCredit() {
 
 type Placement = "branch" | "ticket";
 
-/** Studio credit — branch picker and cart ticket. */
+/** Studio credit — branch picker and cart ticket (not on the dish scroll). */
 export function AmLabsCredit({ placement }: { placement: Placement }) {
   if (!useShowAmLabsCredit()) return null;
   return (
