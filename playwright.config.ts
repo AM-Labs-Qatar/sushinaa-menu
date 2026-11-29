@@ -27,9 +27,9 @@ export default defineConfig({
   webServer: external
     ? undefined
     : {
-        // Wipe transactional rows in a separate process first — never open
-        // node:sqlite inside the Next/@libsql process (CI SQLITE_BUSY).
-        command: `node ./tests/browser/wipe-e2e-db.cjs && node --require ./tests/browser/server-clock.cjs node_modules/next/dist/bin/next start -p ${port}`,
+        // Local re-runs: wipe stale fake-clock orders. CI seeds a fresh DB each job —
+        // skip wipe there so node:sqlite never touches the same file as @libsql.
+        command: `${process.env.CI ? "" : "node ./tests/browser/wipe-e2e-db.cjs && "}node --require ./tests/browser/server-clock.cjs node_modules/next/dist/bin/next start -p ${port}`,
         url: `http://localhost:${port}`,
         reuseExistingServer: false,
         env: {
