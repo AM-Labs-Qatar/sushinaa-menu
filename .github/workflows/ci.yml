@@ -32,7 +32,9 @@ jobs:
     name: browser
     runs-on: ubuntu-latest
     env:
-      CMS_DATABASE_URL: file:./data/menu.db
+      # Dedicated file so seed/build/playwright never share a live writer lock.
+      CMS_DATABASE_URL: file:./data/e2e.db
+      CMS_DATABASE_AUTH_TOKEN: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
