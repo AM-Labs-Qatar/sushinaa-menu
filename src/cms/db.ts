@@ -20,6 +20,10 @@ export const db = new Proxy({} as DbClient, {
         // SQLite has one writer. Avoid pooling competing native write transactions locally.
         ...(databaseUrl.startsWith("file:") ? { concurrency: 1 } : {}),
       });
+      if (databaseUrl.startsWith("file:")) {
+        // Playwright + Next share one file DB; wait briefly instead of failing writers.
+        void client.execute("PRAGMA busy_timeout = 5000");
+      }
     }
     const value = Reflect.get(client, key);
     if (typeof value !== "function") return value;
@@ -30,8 +34,10 @@ export const db = new Proxy({} as DbClient, {
           catch (error) {
             // The driver reports pool exhaustion before executing SQL when a transaction
             // owns its only connection. Let that transaction finish, then try to acquire.
-            if (attempt >= 100 || !(error instanceof Error) || !("code" in error) || error.code !== "TRANSACTION_ACTIVE") throw error;
-            await new Promise(resolve => setTimeout(resolve, 10));
+            const code = error instanceof Error && "code" in error ? String(error.code) : "";
+            const busy = code === "TRANSACTION_ACTIVE" || code === "SQLITE_BUSY" || /database is locked/i.test(error instanceof Error ? error.message : "");
+            if (attempt >= 100 || !busy) throw error;
+            await new Promise(resolve => setTimeout(resolve, 10 + attempt));
           }
         }
       };
