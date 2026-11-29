@@ -11,6 +11,7 @@ import { StatusBadge } from './StatusBadge';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 import { createOrderPoller } from './order-poller';
+import { printTicket } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { OpsIcon,useOperations } from './OperationsUI';
@@ -18,19 +19,22 @@ import { qatarDate } from '@/ordering/operations-calendar';
 import type { OrderIntent } from './Dashboard';
 import { HISTORY_DISPLAY_DAYS, historyEarliestDate, historyLatestDate, historyRangeAllowed } from '@/ordering/history-window';
 
-type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;unprintedCount?:number};
+type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[]};
+const AUTO_PRINT='sushinaa-auto-print';
 type Props={active:boolean;onUnread:(n:number)=>void;role:Role;menu:MenuData;branch?:string;view?:'active'|'history';intent?:OrderIntent&{key?:number}};
 export function Orders({active,onUnread,role,menu,branch='',view='active',intent={}}:Props){
   const router=useRouter();const {lang}=useLocale();const text=(en:string,ar:string)=>lang==='ar'?ar:en;
-  const [sound,setSound]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null);
+  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(false),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null);
   const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),unread=useRef(0),audio=useRef<HTMLAudioElement|null>(null),arrivedAudio=useRef<HTMLAudioElement|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
+  const autoRef=useRef(false),seen=useRef(new Set<string>()),queue=useRef<string[]>([]),draining=useRef(false),pendingAuto=useRef<OrderSummary[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
   useEffect(()=>{soundRef.current=sound;},[sound]);
+  useEffect(()=>{autoRef.current=autoPrint;},[autoPrint]);
   useEffect(()=>{viewRef.current=view;},[view]);
   useEffect(()=>{
     const chime=new Audio('/order-chime.wav');chime.preload='auto';audio.current=chime;
     const arrived=new Audio('/arrived-chime.wav');arrived.preload='auto';arrivedAudio.current=arrived;
-    const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');}catch{/* Optional preference. */}},0);
+    const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)==='true');}catch{/* Optional preference. */}},0);
     const unlock=()=>{
       if(!soundRef.current)return;
       for(const clip of [chime,arrived]){
@@ -42,6 +46,40 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     document.addEventListener('pointerdown',unlock,true);document.addEventListener('keydown',unlock,true);
     return()=>{clearTimeout(timer);chime.pause();arrived.pause();document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);};
   },[]);
+  const refresh=useCallback(()=>setRevision(v=>v+1),[]);
+  const enqueue=useCallback((rows:OrderSummary[])=>{
+    pendingAuto.current=rows;
+    if(!autoRef.current)return;
+    for(const row of rows){
+      if(seen.current.has(row.id)||queue.current.includes(row.id))continue;
+      queue.current.push(row.id);
+    }
+    drainRef.current();
+  },[]);
+  const drain=useCallback(async()=>{
+    if(draining.current||!autoRef.current||queue.current.length===0)return;
+    draining.current=true;
+    let printed=0;
+    try{
+      while(autoRef.current&&queue.current.length){
+        const id=queue.current.shift()!;
+        let claim:Response;
+        try{claim=await fetch(`/api/staff/orders/${id}/print`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'auto'})});}
+        catch{continue;}
+        if(claim.ok||claim.status===404||claim.status===409)seen.current.add(id);
+        if(!claim.ok)continue;
+        const {claimId}=await claim.json() as {claimId:string};
+        try{
+          await printTicket(id);
+          const done=await fetch(`/api/staff/orders/${id}/print/done`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claimId})});
+          if(done.ok)printed+=1;
+        }catch{/* A timed-out print leaves the claim to expire. */}
+      }
+    }finally{draining.current=false;}
+    if(printed)refresh();
+  },[refresh]);
+  useEffect(()=>{drainRef.current=()=>{void drain();};},[drain]);
+  useEffect(()=>{if(autoPrint)enqueue(pendingAuto.current);},[autoPrint,enqueue]);
   useEffect(()=>{let live=true,initial=true;const controller=new AbortController();
     // Keep polling while this tab is open but unfocused so arrival/new-order chimes still fire.
     const poller=createOrderPoller({hidden:()=>false,onUnauthorized:()=>router.push('/admin/login'),poll:async()=>{
@@ -58,16 +96,17 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
       }
       if(!initial&&activeRef.current&&viewRef.current==='active')setRevision(v=>v+1);
       arrivedCursor.current=new Date().toISOString();
-      initial=false;return 'ok';
+      initial=false;
+      enqueue(body.autoPrint??[]);
+      return 'ok';
     }catch{if(live)setPaused(true);return 'fail';}
   }});void poller.start();
     return()=>{live=false;controller.abort();poller.stop();};
-  },[onUnread,router]);
-  const refresh=useCallback(()=>setRevision(v=>v+1),[]);
+  },[enqueue,onUnread,router]);
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
-    {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused · retrying','التحديثات متوقفة · جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}
-    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} sound={sound} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)void audio.current?.play().catch(()=>{});}}/>
+    {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}
+    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} sound={sound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)void audio.current?.play().catch(()=>{});}}/>
   </section>;
 }
 function historyDate(offset=0){return qatarDate(new Date(Date.now()+offset*86400000));}
@@ -83,7 +122,7 @@ function applyPeriod(value:string,setFrom:(v:string)=>void,setTo:(v:string)=>voi
   setFrom(from);
   setTo(historyDate(value==='yesterday'?-1:0));
 }
-function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,sound,onSound}:{view:'active'|'history';branch:string;role:Role;menu:MenuData;revision:number;refresh:()=>void;intent:OrderIntent;sound:boolean;onSound:()=>void}){
+function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,sound,onSound,autoPrint,onAutoPrint}:{view:'active'|'history';branch:string;role:Role;menu:MenuData;revision:number;refresh:()=>void;intent:OrderIntent;sound:boolean;onSound:()=>void;autoPrint:boolean;onAutoPrint:()=>void}){
   const {lang}=useLocale();const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;const branches=configuredBranches(menu.branches);
   const history=view==='history';const [status,setStatus]=useState(intent.status??''),[unprinted,setUnprinted]=useState(Boolean(intent.unprinted));
   const [surface,setSurface]=useState<''|'pickup'|'staff'>('');
@@ -136,7 +175,8 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,sound,onS
         </select>
         {period==='custom'&&<><input type="date" aria-label={text('From','من')} min={history?historyEarliestDate():undefined} max={history?historyLatestDate():undefined} value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/><input type="date" aria-label={text('To','إلى')} min={history?historyEarliestDate():undefined} max={history?historyLatestDate():undefined} value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></>}
         {!history&&<button type="button" aria-pressed={unprinted} className="ops-unprinted-toggle" onClick={()=>{setUnprinted(v=>!v);setPage(1);}}><OpsIcon name="print" size={15}/>{text('Not printed','لم تُطبع')}{counts?` ${num(counts.unprinted)}`:''}</button>}
-        {!history&&<button type="button" className="ops-quiet-button" aria-pressed={sound} onClick={onSound} title={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')}><OpsIcon name={sound?'sound':'muted'} size={16}/></button>}
+        {!history&&<button type="button" className="ops-quiet-button" aria-pressed={sound} aria-label={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')} onClick={onSound} title={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')}><OpsIcon name={sound?'sound':'muted'} size={16}/></button>}
+        {!history&&<button type="button" className="ops-quiet-button" aria-pressed={autoPrint} onClick={onAutoPrint}>{text('Auto-print on this device','طباعة تلقائية على هذا الجهاز')}</button>}
         <button type="button" className="ops-quiet-button" onClick={refresh} title={text('Refresh','تحديث')}><OpsIcon name="refresh" size={16}/></button>
         {history&&valid&&<a className="ops-export" href={`/api/admin/orders/export?${queryKey}`}><OpsIcon name="export" size={15}/>{text('Export CSV','تصدير CSV')}</a>}
       </div>
@@ -147,7 +187,7 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,sound,onS
     <div className={`ops-order-workspace${detail?' has-detail':''}${history?' is-history':''}`}>
       <div className="ops-order-queue">
         {filteredData?.rows.length===0&&<div className="ops-empty-panel ops-queue-empty"><span className="ops-empty-mark"><OpsIcon name={history?'history':'orders'} size={36}/></span><h2>{history?text('No closed orders in this period','لا توجد طلبات مغلقة في هذه الفترة'):text('The kitchen is all caught up','كل الطلبات قيد المتابعة')}</h2><p>{search||status||unprinted||hasDates||mine||surface?text('Try changing your filters.','جرّب تغيير عوامل التصفية.'):history?text('Completed and cancelled orders appear here as soon as they close.','ستظهر الطلبات المكتملة والملغاة هنا فور إغلاقها.'):text('New pickup orders will appear here automatically.','ستظهر طلبات الاستلام الجديدة هنا تلقائياً.')}</p></div>}
-        {!history&&filteredData&&filteredData.rows.length>0&&<div className="staff-order-list ops-history-table ops-live-table"><table><thead><tr><th>{text('Order','الطلب')}</th><th>{text('Customer','العميل')}</th><th>{text('Plate','اللوحة')}</th><th>{text('Status','الحالة')}</th></tr></thead><tbody>{filteredData.rows.map(row=>{const group=staffStatus(row.status);const b=branches.find(x=>x.slug===row.branchId);const staffTicket=row.orderSurface==='staff';const flags=[!branch&&b?(ar?b.nameAr:b.name):'',staffTicket?text('Staff','موظف'):'',row.createdBy&&staffTicket?row.createdBy:'',row.arrivedAt?text('Arrived','وصل'):'',!row.printedAt?text('Not printed','لم تُطبع'):'',row.hasNotes?text('Notes','ملاحظات'):''].filter(Boolean).join(' · ');return <tr key={row.id} data-order-id={row.id} className={`${detail===row.id?'is-selected':''}${row.arrivedAt?' is-arrived':''}`} title={flags||undefined} onClick={()=>openOrder(row.id)}><td data-label={text('Order','الطلب')}><button type="button" className="ops-table-order" dir="ltr" onClick={e=>{e.stopPropagation();openOrder(row.id);}}>#{formatOrderNumber(row.orderNumber)}</button>{staffTicket&&<span className="ops-flag is-note" aria-label={text('Staff','موظف')}>S</span>}{!row.printedAt&&<span className="ops-flag" aria-label={text('Not printed','لم تُطبع')}>·</span>}{row.hasNotes&&<span className="ops-flag is-note" aria-label={text('Notes','ملاحظات')}>!</span>}</td><td data-label={text('Customer','العميل')} className="ops-cell-clip">{staffTicket?(row.createdBy||text('Staff','موظف')):row.name}{!branch&&b?<small>{ar?b.nameAr:b.name}</small>:null}{staffTicket&&row.createdBy?<small>{text('Staff','موظف')}</small>:null}</td><td data-label={text('Plate','اللوحة')} dir="ltr">{row.plate}</td><td data-label={text('Status','الحالة')}>{row.arrivedAt?<StatusBadge status="arrived">{text('Arrived','وصل')}</StatusBadge>:<StatusBadge status={group}>{staffLabels[group][lang]}</StatusBadge>}</td></tr>;})}</tbody></table></div>}
+        {!history&&filteredData&&<div className="staff-order-list ops-history-table ops-live-table"><table><thead><tr><th>{text('Order','الطلب')}</th><th>{text('Customer','العميل')}</th><th>{text('Plate','اللوحة')}</th><th>{text('Status','الحالة')}</th></tr></thead><tbody>{filteredData.rows.map(row=>{const group=staffStatus(row.status);const b=branches.find(x=>x.slug===row.branchId);const staffTicket=row.orderSurface==='staff';const flags=[!branch&&b?(ar?b.nameAr:b.name):'',staffTicket?text('Staff','موظف'):'',row.createdBy&&staffTicket?row.createdBy:'',row.arrivedAt?text('Arrived','وصل'):'',!row.printedAt?text('Not printed','لم تُطبع'):'',row.hasNotes?text('Notes','ملاحظات'):''].filter(Boolean).join(' · ');return <tr key={row.id} data-order-id={row.id} className={`${detail===row.id?'is-selected':''}${row.arrivedAt?' is-arrived':''}`} title={flags||undefined} onClick={()=>openOrder(row.id)}><td data-label={text('Order','الطلب')}><button type="button" className="ops-table-order" dir="ltr" onClick={e=>{e.stopPropagation();openOrder(row.id);}}>#{formatOrderNumber(row.orderNumber)}</button>{staffTicket&&<span className="ops-flag is-note" aria-label={text('Staff','موظف')}>S</span>}{!row.printedAt&&<span className="ops-flag" aria-label={text('Not printed','لم تُطبع')}>·</span>}{row.hasNotes&&<span className="ops-flag is-note" aria-label={text('Notes','ملاحظات')}>!</span>}</td><td data-label={text('Customer','العميل')} className="ops-cell-clip">{staffTicket?(row.createdBy||text('Staff','موظف')):row.name}{!branch&&b?<small>{ar?b.nameAr:b.name}</small>:null}{staffTicket&&row.createdBy?<small>{text('Staff','موظف')}</small>:null}</td><td data-label={text('Plate','اللوحة')} dir="ltr">{row.plate}</td><td data-label={text('Status','الحالة')}>{row.arrivedAt?<StatusBadge status="arrived">{text('Arrived','وصل')}</StatusBadge>:<StatusBadge status={group}>{staffLabels[group][lang]}</StatusBadge>}</td></tr>;})}</tbody></table></div>}
         {history&&filteredData&&filteredData.rows.length>0&&<div className="staff-order-list ops-history-table"><table><thead><tr><th>{text('Order','الطلب')}</th>{!branch&&<th>{text('Branch','الفرع')}</th>}<th>{text('Customer','العميل')}</th><th>{text('Status','الحالة')}</th><th>{text('Closed','وقت الإغلاق')}</th><th>{text('Total','الإجمالي')}</th></tr></thead><tbody>{filteredData.rows.map(row=><tr key={row.id} data-order-id={row.id} className={detail===row.id?'is-selected':''} onClick={()=>openOrder(row.id)}><td data-label={text('Order','الطلب')}><button type="button" className="ops-table-order" dir="ltr" onClick={e=>{e.stopPropagation();openOrder(row.id);}}>#{formatOrderNumber(row.orderNumber)}</button></td>{!branch&&<td data-label={text('Branch','الفرع')}>{ar?branches.find(b=>b.slug===row.branchId)?.nameAr:branches.find(b=>b.slug===row.branchId)?.name}</td>}<td data-label={text('Customer','العميل')}>{row.name}<small dir="ltr">{nationalPhone(row.phone)}</small></td><td data-label={text('Status','الحالة')}><StatusBadge status={staffStatus(row.status)}>{staffLabels[staffStatus(row.status)][lang]}</StatusBadge></td><td data-label={text('Closed','وقت الإغلاق')}>{formatQatarDateTime(row.statusAt??row.createdAt)}</td><td data-label={text('Total','الإجمالي')} dir="ltr">{(row.totalMinor/100).toFixed(2)} {text('QAR','ر.ق')}</td></tr>)}</tbody></table></div>}
         {filteredData&&(page>1||filteredData.more)&&<nav className="admin-pager"><button disabled={page===1} onClick={()=>setPage(v=>v-1)}>{text('Previous','السابق')}</button><span>{num(page)}</span><button disabled={!filteredData.more} onClick={()=>setPage(v=>v+1)}>{text('Next','التالي')}</button></nav>}
       </div>

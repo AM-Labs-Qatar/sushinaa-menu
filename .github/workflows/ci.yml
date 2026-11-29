@@ -30,14 +30,16 @@ jobs:
 
   browser:
     name: browser
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
+    env:
+      CMS_DATABASE_URL: file:./data/menu.db
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run cms:seed

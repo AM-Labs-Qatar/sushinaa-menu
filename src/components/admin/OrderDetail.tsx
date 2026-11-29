@@ -85,7 +85,15 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     return () => { stop = true; };
   }, [data?.status, id]);
   async function sendKitchenPrint(mode: 'manual' | 'reprint') {
-    const claim = await fetch(`/api/staff/orders/${id}/print`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+    let claim: Response | undefined;
+    for (let attempt = 0; attempt < 2 && !claim; attempt++) {
+      try {
+        claim = await fetch(`/api/staff/orders/${id}/print`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+      } catch {
+        if (attempt === 1) throw new Error('PRINT_FAILED');
+      }
+    }
+    if (!claim) throw new Error('PRINT_FAILED');
     const body = await claim.json() as { claimId?: string };
     if (!claim.ok || !body.claimId) throw new Error('PRINT_FAILED');
     await printTicket(id);
@@ -142,7 +150,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       if (to === 'accepted') {
         await postStatus('preparing', 'accepted');
         shown = 'preparing';
-        await sendKitchenPrint('manual');
+        void sendKitchenPrint('manual').catch(() => setError('PRINT_FAILED'));
       }
       notify({ tone: 'ok', text: text('Order updated', 'تم تحديث الطلب') + ` · ${staffLabels[staffStatus(shown)][lang]}` });
       setCancel(false);

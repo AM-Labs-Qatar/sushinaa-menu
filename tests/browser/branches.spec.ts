@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
+import './reset-rate';
 import { admin } from './admin';
 
 // WebKit does not send Secure cookies over the local HTTP test server.

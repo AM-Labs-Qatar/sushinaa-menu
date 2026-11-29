@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import './reset-rate';
 
 test.use({isMobile:true,hasTouch:true,deviceScaleFactor:3});
 
