@@ -125,3 +125,4 @@ Live ordering stays off until `ORDERING_LIVE_ENABLED=1` on `sushinaa-menu` Produ
 Feature branches open pull requests into `dev`. `dev` and `main` require a pull request and passing `check` and `browser-result`. Playwright (`browser`) runs for product diffs and is skipped for docs/copy-only paths; `browser-result` is the required gate either way. Force-push and deletion are blocked on both. Do not add a rule that blocks all updates to `dev`. That stops merges.
 
 Browser tests run in CI only on pull requests into `main`. CI audits production dependencies (`npm audit --omit=dev --audit-level=high`). The full tree still reports `braces` 3.0.3 through `eslint-config-next`. That is the newest release. Do not use `npm audit fix --force`.
+
