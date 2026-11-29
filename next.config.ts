@@ -1,9 +1,4 @@
 import type { NextConfig } from "next";
-import { withObservabilityConfig } from "./src/observability/build";
-import {
-  OBSERVABILITY_PRODUCTION_FLAG,
-  observabilityCspDirectives,
-} from "./src/observability/options";
 import { isProductionDeployment } from "./src/lib/deploy-env";
 
 const isDev = process.env.NODE_ENV !== "production";
@@ -18,9 +13,8 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://tiles.openfreemap.org",
   "font-src 'self'",
-  ...observabilityCspDirectives(),
-  "connect-src 'self' https://vitals.vercel-insights.com https://va.vercel-scripts.com https://*.vercel-insights.com",
-  "frame-ancestors 'self' https://abuiqbal.com https://*.abuiqbal.com http://localhost:3000 http://127.0.0.1:3000",
+  "connect-src 'self' https://vitals.vercel-insights.com https://va.vercel-scripts.com",
+  "frame-ancestors 'none'",
   "base-uri 'self'",
   // Hosted Sadad WebCheckout posts here, then redirects to payment.sadadqa.com for 3DS.
   // Some browsers also apply form-action to that redirect chain.
@@ -39,6 +33,7 @@ const securityHeaders = [
   ...(!isDev && !localHttpPreview
     ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]
     : []),
+  { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
@@ -50,10 +45,6 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  // Client instrumentation cannot read VERCEL_ENV; bridge the production-only gate.
-  env: {
-    [OBSERVABILITY_PRODUCTION_FLAG]: isProductionDeployment() ? "1" : "",
-  },
   // Next 308s a trailing slash before proxy runs. That drops an OXiPOS POST body.
   // Proxy rewrites /api/pos and 308s every other slashed path.
   skipTrailingSlashRedirect: true,
@@ -125,5 +116,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withObservabilityConfig(nextConfig);
-
+export default nextConfig;

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import './reset-rate';
 
 test.use({ viewport: { width: 390, height: 844 } });
 for (const lang of ['en', 'ar']) {

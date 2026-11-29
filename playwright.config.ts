@@ -5,6 +5,11 @@ import { randomUUID } from "node:crypto";
 // specs (via tests/browser/admin.ts) and the server below share the values.
 process.env.CMS_ADMIN_USERNAME ||= "e2e-admin";
 process.env.CMS_ADMIN_PASSWORD ||= randomUUID();
+// Printing specs open the SQLite file directly. Never inherit a remote URL.
+if (!process.env.CMS_DATABASE_URL?.startsWith("file:")) {
+  process.env.CMS_DATABASE_URL = "file:./data/menu.db";
+}
+process.env.CMS_DATABASE_AUTH_TOKEN = "";
 // Set CMS_TEST_URL (and the CMS_ADMIN_* values it uses) to test a server you started.
 const external = process.env.CMS_TEST_URL;
 const port = 3006;
@@ -22,7 +27,9 @@ export default defineConfig({
   webServer: external
     ? undefined
     : {
-        command: `node --require ./tests/browser/server-clock.cjs node_modules/next/dist/bin/next start -p ${port}`,
+        // Local re-runs: wipe stale fake-clock orders. CI seeds a fresh DB each job —
+        // skip wipe there so node:sqlite never touches the same file as @libsql.
+        command: `${process.env.CI ? "" : "node ./tests/browser/wipe-e2e-db.cjs && "}node --require ./tests/browser/server-clock.cjs node_modules/next/dist/bin/next start -p ${port}`,
         url: `http://localhost:${port}`,
         reuseExistingServer: false,
         env: {
@@ -30,9 +37,8 @@ export default defineConfig({
           CMS_ADMIN_PASSWORD: process.env.CMS_ADMIN_PASSWORD,
           // E2E places pickup orders on localhost (no order. host).
           STOREFRONT_MODE: "pickup",
-          ...(process.env.CMS_DATABASE_URL
-            ? { CMS_DATABASE_URL: process.env.CMS_DATABASE_URL, CMS_DATABASE_AUTH_TOKEN: process.env.CMS_DATABASE_AUTH_TOKEN ?? "" }
-            : {}),
+          CMS_DATABASE_URL: process.env.CMS_DATABASE_URL!,
+          CMS_DATABASE_AUTH_TOKEN: "",
         },
       },
 });

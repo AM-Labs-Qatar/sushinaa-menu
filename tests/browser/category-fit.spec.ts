@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import './reset-rate';
 for (const lang of ['en', 'ar']) for (const [width, height] of [[320,568], [375,667], [390,844]]) {
   test(`categories fit ${width}x${height} in ${lang}`, async ({page, baseURL}, info) => {
     await page.setViewportSize({width, height});

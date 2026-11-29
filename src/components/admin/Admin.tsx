@@ -36,6 +36,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;
   const [branch,setBranch]=useState(role==='admin'?'':branchId??'');
   const [mobileNav,setMobileNav]=useState(false);
+  const navOpenedAt=useRef(0);
   const sidebar=useRef<HTMLElement>(null);
   const router=useRouter();
   useEffect(()=>{
@@ -168,13 +169,13 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
       .sort((a, b) => a.order - b.order);
   return (
     <div className={`admin-workspace${mobileNav?' nav-open':''}`} dir={ar?'rtl':'ltr'} lang={lang}>
-      {mobileNav&&<button className="ops-nav-backdrop" aria-label={text('Close navigation','إغلاق التنقل')} onClick={()=>setMobileNav(false)}/>}
-      <aside ref={sidebar} className="admin-sidebar" aria-label={text('Administration navigation','التنقل الإداري')}>
+      {mobileNav&&<button className="ops-nav-backdrop" aria-label={text('Close navigation','إغلاق التنقل')} onClick={()=>{if(Date.now()-navOpenedAt.current<400)return;setMobileNav(false);}}/>}
+      <aside ref={sidebar} className="admin-sidebar">
         <div className="ops-sidebar-brand"><span><Image src={menu.settings.logo} alt="" width={48} height={48} unoptimized/></span><div><strong>{ar?menu.settings.nameAr:menu.settings.name}</strong><small>{text('OPERATIONS','إدارة العمليات')}</small></div><button className="ops-mobile-close" aria-label={text('Close navigation','إغلاق التنقل')} onClick={()=>setMobileNav(false)}><OpsIcon name="close"/></button></div>
-        <nav className="ops-sidebar-nav">{navGroups.map(group=><div key={group.id} className="ops-nav-group">
+        <nav className="ops-sidebar-nav" aria-label={text('Administration navigation','التنقل الإداري')}>{navGroups.map(group=><div key={group.id} className="ops-nav-group">
           {group.id!=='dashboard'?<span className="ops-sidebar-label">{text(group.label[0],group.label[1])}</span>:null}
           {group.items.map(s=><button key={s} className={section===s?'active':''} aria-current={section===s?'page':undefined} aria-label={labels[s][ar?1:0]} onClick={()=>navigate(s)}>
-            <OpsIcon name={labels[s][2]}/><span>{labels[s][ar?1:0]}</span>{s==='Orders'&&<span className={unreadOrders?'staff-unread':'ops-nav-live'} aria-hidden="true">{unreadOrders||text('Live','مباشر')}</span>}
+            <OpsIcon name={labels[s][2]}/><span>{labels[s][ar?1:0]}</span>{s==='Orders'&&<span className={unreadOrders?'ops-nav-count':'ops-nav-live'} aria-hidden="true">{unreadOrders||text('Live','مباشر')}</span>}
           </button>)}
         </div>)}</nav>
         <div className="ops-sidebar-bottom">
@@ -183,7 +184,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
         </div>
       </aside>
       <div className="admin-main">
-        <header className="ops-topbar"><div><button className="ops-mobile-menu" aria-label={text('Open navigation','فتح التنقل')} aria-expanded={mobileNav} onClick={()=>setMobileNav(true)}><OpsIcon name="hamburger"/></button><span className="ops-breadcrumb">{ar?menu.settings.nameAr:menu.settings.name}<span>/</span><strong>{labels[section][ar?1:0]}</strong></span></div><div className="ops-topbar-controls">
+        <header className="ops-topbar"><div><button className="ops-mobile-menu" aria-label={text('Open navigation','فتح التنقل')} aria-expanded={mobileNav} onClick={()=>{navOpenedAt.current=Date.now();setMobileNav(true);}}><OpsIcon name="hamburger"/>{unreadOrders>0&&<span className="staff-unread">{unreadOrders}</span>}</button><span className="ops-breadcrumb">{ar?menu.settings.nameAr:menu.settings.name}<span>/</span><strong>{labels[section][ar?1:0]}</strong></span></div><div className="ops-topbar-controls">
           {role==='admin'?<label className="ops-global-branch"><OpsIcon name="branches" size={18}/><select aria-label={text('Order branch','فرع الطلب')} value={branch} onChange={e=>{if(confirmDiscard())setBranch(e.target.value);}}><option value="">{text('All branches','جميع الفروع')}</option>{branchRows.map(b=><option value={b.slug} key={b.slug}>{ar?b.nameAr:b.name}</option>)}</select></label>:<span className="ops-branch-fixed"><OpsIcon name="branches" size={17}/>{selectedBranch?(ar?selectedBranch.nameAr:selectedBranch.name):text('Your branch','فرعك')}</span>}
           <LangButton tone="light"/>
         </div></header>

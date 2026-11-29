@@ -118,7 +118,8 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
   return (
     <>
     {error && !creating && !editing && !resetting && <p role="alert" className="staff-error">{message}</p>}
-    <section className="users-list">
+    <section className="users-list" aria-labelledby="staff-heading">
+      <h2 id="staff-heading">{text('Staff', 'الموظفون')}</h2>
       <table>
         <thead>
           <tr>

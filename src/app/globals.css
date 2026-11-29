@@ -870,7 +870,8 @@ body {
   min-height: var(--space-48);
   padding: 0 var(--space-18);
   border: 0;
-  font-size: var(--text-body);
+  /* Narrow phones + large totals must stay on one line without horizontal spill. */
+  font-size: clamp(0.72rem, 2.55vw, var(--text-body));
   letter-spacing: 0;
   white-space: nowrap;
   min-width: 0;
@@ -2005,7 +2006,6 @@ button {
 .slide-portrait { background: var(--color-c-ded8d2); }
 .slide.slide-portrait .dish-photo {
   object-fit: contain;
-  object-position: center !important;
   transform: none;
 }
 .slide-portrait .scrim {
