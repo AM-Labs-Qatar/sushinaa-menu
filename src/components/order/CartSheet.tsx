@@ -150,9 +150,7 @@ export function CartSheet({ open, onClose, onPickup }: Props) {
                 <span className="pickup-label">{lang === "ar" ? "اطلب للاستلام" : "Order for pickup"}</span>
                 <span className="pickup-car" aria-hidden="true"><LandCruiser /></span>
               </button>
-            ) : (
-              <p className="view-only-notice">{t.viewOnlyNotice}</p>
-            )}
+            ) : null}
 
             <p className="ticket-legal">
               <Link href="/privacy">{t.privacy}</Link>
