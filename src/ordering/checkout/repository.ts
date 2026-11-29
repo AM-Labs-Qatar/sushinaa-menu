@@ -8,6 +8,7 @@ import { db, initDb, databaseUrl } from '@/cms/db';
 import { assertOrderDatabaseAllowed } from '@/ordering/guard';
 import type { PaymentMethod } from '@/ordering/status';
 import { OrderError } from '@/ordering/http';
+import { shouldResumeCustomerReceipt } from '@/ordering/customer-tracking';
 import {
   cancelOpenAttemptsStatement,
   deriveCustomerPaymentStatus,
@@ -38,7 +39,7 @@ export function customerResult(row: Record<string, unknown>, reused = false) {
   const updatedAt = typeof row.updated_at === 'string'
     ? row.updated_at
     : typeof row.created_at === 'string' ? String(row.created_at) : null;
-  return { id: String(row.id), orderNumber: row.order_number == null ? null : Number(row.order_number),
+  const result = { id: String(row.id), orderNumber: row.order_number == null ? null : Number(row.order_number),
     paymentStatus: deriveCustomerPaymentStatus({
       paidAt: row.paid_at,
       paymentMethod: String(row.payment_method),
@@ -47,6 +48,9 @@ export function customerResult(row: Record<string, unknown>, reused = false) {
     status: String(row.status), paymentMethod: row.payment_method as PaymentMethod, totalMinor: Number(row.total_minor), currency: 'QAR' as const,
     arrivedAt: typeof row.customer_arrived_at === 'string' ? row.customer_arrived_at : null,
     updatedAt, reused };
+  // Age is judged on the server clock. The browser clock can disagree in tests
+  // and must not hide a collected order the server still considers recent.
+  return { ...result, resumable: shouldResumeCustomerReceipt(result) };
 }
 export async function markCustomerArrived(id: string, session: string | null, now = new Date()) {
   await initOrders();

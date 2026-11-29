@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import './reset-rate';
 
 test.use({isMobile:true,hasTouch:true});
 for (const lang of ['en','ar']) for (const width of [320,390]) {

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import "./reset-rate";
 import { readFileSync } from "node:fs";
 import type { MenuSnapshot } from "../../src/cms/schema";
 import { admin } from "./admin";
@@ -561,11 +562,12 @@ test("changing how an item is priced explains itself and confirms inline", async
   await page.getByRole("tab", { name: "Options", exact: true }).click();
   const priced = page.getByRole("combobox", { name: "How it’s priced" });
   await expect(priced).toHaveValue("addons");
-  await expect(page.locator(".admin-hint")).toContainText("QAR");
+  const pricedHint = page.locator(`[id="${await priced.getAttribute("aria-describedby")}"]`);
+  await expect(pricedHint).toContainText("QAR");
   await priced.selectOption("simple");
   const confirm = page.locator(".admin-confirm");
   await expect(confirm).toContainText("Switching to Fixed price");
-  await expect(page.locator(".admin-hint")).toHaveText(
+  await expect(pricedHint).toHaveText(
     "One price. Shrimp kunafa is 35 QAR.",
   );
   await expect(page.getByText("Paid add-ons")).toBeVisible();

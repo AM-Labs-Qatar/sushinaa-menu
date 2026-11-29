@@ -45,7 +45,7 @@ function chargePair(
   return {
     key: baseKey,
     saleKey,
-    label: `${baseLabel} (QAR)`,
+    label: baseLabel,
     type: "price-pair",
     optional: true,
   };

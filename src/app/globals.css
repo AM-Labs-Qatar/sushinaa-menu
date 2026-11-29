@@ -2005,7 +2005,6 @@ button {
 .slide-portrait { background: var(--color-c-ded8d2); }
 .slide.slide-portrait .dish-photo {
   object-fit: contain;
-  object-position: center !important;
   transform: none;
 }
 .slide-portrait .scrim {
