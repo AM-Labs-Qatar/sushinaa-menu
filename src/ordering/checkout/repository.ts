@@ -15,7 +15,7 @@ import {
   insertAwaitingAttemptStatement,
 } from '@/ordering/payment-attempt';
 import { releaseHeld } from '@/ordering/coupons/lifecycle';
-import { composeOrderNumber, ORDER_NUMBER_FLOOR, orderSequence, qatarDay } from '@/ordering/order-number';
+import { beginOrderWrite, nextOrderNumber } from '@/ordering/order-write';
 import {
   ORDER_SURFACE_PICKUP,
   type OrderSurface,
@@ -116,16 +116,7 @@ export async function persistPendingOrder(
   surface: OrderSurface = ORDER_SURFACE_PICKUP,
 ) {
   await initOrders();
-  const acquire = async () => {
-    for (let n = 0; ; n++) {
-      try { return await db.transaction('write'); }
-      catch (error) {
-        if (n >= 20 || !(error instanceof Error) || !('code' in error) || error.code !== 'SQLITE_BUSY') throw error;
-        await new Promise(resolve => setTimeout(resolve, 20 * (n + 1)));
-      }
-    }
-  };
-  const tx = await acquire();
+  const tx = await beginOrderWrite();
   try {
     const sessionHash = hash(session);
     const previous = (await tx.execute({ sql: 'SELECT * FROM orders WHERE session_hash=? AND idempotency_key=?', args: [sessionHash, key] })).rows[0];
@@ -160,14 +151,7 @@ export async function persistPendingOrder(
         });
       }
     }
-    const day = qatarDay(new Date(now));
-    const latest = (await tx.execute({
-      sql: 'SELECT order_number FROM orders WHERE branch_id=? AND created_at>=? AND created_at<? AND order_number>=? ORDER BY order_number DESC LIMIT 1',
-      args: [snapshot.branchId, day.start.toISOString(), day.end.toISOString(), ORDER_NUMBER_FLOOR],
-    })).rows[0];
-    const sequence = latest ? orderSequence(Number(latest.order_number)) + 1 : 1;
-    if (sequence > 999) throw new CheckoutError('LIMIT');
-    const orderNumber = composeOrderNumber(snapshot.branchId, day.month, day.day, sequence);
+    const orderNumber = await nextOrderNumber(tx, snapshot.branchId, now);
     if (snapshot.coupon) {
       try {
         await claimCouponOn(tx, snapshot.coupon.code, id, new Date(now));

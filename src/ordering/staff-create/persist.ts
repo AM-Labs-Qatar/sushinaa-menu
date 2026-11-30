@@ -1,9 +1,8 @@
 import { randomUUID, createHash } from "node:crypto";
-import { db } from "@/cms/db";
 import { auditInsert, type AuditContext } from "@/cms/audit";
 import { initOrders } from "@/ordering/checkout/repository";
 import type { OrderSnapshot } from "@/ordering/checkout/quote";
-import { composeOrderNumber, ORDER_NUMBER_FLOOR, orderSequence, qatarDay } from "@/ordering/order-number";
+import { beginOrderWrite, nextOrderNumber } from "@/ordering/order-write";
 import { ORDER_SURFACE_STAFF } from "@/ordering/surface";
 import { COUNTER_PENDING } from "@/ordering/counter-tender";
 import { CheckoutError } from "@/ordering/checkout/validation";
@@ -42,17 +41,7 @@ export async function persistStaffOrder(input: {
     }))
     .digest("hex");
 
-  const acquire = async () => {
-    for (let n = 0; ; n++) {
-      try { return await db.transaction("write"); }
-      catch (error) {
-        if (n >= 20 || !(error instanceof Error) || !("code" in error) || error.code !== "SQLITE_BUSY") throw error;
-        await new Promise((resolve) => setTimeout(resolve, 20 * (n + 1)));
-      }
-    }
-  };
-
-  const tx = await acquire();
+  const tx = await beginOrderWrite();
   try {
     const previous = (await tx.execute({
       sql: "SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=?",
@@ -74,14 +63,7 @@ export async function persistStaffOrder(input: {
 
     const id = `SU-${randomUUID()}`;
     const now = new Date().toISOString();
-    const day = qatarDay(new Date(now));
-    const latest = (await tx.execute({
-      sql: "SELECT order_number FROM orders WHERE branch_id=? AND created_at>=? AND created_at<? AND order_number>=? ORDER BY order_number DESC LIMIT 1",
-      args: [input.snapshot.branchId, day.start.toISOString(), day.end.toISOString(), ORDER_NUMBER_FLOOR],
-    })).rows[0];
-    const sequence = latest ? orderSequence(Number(latest.order_number)) + 1 : 1;
-    if (sequence > 999) throw new CheckoutError("LIMIT");
-    const orderNumber = composeOrderNumber(input.snapshot.branchId, day.month, day.day, sequence);
+    const orderNumber = await nextOrderNumber(tx, input.snapshot.branchId, now);
 
     const payload = JSON.stringify({
       version: 2,

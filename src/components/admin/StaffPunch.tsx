@@ -237,11 +237,11 @@ export function StaffPunch({ menu, branchId }: Props) {
     </div>
 
     <div className="staff-punch-layout">
-      <div className="staff-punch-catalog" role="list">
+      <div className="staff-punch-catalog">
         {filtered.map((dish) => {
           const name = ar ? dish.nameAr || dish.name : dish.name;
           const price = formatMinor(Math.round(unitPrice(dish, defaultSelection(dish)) * 100), lang);
-          return <button key={dish.id} type="button" className="staff-punch-dish" role="listitem" disabled={busy} onClick={() => openDish(dish)}>
+          return <button key={dish.id} type="button" className="staff-punch-dish" disabled={busy} onClick={() => openDish(dish)}>
             <span className="staff-punch-dish-name">{name}</span>
             <span className="staff-punch-dish-price" dir="ltr">{price}</span>
           </button>;
