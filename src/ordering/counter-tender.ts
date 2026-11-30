@@ -3,7 +3,12 @@ import { OrderError } from "./errors";
 export const TENDER_KINDS = ["cash", "card"] as const;
 export type TenderKind = (typeof TENDER_KINDS)[number];
 
-export type TenderLine = { kind: TenderKind; amountMinor: number };
+export type TenderLine = { kind: TenderKind; amountMinor: number; cardLast4?: string };
+
+/** Last 4 digits of the card, exactly 4 digits. Cash lines never carry one. */
+export function isCardLast4(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}$/.test(value);
+}
 
 /** Settled counter payment_method summary derived from tender lines. */
 export type CounterPaymentMethod = "cash" | "card" | "split";
@@ -24,6 +29,7 @@ export function tendersRequiredForCollect(paymentMethod: string, paidAt: string 
  * Validate tender lines for an order total.
  * Zero-due (100% discount): empty tenders only.
  * Otherwise 1–2 lines, distinct kinds, each amount > 0, sum === totalMinor.
+ * Every card line must carry the card's last 4 digits; cash lines carry none.
  */
 export function validateTenders(tenders: TenderLine[], totalMinor: number): TenderLine[] {
   if (!Number.isSafeInteger(totalMinor) || totalMinor < 0) throw new OrderError("INVALID_TENDER", 400);
@@ -41,10 +47,15 @@ export function validateTenders(tenders: TenderLine[], totalMinor: number): Tend
     if (!isTenderKind(line?.kind) || !Number.isSafeInteger(line.amountMinor) || line.amountMinor <= 0) {
       throw new OrderError("INVALID_TENDER", 400);
     }
+    if (line.kind === "card") {
+      if (!isCardLast4(line.cardLast4)) throw new OrderError("INVALID_TENDER", 400);
+    } else if (line.cardLast4 !== undefined) {
+      throw new OrderError("INVALID_TENDER", 400);
+    }
     if (seen.has(line.kind)) throw new OrderError("INVALID_TENDER", 400);
     seen.add(line.kind);
     sum += line.amountMinor;
-    normalized.push({ kind: line.kind, amountMinor: line.amountMinor });
+    normalized.push(line.kind === "card" ? { kind: line.kind, amountMinor: line.amountMinor, cardLast4: line.cardLast4 } : { kind: line.kind, amountMinor: line.amountMinor });
   }
   if (sum !== totalMinor) throw new OrderError("INVALID_TENDER", 400);
   return normalized;
@@ -58,9 +69,17 @@ export function paymentMethodFromTenders(tenders: TenderLine[]): CounterPaymentM
 }
 
 /** All-cash / all-card shortcuts for UI — still validated on settle. */
-export function singleTender(kind: TenderKind, totalMinor: number): TenderLine[] {
+export function singleTender(kind: TenderKind, totalMinor: number, cardLast4?: string): TenderLine[] {
   if (totalMinor === 0) return validateTenders([], 0);
-  return validateTenders([{ kind, amountMinor: totalMinor }], totalMinor);
+  return validateTenders(
+    kind === "card" ? [{ kind, amountMinor: totalMinor, cardLast4 }] : [{ kind, amountMinor: totalMinor }],
+    totalMinor,
+  );
+}
+
+/** Keep only digits, at most 4, while typing the card's last 4 digits. */
+export function sanitizeCardLast4Input(raw: string): string {
+  return raw.replace(/\D/g, "").slice(0, 4);
 }
 
 /** CSV / ops export payment cell — one owner for staff vs pickup wording. */

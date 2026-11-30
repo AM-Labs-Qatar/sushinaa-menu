@@ -113,7 +113,7 @@ async function place(plate: string) {
   return { id: body.id!, totalMinor: unit };
 }
 
-function collect(id: string, tenders: { kind: 'cash' | 'card'; amountMinor: number }[]) {
+function collect(id: string, tenders: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }[]) {
   return statusRoute.POST(
     post(`http://localhost/api/admin/orders/${id}/status`, { to: 'completed', expected: 'preparing', tenders }),
     { params: Promise.resolve({ id }) },
@@ -203,4 +203,53 @@ test('staff collect returns 409 when the total changes after it was read', async
   assert.equal(String(row.status), 'preparing');
   assert.equal(row.paid_at, null);
   assert.equal(Number(row.total_minor), nextTotal);
+});
+
+test('staff collect by card stores the last 4 digits', async () => {
+  const placed = await place('CARD1');
+  const response = await collect(placed.id, [{ kind: 'card', amountMinor: unit, cardLast4: '9876' }]);
+  assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  const row = await orderRow(placed.id);
+  assert.equal(String(row.payment_method), 'card');
+  const tenders = (await db.execute({
+    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=?',
+    args: [placed.id],
+  })).rows;
+  assert.deepEqual(tenders.map((r) => ({ kind: String(r.kind), amountMinor: Number(r.amount_minor), cardLast4: String(r.card_last4) })), [
+    { kind: 'card', amountMinor: unit, cardLast4: '9876' },
+  ]);
+});
+
+test('staff collect by card without the last 4 digits returns 400', async () => {
+  const placed = await place('CARD2');
+  const response = await collect(placed.id, [{ kind: 'card', amountMinor: unit }]);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { code: 'INVALID_TENDER' });
+  const row = await orderRow(placed.id);
+  assert.equal(String(row.status), 'preparing');
+  assert.equal(row.paid_at, null);
+});
+
+test('staff collect split stores the last 4 digits on the card line only', async () => {
+  const placed = await place('SPLIT1');
+  const cash = Math.floor(unit / 2);
+  const response = await collect(placed.id, [
+    { kind: 'cash', amountMinor: cash },
+    { kind: 'card', amountMinor: unit - cash, cardLast4: '4242' },
+  ]);
+  assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  const row = await orderRow(placed.id);
+  assert.equal(String(row.payment_method), 'split');
+  const tenders = (await db.execute({
+    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY kind',
+    args: [placed.id],
+  })).rows;
+  assert.deepEqual(tenders.map((r) => ({
+    kind: String(r.kind),
+    amountMinor: Number(r.amount_minor),
+    cardLast4: r.card_last4 === null ? null : String(r.card_last4),
+  })), [
+    { kind: 'card', amountMinor: unit - cash, cardLast4: '4242' },
+    { kind: 'cash', amountMinor: cash, cardLast4: null },
+  ]);
 });

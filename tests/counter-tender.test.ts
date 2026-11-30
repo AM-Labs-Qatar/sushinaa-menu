@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatSplitShares,
+  isCardLast4,
   ordersExportPaymentLabel,
   parseSplitCashMajor,
   paymentMethodFromTenders,
+  sanitizeCardLast4Input,
   sanitizeCashMajorInput,
   singleTender,
   tendersRequiredForCollect,
@@ -21,13 +23,14 @@ test('tenders required only for unsettled counter orders', () => {
 
 test('single cash or card equals total', () => {
   assert.deepEqual(singleTender('cash', 1500), [{ kind: 'cash', amountMinor: 1500 }]);
-  assert.equal(paymentMethodFromTenders(singleTender('card', 1500)), 'card');
+  assert.deepEqual(singleTender('card', 1500, '1234'), [{ kind: 'card', amountMinor: 1500, cardLast4: '1234' }]);
+  assert.equal(paymentMethodFromTenders(singleTender('card', 1500, '1234')), 'card');
 });
 
 test('split cash+card must sum to total', () => {
   const lines = validateTenders([
     { kind: 'cash', amountMinor: 500 },
-    { kind: 'card', amountMinor: 1000 },
+    { kind: 'card', amountMinor: 1000, cardLast4: '1234' },
   ], 1500);
   assert.equal(paymentMethodFromTenders(lines), 'split');
 });
@@ -93,4 +96,16 @@ test('formatSplitShares returns null unless cash is a positive portion of the to
   assert.equal(formatSplitShares(20000, 12600), null);
   assert.equal(formatSplitShares(1, 0), null);
   assert.equal(formatSplitShares(1.5, 12600), null);
+});
+
+test('card lines must carry the last 4 digits, cash lines must not', () => {
+  assert.equal(isCardLast4('1234'), true);
+  assert.equal(isCardLast4('123'), false);
+  assert.equal(isCardLast4('12a4'), false);
+  assert.equal(isCardLast4(undefined), false);
+  assert.equal(sanitizeCardLast4Input('12a34b5'), '1234');
+  assert.throws(() => validateTenders([{ kind: 'card', amountMinor: 1500 }], 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
+  assert.throws(() => validateTenders([{ kind: 'card', amountMinor: 1500, cardLast4: '123' }], 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
+  assert.throws(() => validateTenders([{ kind: 'cash', amountMinor: 1500, cardLast4: '1234' }], 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
+  assert.throws(() => singleTender('card', 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
 });

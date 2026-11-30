@@ -117,6 +117,11 @@ export const STAFF_POS_SQL = [
   `CREATE INDEX IF NOT EXISTS order_tenders_order ON order_tenders(order_id)`,
 ];
 
+/** Keep identical to db/migrations/0013_tender_card_last4.sql. */
+export const TENDER_CARD_LAST4_SQL = [
+  `ALTER TABLE order_tenders ADD COLUMN card_last4 TEXT CHECK (card_last4 IS NULL OR card_last4 GLOB '[0-9][0-9][0-9][0-9]')`,
+];
+
 /** Keep identical to db/migrations/0009_coupons.sql. */
 export const COUPONS_SQL = [
   `CREATE TABLE IF NOT EXISTS coupons (

@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { AUDIT_SCHEMA } from "./audit";
 import type { DbClient } from "./sql";
 export type { DbClient, DbRow, SqlStatement } from "./sql";
-import { ARRIVED_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA } from "@/ordering/schema";
+import { ARRIVED_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, TENDER_CARD_LAST4_SQL } from "@/ordering/schema";
 
 import { orderDatabaseAllowed } from "@/ordering/guard";
 // Capture configuration once, but create no connection or files during route imports.
@@ -85,6 +85,14 @@ async function ensureOrderColumns() {
   const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL].filter((sql) => sql.startsWith("CREATE"));
 
   if (creates.length) await db.batch(creates, "write");
+  // order_tenders gains columns only after its CREATE TABLE has run (see 0013).
+  const tenderInfo = await db.execute("PRAGMA table_info(order_tenders)");
+  const tenderHave = new Set(tenderInfo.rows.map((row) => String(row.name)));
+  const tenderAlters = TENDER_CARD_LAST4_SQL.filter((sql) => {
+    const column = /ADD COLUMN (\w+)/.exec(sql)?.[1];
+    return column ? !tenderHave.has(column) : false;
+  });
+  if (tenderAlters.length) await db.batch(tenderAlters, "write");
   // XXYYABC repeats on the same day next month, so the guest number cannot stay unique forever.
   await db.batch([
     "DROP INDEX IF EXISTS orders_branch_number",

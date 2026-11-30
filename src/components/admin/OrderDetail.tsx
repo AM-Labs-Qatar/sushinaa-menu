@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { formatSplitShares, parseSplitCashMajor, sanitizeCashMajorInput, singleTender, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, isCardLast4, parseSplitCashMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, singleTender, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -55,9 +55,11 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [tenderOpen, setTenderOpen] = useState(false);
   const [tenderMode, setTenderMode] = useState<'cash' | 'card' | 'split'>('cash');
   const [cashMajor, setCashMajor] = useState('');
+  const [cardLast4, setCardLast4] = useState('');
   const [correctMode, setCorrectMode] = useState<'cash' | 'card' | 'split'>('cash');
   const [correctCashMajor, setCorrectCashMajor] = useState('');
   const [correctReason, setCorrectReason] = useState('');
+  const [correctCardLast4, setCorrectCardLast4] = useState('');
   async function load() {
     const response = await fetch(`/api/admin/orders/${id}`, { cache: 'no-store' });
     const body = await response.json();
@@ -119,12 +121,16 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   }
   function tendersForCollect(): TenderLine[] | null {
     if (!data) return null;
-    if (tenderMode === 'cash' || tenderMode === 'card') return singleTender(tenderMode, data.totalMinor);
+    if (tenderMode === 'cash') return singleTender('cash', data.totalMinor);
+    if (tenderMode === 'card') {
+      if (!isCardLast4(cardLast4)) return null;
+      return singleTender('card', data.totalMinor, cardLast4);
+    }
     const parsed = parseSplitCashMajor(cashMajor, data.totalMinor);
-    if (!parsed.ok) return null;
+    if (!parsed.ok || !isCardLast4(cardLast4)) return null;
     return [
       { kind: 'cash', amountMinor: parsed.cashMinor },
-      { kind: 'card', amountMinor: parsed.cardMinor },
+      { kind: 'card', amountMinor: parsed.cardMinor, cardLast4 },
     ];
   }
 
@@ -174,20 +180,18 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     await change('completed', { tenders: lines });
   }
 
-  async function collectAll(kind: 'cash' | 'card') {
-    if (!data) return;
-    setTenderMode(kind);
-    await collectWithTender(singleTender(kind, data.totalMinor));
-  }
-
   function tendersForCorrection(): TenderLine[] | null {
     if (!data) return null;
-    if (correctMode === 'cash' || correctMode === 'card') return singleTender(correctMode, data.totalMinor);
+    if (correctMode === 'cash') return singleTender('cash', data.totalMinor);
+    if (correctMode === 'card') {
+      if (!isCardLast4(correctCardLast4)) return null;
+      return singleTender('card', data.totalMinor, correctCardLast4);
+    }
     const parsed = parseSplitCashMajor(correctCashMajor, data.totalMinor);
-    if (!parsed.ok) return null;
+    if (!parsed.ok || !isCardLast4(correctCardLast4)) return null;
     return [
       { kind: 'cash', amountMinor: parsed.cashMinor },
-      { kind: 'card', amountMinor: parsed.cardMinor },
+      { kind: 'card', amountMinor: parsed.cardMinor, cardLast4: correctCardLast4 },
     ];
   }
 
@@ -197,6 +201,11 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     : correctSplitParse.reason === 'invalid' ? text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).')
     : correctSplitParse.reason === 'too_small' ? text('Cash must be more than 0.', 'يجب أن يكون النقد أكبر من ٠.')
     : text('Cash must be less than the total so card can take the rest.', 'يجب أن يكون النقد أقل من الإجمالي حتى تأخذ البطاقة الباقي.');
+
+  function tenderLabel(t: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }) {
+    const kind = t.kind === 'cash' ? text('Cash', 'نقد') : text('Card', 'بطاقة');
+    return `${kind} ${formatMinor(t.amountMinor, lang)}${t.cardLast4 ? ` ····${t.cardLast4}` : ''}`;
+  }
 
   async function correctPayment() {
     if (!data || busy) return;
@@ -208,7 +217,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Payment method corrected', 'تم تصحيح طريقة الدفع') });
-      setCorrectMode('cash'); setCorrectCashMajor(''); setCorrectReason('');
+      setCorrectMode('cash'); setCorrectCashMajor(''); setCorrectReason(''); setCorrectCardLast4('');
       await load(); onChange();
     } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED'); await load(); }
     finally { setBusy(false); }
@@ -257,7 +266,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('ready')}>{text('Mark ready', 'جاهز')}</button>
             )}
             {data.tendersRequired && !tenderOpen && (
-              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); setCashMajor(''); }}>
+              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); setCashMajor(''); setCardLast4(''); }}>
                 {text('Collect payment', 'تحصيل الدفع')} · <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
               </button>
             )}
@@ -278,42 +287,67 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                     <button type="button" className="staff-tender-pay" disabled={busy} onClick={() => void collectWithTender([])}>{text('Collect · nothing due', 'تحصيل · لا مستحق')}</button>
                     <button type="button" disabled={busy} onClick={() => setTenderOpen(false)}>{text('Back', 'رجوع')}</button>
                   </div>
-                ) : tenderMode !== 'split' ? (
-                  <div className="staff-tender-modes">
-                    <button type="button" className="staff-tender-pay" disabled={busy} onClick={() => void collectAll('cash')}>{text('Cash', 'نقد')}</button>
-                    <button type="button" className="staff-tender-pay" disabled={busy} onClick={() => void collectAll('card')}>{text('Card', 'بطاقة')}</button>
-                    <button type="button" disabled={busy} onClick={() => { setTenderMode('split'); setCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
-                    <button type="button" disabled={busy} onClick={() => setTenderOpen(false)}>{text('Back', 'رجوع')}</button>
-                  </div>
                 ) : (
-                  <div className="staff-tender-split">
-                    <label>{text('Cash portion', 'جزء النقد')}
-                      <span className="staff-tender-split-value">
-                        <input
-                          inputMode="decimal"
-                          value={cashMajor}
-                          disabled={busy}
-                          autoFocus
-                          placeholder={(data.totalMinor / 100).toFixed(2)}
-                          aria-invalid={Boolean(splitHint)}
-                          aria-describedby={splitHint ? 'staff-tender-split-hint' : 'staff-tender-split-card'}
-                          onChange={(e) => setCashMajor(sanitizeCashMajorInput(e.target.value))}
-                        />
-                        {splitShares && <span className="staff-tender-split-pct" dir="ltr">({splitShares.cashPercent})</span>}
-                      </span>
-                    </label>
-                    {splitHint
-                      ? <p id="staff-tender-split-hint" className="staff-tender-split-error" role="alert">{splitHint}</p>
-                      : <p id="staff-tender-split-card" className="staff-tender-split-card">
-                          {text('Card', 'بطاقة')}{' '}
-                          <bdi dir="ltr">{formatMinor(splitParse?.ok ? splitParse.cardMinor : data.totalMinor, lang)}</bdi>
-                          {splitShares && <>{' '}<bdi dir="ltr">({splitShares.cardPercent})</bdi></>}
-                        </p>}
-                    <div className="staff-tender-modes">
-                      <button type="button" className="staff-tender-pay" disabled={busy || !splitParse?.ok} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
-                      <button type="button" disabled={busy} onClick={() => { setTenderMode('cash'); setCashMajor(''); }}>{text('Back', 'رجوع')}</button>
+                  <>
+                    <div className="staff-tender-modes" role="group" aria-label={text('Payment method', 'طريقة الدفع')}>
+                      <button type="button" disabled={busy} aria-pressed={tenderMode === 'cash'} onClick={() => setTenderMode('cash')}>{text('Cash', 'نقد')}</button>
+                      <button type="button" disabled={busy} aria-pressed={tenderMode === 'card'} onClick={() => setTenderMode('card')}>{text('Card', 'بطاقة')}</button>
+                      <button type="button" disabled={busy} aria-pressed={tenderMode === 'split'} onClick={() => { setTenderMode('split'); setCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
                     </div>
-                  </div>
+                    {tenderMode === 'split' && (
+                      <div className="staff-tender-split">
+                        <label>{text('Cash portion', 'جزء النقد')}
+                          <span className="staff-tender-split-value">
+                            <input
+                              inputMode="decimal"
+                              value={cashMajor}
+                              disabled={busy}
+                              autoFocus
+                              placeholder={(data.totalMinor / 100).toFixed(2)}
+                              aria-invalid={Boolean(splitHint)}
+                              aria-describedby={splitHint ? 'staff-tender-split-hint' : 'staff-tender-split-card'}
+                              onChange={(e) => setCashMajor(sanitizeCashMajorInput(e.target.value))}
+                            />
+                            {splitShares && <span className="staff-tender-split-pct" dir="ltr">({splitShares.cashPercent})</span>}
+                          </span>
+                        </label>
+                        {splitHint
+                          ? <p id="staff-tender-split-hint" className="staff-tender-split-error" role="alert">{splitHint}</p>
+                          : <p id="staff-tender-split-card" className="staff-tender-split-card">
+                              {text('Card', 'بطاقة')}{' '}
+                              <bdi dir="ltr">{formatMinor(splitParse?.ok ? splitParse.cardMinor : data.totalMinor, lang)}</bdi>
+                              {splitShares && <>{' '}<bdi dir="ltr">({splitShares.cardPercent})</bdi></>}
+                            </p>}
+                      </div>
+                    )}
+                    {(tenderMode === 'card' || tenderMode === 'split') && (
+                      <label className="staff-tender-reason">{text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')}
+                        <input
+                          inputMode="numeric"
+                          value={cardLast4}
+                          disabled={busy}
+                          maxLength={4}
+                          autoComplete="off"
+                          placeholder="1234"
+                          aria-invalid={cardLast4.length > 0 && !isCardLast4(cardLast4)}
+                          onChange={(e) => setCardLast4(sanitizeCardLast4Input(e.target.value))}
+                        />
+                      </label>
+                    )}
+                    <p className="staff-tender-confirm-line">
+                      <span dir="ltr">#{formatOrderNumber(data.orderNumber)}</span>{' · '}
+                      <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>{' · '}
+                      {tenderMode === 'cash' ? text('Cash', 'نقد') : tenderMode === 'card' ? text('Card', 'بطاقة') : text('Split', 'تقسيم')}
+                      {tenderMode === 'split' && splitParse?.ok && <>
+                        {' · '}{text('Cash', 'نقد')}{' '}<span dir="ltr">{formatMinor(splitParse.cashMinor, lang)}</span>
+                        {' · '}{text('Card', 'بطاقة')}{' '}<span dir="ltr">{formatMinor(splitParse.cardMinor, lang)}</span>
+                      </>}
+                    </p>
+                    <div className="staff-tender-modes">
+                      <button type="button" className="staff-tender-pay" disabled={busy || !tendersForCollect()} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
+                      <button type="button" disabled={busy} onClick={() => setTenderOpen(false)}>{text('Back', 'رجوع')}</button>
+                    </div>
+                  </>
                 )}
               </div>
             )}
@@ -347,7 +381,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                 : data.tendersRequired ? text('Pay at counter', 'الدفع عند الكاونتر')
                 : data.paymentMethod === 'pay_at_pickup' ? text('Pay at pickup', 'الدفع عند الاستلام')
                 : text('Unpaid', 'غير مدفوع')
-            }</span>{data.tenders.length>0&&<small>{data.tenders.map(t=>`${t.kind==='cash'?text('Cash','نقد'):text('Card','بطاقة')} ${formatMinor(t.amountMinor,lang)}`).join(' · ')}</small>}</dd></div>
+            }</span>{data.tenders.length>0&&<small>{data.tenders.map(tenderLabel).join(' · ')}</small>}</dd></div>
             {data.createdBy && <div><dt>{text('Created by', 'أنشأه')}</dt><dd>{data.createdBy}</dd></div>}
             {data.orderSurface !== 'staff' && (data.customer.colour || data.customer.brand || data.customer.car) && <div className="ops-fact-vehicle"><dt>{text('Vehicle', 'السيارة')}</dt><dd><span className="ops-detail-car"><CarBrandLogo brand={findCarBrand(data.brandId??'')}/><span>{[data.customer.colour,carBrandName(data.brandId??'',lang)||data.customer.brand,data.customer.car].filter(Boolean).join(' ')}</span></span></dd></div>}
             {data.customer.instructions && <div className="ops-fact-wide"><dt>{text('Instructions', 'التعليمات')}</dt><dd>{data.customer.instructions}</dd></div>}
@@ -387,12 +421,12 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               <div className="staff-tender-panel" role="group" aria-label={text('Correct payment method', 'تصحيح طريقة الدفع')}>
                 <div className="staff-tender-due">
                   <span>{text('Currently', 'الحالي')}</span>
-                  <strong dir="ltr">{data.tenders.map(t => `${t.kind === 'cash' ? text('Cash', 'نقد') : text('Card', 'بطاقة')} ${formatMinor(t.amountMinor, lang)}`).join(' · ') || text('Cash', 'نقد')}</strong>
+                  <strong dir="ltr">{data.tenders.map(tenderLabel).join(' · ') || text('Cash', 'نقد')}</strong>
                 </div>
                 <div className="staff-tender-modes" role="group" aria-label={text('New payment method', 'طريقة الدفع الجديدة')}>
                   <button type="button" disabled={busy} aria-pressed={correctMode === 'cash'} onClick={() => setCorrectMode('cash')}>{text('Cash', 'نقد')}</button>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => setCorrectMode('card')}>{text('Card', 'بطاقة')}</button>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => { setCorrectMode('card'); if (!correctCardLast4) setCorrectCardLast4(data.tenders.find(t => t.kind === 'card')?.cardLast4 ?? ''); }}>{text('Card', 'بطاقة')}</button>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); if (!correctCardLast4) setCorrectCardLast4(data.tenders.find(t => t.kind === 'card')?.cardLast4 ?? ''); }}>{text('Split', 'تقسيم')}</button>
                 </div>
                 {correctMode === 'split' && (
                   <div className="staff-tender-split">
@@ -419,11 +453,25 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                         </p>}
                   </div>
                 )}
+                {(correctMode === 'card' || correctMode === 'split') && (
+                  <label className="staff-tender-reason">{text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')}
+                    <input
+                      inputMode="numeric"
+                      value={correctCardLast4}
+                      disabled={busy}
+                      maxLength={4}
+                      autoComplete="off"
+                      placeholder="1234"
+                      aria-invalid={correctCardLast4.length > 0 && !isCardLast4(correctCardLast4)}
+                      onChange={(e) => setCorrectCardLast4(sanitizeCardLast4Input(e.target.value))}
+                    />
+                  </label>
+                )}
                 <label className="staff-tender-reason">{text('Reason', 'السبب')}
                   <input value={correctReason} maxLength={200} disabled={busy} placeholder={text('Why is this being corrected?', 'لماذا يتم هذا التصحيح؟')} onChange={(e) => setCorrectReason(e.target.value)} />
                 </label>
                 <div className="staff-tender-modes">
-                  <button type="button" className="staff-tender-pay" disabled={busy || !correctReason.trim() || (correctMode === 'split' && !correctSplitParse?.ok)} onClick={() => void correctPayment()}>{text('Save correction', 'حفظ التصحيح')}</button>
+                  <button type="button" className="staff-tender-pay" disabled={busy || !correctReason.trim() || !tendersForCorrection()} onClick={() => void correctPayment()}>{text('Save correction', 'حفظ التصحيح')}</button>
                 </div>
               </div>
             </details>

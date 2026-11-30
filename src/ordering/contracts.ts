@@ -24,6 +24,7 @@ export const cancellationReasons = ['customer_request', 'unavailable', 'duplicat
 export const tenderLineSchema = z.object({
   kind: z.enum(['cash', 'card']),
   amountMinor: z.number().int().positive(),
+  cardLast4: z.string().regex(/^\d{4}$/).optional(),
 }).strict();
 export const statusBody = z.object({ to: z.enum(statuses), expected: z.enum(statuses),
   recordPayment: z.boolean().optional(),
@@ -55,7 +56,7 @@ export type OrderDetailData = OrderSummary & { customer: { name: string; phone: 
   discounts: { scope: 'line' | 'order'; lineId: string | null; amountMinor: number }[];
   edits: { kind: string; lineId: string | null; reasonCode: string; note: string | null }[];
   owedBackMinor: number;
-  tenders: { kind: 'cash' | 'card'; amountMinor: number }[];
+  tenders: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }[];
   adjustments: { id: string; amountMinor: number; settledAt: string | null; createdAt: string }[];
   tendersRequired: boolean;
 };

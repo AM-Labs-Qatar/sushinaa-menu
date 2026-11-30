@@ -54,11 +54,12 @@ export async function orderEditMeta(orderId: string) {
 
 export async function orderTenders(orderId: string) {
   return (await db.execute({
-    sql: 'SELECT kind, amount_minor FROM order_tenders WHERE order_id=? ORDER BY created_at, id',
+    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY created_at, id',
     args: [orderId],
   })).rows.map((row) => ({
     kind: String(row.kind) as 'cash' | 'card',
     amountMinor: Number(row.amount_minor),
+    ...(typeof row.card_last4 === 'string' && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
   }));
 }
 const printableSql = statusInSql(printableStatuses);
