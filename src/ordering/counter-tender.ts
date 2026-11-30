@@ -101,6 +101,22 @@ export function parseSplitCashMajor(raw: string, totalMinor: number): SplitCashP
   return { ok: true, cashMinor, cardMinor: totalMinor - cashMinor };
 }
 
+export type SplitShareLabels = { cashPercent: string; cardPercent: string };
+
+/**
+ * Whole-number percent labels for a cash+card split. Display only.
+ * Card is the remainder of cash, so the pair sums to 100.
+ * A portion under half a percent reads as <1% or >99%, never 0% or 100%.
+ */
+export function formatSplitShares(cashMinor: number, totalMinor: number): SplitShareLabels | null {
+  if (!Number.isSafeInteger(cashMinor) || !Number.isSafeInteger(totalMinor)) return null;
+  if (cashMinor <= 0 || cashMinor >= totalMinor) return null;
+  const cash = Math.floor((cashMinor * 100 + Math.floor(totalMinor / 2)) / totalMinor);
+  if (cash <= 0) return { cashPercent: "<1%", cardPercent: ">99%" };
+  if (cash >= 100) return { cashPercent: ">99%", cardPercent: "<1%" };
+  return { cashPercent: `${cash}%`, cardPercent: `${100 - cash}%` };
+}
+
 /** Keep only digits and at most two decimal places while typing. */
 export function sanitizeCashMajorInput(raw: string): string {
   const cleaned = raw.replace(/[^\d.]/g, "");
