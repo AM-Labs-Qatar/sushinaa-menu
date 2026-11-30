@@ -152,16 +152,16 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,sound,onS
     <div className="ops-order-filterbar">
       <div className="ops-status-tabs ops-source-tabs" role="radiogroup" aria-label={text('Order source','مصدر الطلب')}>
         {([['','All','الكل'],['staff','Staff POS','نقطة بيع الموظفين'],['pickup','Car collection','استلام بالسيارة']] as const).map(([value,en,arabic])=>(
-          <button key={value||'all-surfaces'} type="button" role="radio" aria-checked={surface===value} aria-pressed={surface===value} onClick={()=>{setSurface(value);setPage(1);}} className="ops-status-tab">{text(en,arabic)}</button>
+          <button key={value||'all-surfaces'} type="button" role="radio" aria-checked={surface===value} onClick={()=>{setSurface(value);setPage(1);}} className="ops-status-tab">{text(en,arabic)}</button>
         ))}
       </div>
       <span className="ops-filter-sep" aria-hidden="true"/>
-      <div className="ops-status-tabs" aria-label={text('My orders filter','تصفية طلباتي')}>
+      <div className="ops-status-tabs" role="group" aria-label={text('My orders filter','تصفية طلباتي')}>
         <button type="button" aria-pressed={mine} onClick={()=>{setMine(v=>!v);setPage(1);}} className="ops-status-tab ops-mine-tab">{mine?text('My orders · On','طلباتي · مفعّل'):text('My orders','طلباتي')}</button>
       </div>
       <span className="ops-filter-sep" aria-hidden="true"/>
       <div className="ops-status-tabs" role="radiogroup" aria-label={text('Order status','حالة الطلب')}>
-        {filters.map(value=><button key={value} type="button" role="radio" aria-checked={status===value} aria-pressed={status===value} onClick={()=>selectStatus(value)} className={`ops-status-tab status-tab-${value||'all'}`}>{value?staffLabels[value as StaffStatus][lang]:history?text('All history','كل السجل'):text('All active','كل النشطة')}{!history&&counts&&<span>{num(value?counts[value as 'received'|'preparing'|'ready']:counts.active)}</span>}</button>)}
+        {filters.map(value=><button key={value} type="button" role="radio" aria-checked={status===value} onClick={()=>selectStatus(value)} className={`ops-status-tab status-tab-${value||'all'}`}>{value?staffLabels[value as StaffStatus][lang]:history?text('All history','كل السجل'):text('All active','كل النشطة')}{!history&&counts&&<span>{num(value?counts[value as 'received'|'preparing'|'ready']:counts.active)}</span>}</button>)}
       </div>
       <div className="ops-order-controls">
         <div className="ops-order-search"><OpsIcon name="search" size={16}/><input type="search" maxLength={80} value={q} onChange={e=>setQ(e.target.value)} aria-label={text('Search orders','البحث في الطلبات')} placeholder={text('Search…','بحث…')}/></div>
