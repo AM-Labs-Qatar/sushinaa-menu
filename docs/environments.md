@@ -25,20 +25,16 @@ DNS for `sushinaa.qa` is on Vercel under team `amlabs1` (registrar may still be 
 
 `test-dev` is a separate Vercel project and a separate Turso database. It must **not** share `order.sushinaa.qa`, `menu.sushinaa.qa`, `admin.sushinaa.qa`, live Turso tokens, or live Sadad keys. Sandbox Sadad on `test-dev` uses `SADAD_PUBLIC_ORIGIN=https://test-dev-abu-iqbal-projects.vercel.app` only.
 
-## OXiPOS (on-site / menu host)
-
-See [`docs/OXIPOS.md`](OXIPOS.md). **Separation:** car-collection pickup stays in the **CMS**. On-site ordering on `menu.sushinaa.qa` is the OXiPOS pull target (pay at the branch card machine / counter — not Sadad). Code and host gates are ready; leave `OXIPOS_*` unset on Production until the restaurant maps SKUs and points POS at `https://menu.sushinaa.qa/api/pos/orders` (trailing slash also accepted). Flip-on is env + POS config only — never put `OXIPOS_*` on the pickup path or point POS at `order.*`.
-
 ## Storefronts (menu vs pickup)
 
 One deployment serves two customer storefronts from the same catalog:
 
 | Storefront | Typical URL | Channel | Payment | Kitchen |
 | --- | --- | --- | --- | --- |
-| On-site ordering | `https://menu.sushinaa.qa/{branch}` | `menu` | Branch POS / counter (not Sadad) | **OXiPOS** pull |
-| Pickup ordering | `https://order.sushinaa.qa/{branch}` | `pickup` | **Live Sadad** (or pay-at-pickup until cutover) | **CMS** live Orders |
+| Public catalog | `https://menu.sushinaa.qa/{branch}` | `menu` | — (view-only) | — |
+| Pickup ordering | `https://order.sushinaa.qa/{branch}` | `pickup` | **Live Sadad** (or pay-at-pickup) | **CMS** live Orders |
 
-Host `order.*` selects **pickup**. Anything else (including `menu.*`) selects **menu**. For local and for `test-dev` before the `order.` DNS record exists, set `STOREFRONT_MODE=pickup` (or `menu`) to override the host. Legacy aliases `order` / `browse` still work.
+Host `order.*` selects **pickup**. Anything else (including `menu.*`) selects **menu** (view-only). Staff punch tickets also land on the CMS board. For local and for `test-dev` before the `order.` DNS record exists, set `STOREFRONT_MODE=pickup` (or `menu`) to override the host. Legacy aliases `order` / `browse` still work.
 
 "Preview" is a Vercel word for a deployment that is not the production deployment of a project, such as a pull request. It is not the dev site. Do not treat a `sushinaa-menu` preview as a safe place to edit the menu. The dev site is `test-dev`.
 
@@ -94,6 +90,19 @@ On **`test-dev` Production** (dev database), set each variable separately when t
 | `SADAD_PUBLIC_ORIGIN` | `https://test-dev-abu-iqbal-projects.vercel.app` (no trailing slash) |
 
 Register with Sadad: callback `…/api/payments/callback`, webhook `…/api/payments/webhook`. Live Production uses `SADAD_PUBLIC_ORIGIN=https://order.sushinaa.qa` and the same callback/webhook paths on that host. Do not put a live key on Production until sandbox sign-off. Local/CI keeps `PAYMENT_PROVIDER` unset or `mock`.
+
+## Error monitoring (Sentry)
+
+**Live site only** (`menu` / `order` / `admin` on production). Local work and `test-dev` never send errors — by design, not only by missing keys.
+
+In Sentry (AM Labs), the project is **Sushinaa**. Emails say things like “Something went wrong on Sushinaa” — plain language for the team, not engineering jargon.
+
+App code uses `src/observability/`; the Sentry SDK stays under `src/observability/vendors/sentry/`.
+
+| Variable | Where | Notes |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | **`sushinaa-menu` Production only** | Do not set on `test-dev`, Preview, or local `.env`. |
+| `SENTRY_AUTH_TOKEN` | **`sushinaa-menu` Production build only** | For readable error locations. Never `NEXT_PUBLIC`. Never on `test-dev`. |
 
 ## Guard
 

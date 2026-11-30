@@ -22,7 +22,7 @@ function parseMode(raw: string | undefined): StorefrontMode | undefined {
 /**
  * Maps the request host (and optional STOREFRONT_MODE override) to a storefront.
  *
- * - `menu` — on-site ordering (`menu.*`) → OXiPOS kitchen; not Sadad
+ * - `menu` — view-only catalog on `menu.*` (no guest checkout)
  * - `pickup` — car-collection on `order.*` → CMS kitchen + Sadad
  *
  * Host `order.*` → pickup. Anything else → menu.

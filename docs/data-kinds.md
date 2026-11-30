@@ -25,7 +25,7 @@ Dev test orders stay on dev forever.
 
 | Lives in | Vercel project env vars (and local `.env`) |
 | --- | --- |
-| Live (`sushinaa-menu` Production) | Live Turso URL/token, CMS admin password, live Sadad, `OXIPOS_*` when ready |
+| Live (`sushinaa-menu` Production) | Live Turso URL/token, CMS admin password, live Sadad |
 | Dev (`test-dev`) | Dev Turso only, sandbox Sadad, no `*.sushinaa.qa` domains |
 | Git | Never |
 

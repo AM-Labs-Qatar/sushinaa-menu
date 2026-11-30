@@ -524,19 +524,6 @@ test('ticket prints CAR PICKUP with the car details', async () => {
   assert.equal(model.vehicle, 'silver · test car');
 });
 
-test('ticket prints AT RESTAURANT for restaurant-surface orders', async () => {
-  const order = await place();
-  const model = ticketModel({
-    ...await row(order.id),
-    order_surface: 'restaurant',
-    car_plate: 'Q123456', car_colour: 'silver', car_model: 'test car',
-  });
-  assert.equal(model.fulfilment, 'AT RESTAURANT');
-  assert.equal(model.car, '');
-  assert.equal(model.brand, '');
-  assert.equal(model.vehicle, '');
-});
-
 test('polling with a cursor for a deleted order returns the first page and auto-print rows', async () => {
   const order = await place();
   await accept(order.id);
