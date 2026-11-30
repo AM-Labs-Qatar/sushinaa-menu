@@ -16,7 +16,7 @@ export type StaffPersistResult = {
   id: string;
   orderNumber: number;
   totalMinor: number;
-  status: "preparing";
+  status: string;
   reused: boolean;
 };
 
@@ -50,14 +50,14 @@ export async function persistStaffOrder(input: {
     })).rows[0];
     if (previous) {
       if (String(previous.request_hash) !== requestHash) throw new CheckoutError("CONFLICT");
-      // Only a live preparing ticket may replay as a successful punch.
-      if (String(previous.status) !== "preparing") throw new CheckoutError("CONFLICT");
+      // Same key + same body: return the original ticket even after kitchen progress
+      // (lost-response retry must not CONFLICT once the punch already landed).
       await tx.commit();
       return {
         id: String(previous.id),
         orderNumber: Number(previous.order_number),
         totalMinor: Number(previous.total_minor),
-        status: "preparing",
+        status: String(previous.status),
         reused: true,
       };
     }
