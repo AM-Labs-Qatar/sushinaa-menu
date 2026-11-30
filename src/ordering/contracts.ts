@@ -32,6 +32,16 @@ export const statusBody = z.object({ to: z.enum(statuses), expected: z.enum(stat
   reason: z.enum(cancellationReasons).optional(),
 }).strict().refine(v => v.to !== 'cancelled' || Boolean(v.reason));
 export type StatusInput = z.infer<typeof statusBody>;
+
+// Admin correction of a settled counter order's payment method. The reason is
+// free text for the audit log; the tenders are re-validated server-side
+// against the order total (validateTenders), so an empty array is only valid
+// for a zero-due order.
+export const paymentCorrectionBody = z.object({
+  tenders: z.array(tenderLineSchema).max(2),
+  reason: z.string().trim().min(1).max(200),
+}).strict();
+export type PaymentCorrectionInput = z.infer<typeof paymentCorrectionBody>;
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

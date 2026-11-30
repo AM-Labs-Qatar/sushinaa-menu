@@ -1296,6 +1296,8 @@
 .staff-tender-split-card { margin: 0; font-size: var(--text-13); font-weight: 650; color: var(--color-c-6b6258); }
 .staff-tender-split-error { margin: 0; font-size: var(--text-12); font-weight: 650; color: var(--admin-c-a01725); }
 .staff-tender-split input[aria-invalid="true"] { border-color: var(--admin-c-a01725); outline: 2px solid color-mix(in srgb, var(--admin-c-a01725) 25%, transparent); }
+.admin .staff-tender-modes button[aria-pressed="true"] { border-color: var(--accent); background: var(--admin-c-f7f6f2); }
+.staff-tender-reason { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
 .staff-adjustments { list-style: none; margin: var(--space-8) 0 0; padding: 0; display: grid; gap: var(--space-6); }
 .staff-adjustments li { display: flex; justify-content: space-between; gap: var(--space-8); align-items: center; }
 /* Tablet punch (iPad portrait): keep catalog + cart side by side. */
