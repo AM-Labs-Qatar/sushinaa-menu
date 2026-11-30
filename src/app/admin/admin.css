@@ -1105,8 +1105,8 @@
 .staff-punch-bar:not(:has(.staff-punch-branch)) { grid-template-columns: 1fr; }
 .staff-punch-bar label { display: grid; gap: 2px; font-size: var(--text-11); font-weight: 650; }
 .staff-punch-bar input, .staff-punch-bar select { min-height: 40px; padding: var(--space-6) var(--space-10); font-size: var(--text-14); }
-.staff-punch-plate { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
-.staff-punch-plate input { width: 100%; min-height: 44px; padding: var(--space-8) var(--space-10); font-size: var(--text-15); border: 1px solid var(--admin-c-ccd3dd); border-radius: var(--radius-6); background: var(--color-white); }
+.staff-punch-plate, .staff-punch-phone { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
+.staff-punch-plate input, .staff-punch-phone input { width: 100%; min-height: 44px; padding: var(--space-8) var(--space-10); font-size: var(--text-15); border: 1px solid var(--admin-c-ccd3dd); border-radius: var(--radius-6); background: var(--color-white); }
 .staff-punch-plate.is-needed { color: var(--admin-c-a01725); }
 .staff-punch-plate.is-needed input { border-color: var(--admin-c-a01725); outline: 2px solid color-mix(in srgb, var(--admin-c-a01725) 25%, transparent); }
 .staff-punch-need { margin: 0; font-size: var(--text-12); color: var(--admin-c-a01725); }

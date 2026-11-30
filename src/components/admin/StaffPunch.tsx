@@ -46,6 +46,7 @@ export function StaffPunch({ menu, branchId }: Props) {
   const branches = configuredBranches(menu.branches).filter((b) => menuHasOrderingMode(menu.branches, b.slug, 'staff'));
   const [branch, setBranch] = useState(() => branchId && branches.some((b) => b.slug === branchId) ? branchId : branches[0]?.slug ?? '');
   const [plate, setPlate] = useState('');
+  const [phone, setPhone] = useState('');
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [lines, setLines] = useState<PunchLine[]>([]);
@@ -154,12 +155,18 @@ export function StaffPunch({ menu, branchId }: Props) {
       setError(text('Add at least one item.', 'أضف صنفاً واحداً على الأقل.'));
       return;
     }
+    // Phone is optional; when given it must be a Qatar mobile (8 digits, starts 3/5/6/7).
+    if (phone && !/^[3567]\d{7}$/.test(phone)) {
+      setError(text('Enter a valid 8-digit Qatar mobile number, or leave the phone blank.', 'أدخل رقم جوال قطري صحيح من ٨ أرقام، أو اترك الجوال فارغاً.'));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       const payload = {
         branchId: branch,
         plate: plateValue,
+        phone: phone ? `974${phone}` : '',
         instructions: '',
         lines: lines.map((line) => ({
           dishId: line.dish.id,
@@ -197,6 +204,7 @@ export function StaffPunch({ menu, branchId }: Props) {
       attempt.current = null;
       setLines([]);
       setPlate('');
+      setPhone('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
     } catch {
@@ -299,6 +307,20 @@ export function StaffPunch({ menu, branchId }: Props) {
             placeholder={text('Car plate', 'رقم اللوحة')}
             aria-invalid={lines.length > 0 && !plate.trim()}
             onChange={(e) => { setPlaced(null); setPlate(e.target.value); }}
+          />
+        </label>
+        <label className="staff-punch-phone">{text('Phone (optional) · +974', 'الجوال (اختياري) · +974')}
+          <input
+            value={phone}
+            disabled={busy || Boolean(placed)}
+            type="tel"
+            inputMode="numeric"
+            dir="ltr"
+            maxLength={8}
+            autoComplete="off"
+            placeholder={text('5X XXX XXX', '5X XXX XXX')}
+            aria-label={text('Customer phone, optional', 'جوال العميل، اختياري')}
+            onChange={(e) => { setPlaced(null); setPhone(e.target.value.replace(/\D/g, '').replace(/^974/, '').slice(0, 8)); }}
           />
         </label>
         {error && !pick && <p role="alert" className="staff-error">{error}</p>}
