@@ -146,9 +146,13 @@ async function orderRow(id: string) {
 
 async function tenderRows(id: string) {
   return (await db.execute({
-    sql: 'SELECT kind, amount_minor FROM order_tenders WHERE order_id=? ORDER BY kind',
+    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY kind',
     args: [id],
-  })).rows.map((row) => ({ kind: String(row.kind), amountMinor: Number(row.amount_minor) }));
+  })).rows.map((row) => ({
+    kind: String(row.kind),
+    amountMinor: Number(row.amount_minor),
+    ...(typeof row.card_last4 === 'string' && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
+  }));
 }
 
 test('correction body requires tenders and a non-empty reason', () => {
@@ -163,7 +167,7 @@ test('admin corrects cash to card: method and tenders rewritten, paid_at/status/
   await collectCash(placed.id);
   const before = await orderRow(placed.id);
   const response = await correct(placed.id, {
-    tenders: [{ kind: 'card', amountMinor: unit }],
+    tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '1234' }],
     reason: 'customer actually paid by card',
   });
   const body = await response.json() as { ok?: boolean; code?: string };
@@ -174,7 +178,7 @@ test('admin corrects cash to card: method and tenders rewritten, paid_at/status/
   assert.equal(String(afterRow.paid_at), String(before.paid_at));
   assert.equal(String(afterRow.status), String(before.status));
   assert.equal(Number(afterRow.total_minor), unit);
-  assert.deepEqual(await tenderRows(placed.id), [{ kind: 'card', amountMinor: unit }]);
+  assert.deepEqual(await tenderRows(placed.id), [{ kind: 'card', amountMinor: unit, cardLast4: '1234' }]);
   const audit = (await db.execute({
     sql: `SELECT action, label, diff FROM audit WHERE entity_id=? AND action='order.payment_method'`,
     args: [placed.id],
@@ -184,7 +188,7 @@ test('admin corrects cash to card: method and tenders rewritten, paid_at/status/
   const diff = JSON.parse(String(audit[0].diff));
   assert.deepEqual(diff.paymentMethod, { from: 'cash', to: 'card' });
   assert.deepEqual(diff.tenders.from, [{ kind: 'cash', amountMinor: unit }]);
-  assert.deepEqual(diff.tenders.to, [{ kind: 'card', amountMinor: unit }]);
+  assert.deepEqual(diff.tenders.to, [{ kind: 'card', amountMinor: unit, cardLast4: '1234' }]);
   assert.equal(diff.reason, 'customer actually paid by card');
 });
 
@@ -193,14 +197,14 @@ test('admin corrects cash to split with the tender amounts', async () => {
   await collectCash(placed.id);
   const cash = Math.floor(unit / 2);
   const response = await correct(placed.id, {
-    tenders: [{ kind: 'cash', amountMinor: cash }, { kind: 'card', amountMinor: unit - cash }],
+    tenders: [{ kind: 'cash', amountMinor: cash }, { kind: 'card', amountMinor: unit - cash, cardLast4: '1234' }],
     reason: 'part cash part card',
   });
   assert.equal(response.status, 200, JSON.stringify(await response.json()));
   const row = await orderRow(placed.id);
   assert.equal(String(row.payment_method), 'split');
   assert.deepEqual(await tenderRows(placed.id), [
-    { kind: 'card', amountMinor: unit - cash },
+    { kind: 'card', amountMinor: unit - cash, cardLast4: '1234' },
     { kind: 'cash', amountMinor: cash },
   ]);
 });
@@ -221,7 +225,7 @@ test('correction with tenders that do not sum to the total returns 400', async (
   const placed = await place('CORR4');
   await collectCash(placed.id);
   const response = await correct(placed.id, {
-    tenders: [{ kind: 'card', amountMinor: unit - 1 }],
+    tenders: [{ kind: 'card', amountMinor: unit - 1, cardLast4: '1234' }],
     reason: 'short by a fils',
   });
   assert.equal(response.status, 400);
@@ -231,7 +235,7 @@ test('correction with tenders that do not sum to the total returns 400', async (
 test('correction of an unpaid order returns 409', async () => {
   const placed = await place('CORR5');
   const response = await correct(placed.id, {
-    tenders: [{ kind: 'card', amountMinor: unit }],
+    tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '1234' }],
     reason: 'too early',
   });
   assert.equal(response.status, 409);
@@ -246,7 +250,7 @@ test('correction of a Sadad-settled order returns 409 and leaves it alone', asyn
     args: [placed.id],
   });
   const response = await correct(placed.id, {
-    tenders: [{ kind: 'card', amountMinor: unit }],
+    tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '1234' }],
     reason: 'must not relabel Sadad',
   });
   assert.equal(response.status, 409);
@@ -262,7 +266,7 @@ test('branch staff cannot correct: 403', async () => {
   installStaffCookie(STAFF_TOKEN);
   try {
     const response = await correct(placed.id, {
-      tenders: [{ kind: 'card', amountMinor: unit }],
+      tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '1234' }],
       reason: 'staff trying',
     });
     assert.equal(response.status, 403);
@@ -272,4 +276,16 @@ test('branch staff cannot correct: 403', async () => {
   }
   const row = await orderRow(placed.id);
   assert.equal(String(row.payment_method), 'cash');
+});
+
+test('correction with a card line missing the last 4 digits returns 400', async () => {
+  const placed = await place('CORR8');
+  await collectCash(placed.id);
+  const response = await correct(placed.id, {
+    tenders: [{ kind: 'card', amountMinor: unit }],
+    reason: 'no last 4',
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { code: 'INVALID_TENDER' });
+  assert.deepEqual(await tenderRows(placed.id), [{ kind: 'cash', amountMinor: unit }]);
 });

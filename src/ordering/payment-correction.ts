@@ -77,9 +77,9 @@ export function paymentCorrectionStatements(
       args: [orderId],
     },
     ...tenders.map((line) => ({
-      sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, created_at)
-        SELECT ?,?,?,?,? WHERE changes()=1`,
-      args: [randomUUID(), orderId, line.kind, line.amountMinor, at] as (string | number)[],
+      sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, created_at)
+        SELECT ?,?,?,?,?,? WHERE changes()=1`,
+      args: [randomUUID(), orderId, line.kind, line.amountMinor, line.cardLast4 ?? null, at] as (string | number | null)[],
     })),
   ];
 }
