@@ -1,57 +1,46 @@
-import type { Storefront, StorefrontMode } from "@/storefront/resolve";
+import type { StorefrontMode } from "@/storefront/resolve";
 
 /**
  * Which kitchen owns the ticket. One owner for this decision.
  *
- * - `pickup` — car-collection; CMS live Orders only
- * - `restaurant` — guest already in branch; OXiPOS pull only (dormant until cutover)
- * - `staff` — staff-punched at branch; CMS live Orders only (not OXiPOS)
+ * - `pickup` — car-collection; CMS live Orders
+ * - `staff` — staff-punched at branch; CMS live Orders
+ *
+ * Guest on-site (`menu.*`) is view-only; there is no restaurant kitchen surface.
  */
-export type OrderSurface = "pickup" | "restaurant" | "staff";
+export type OrderSurface = "pickup" | "staff";
 
 export const ORDER_SURFACE_PICKUP: OrderSurface = "pickup";
-export const ORDER_SURFACE_RESTAURANT: OrderSurface = "restaurant";
 export const ORDER_SURFACE_STAFF: OrderSurface = "staff";
 
-/** Kitchen destination for a surface. OXiPOS stays restaurant-only. */
-export type KitchenDestination = "cms" | "oxipos";
+/** Kitchen destination for a surface — CMS only. */
+export type KitchenDestination = "cms";
 
-export function kitchenDestination(surface: OrderSurface): KitchenDestination {
-  return surface === ORDER_SURFACE_RESTAURANT ? "oxipos" : "cms";
+export function kitchenDestination(_surface: OrderSurface): KitchenDestination {
+  return "cms";
 }
 
 /** Map customer storefront mode → order kitchen surface. Never maps to staff. */
-export function orderSurfaceFromStorefront(mode: StorefrontMode): OrderSurface {
-  return mode === "pickup" ? ORDER_SURFACE_PICKUP : ORDER_SURFACE_RESTAURANT;
+export function orderSurfaceFromStorefront(_mode: StorefrontMode): OrderSurface {
+  // Guest checkout only runs on order.* (pickup); menu.* is view-only.
+  return ORDER_SURFACE_PICKUP;
 }
 
 /**
- * OXiPOS may only call a server that does not expose car-collection pickup.
- * Pickup host / STOREFRONT_MODE=pickup → refuse the pull API.
- */
-export function posPullAllowed(storefront: Storefront): boolean {
-  return storefront.mode !== "pickup";
-}
-
-/**
- * Surfaces that appear on the CMS board (not OXiPOS).
+ * Surfaces that appear on the CMS board.
  * Legacy NULL (pre-column) counts as pickup.
  * SQL fragment only — compose with payment visibility at the visibility layer.
  */
 export const ORDER_SURFACE_CMS_SQL = `(COALESCE(order_surface, 'pickup') IN ('pickup', 'staff'))`;
 
-/** POS pending list — restaurant surface only; never pickup/staff CMS tickets. */
-export const ORDER_SURFACE_POS_SQL = `(order_surface = 'restaurant')`;
-
 export function isOrderSurface(value: unknown): value is OrderSurface {
-  return value === "pickup" || value === "restaurant" || value === "staff";
+  return value === "pickup" || value === "staff";
 }
 
 /**
  * Kitchen ticket fulfilment line (thermal print / staff ticket).
  */
 export function kitchenFulfilmentLabel(surface: OrderSurface): string {
-  if (surface === ORDER_SURFACE_RESTAURANT) return "AT RESTAURANT";
   if (surface === ORDER_SURFACE_STAFF) return "STAFF POS";
   return "CAR PICKUP";
 }
@@ -66,11 +55,9 @@ export function kitchenChannelLabel(surface: OrderSurface): string {
 }
 
 /**
- * Lead phrase for OXiPOS `address_text` (and similar kitchen copy).
- * Restaurant tickets must not reuse the car-collection summary.
+ * Lead phrase for kitchen address copy.
  */
 export function kitchenAddressLead(surface: OrderSurface): string {
-  if (surface === ORDER_SURFACE_RESTAURANT) return "At restaurant";
   if (surface === ORDER_SURFACE_STAFF) return "At restaurant · staff";
   return "Car collection";
 }

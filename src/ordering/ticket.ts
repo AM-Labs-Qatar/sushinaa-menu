@@ -169,12 +169,11 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     groups.set('Items', group);
   }
   const surface = isOrderSurface(row.order_surface) ? row.order_surface : ORDER_SURFACE_PICKUP;
-  const restaurant = surface === 'restaurant';
   const staff = surface === 'staff';
   // Car brand/colour are pickup-only. Staff tickets keep plate only.
-  const car = restaurant || typeof row.car_plate !== 'string' ? '' : row.car_plate;
-  const brand = restaurant || staff || removed ? '' : carBrandName(snapshot.customer?.brand);
-  const vehicle = restaurant || staff
+  const car = typeof row.car_plate !== 'string' ? '' : row.car_plate;
+  const brand = staff || removed ? '' : carBrandName(snapshot.customer?.brand);
+  const vehicle = staff
     ? ''
     : [row.car_colour, row.car_model].filter((part) => typeof part === 'string' && part).join(' · ');
   const printCount = Number(row.print_count ?? 0);

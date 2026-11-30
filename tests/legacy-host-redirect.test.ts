@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { proxy, rewritePosTrailingSlash } from "../src/proxy";
+import { proxy } from "../src/proxy";
 import { NextRequest } from "next/server";
 
 function request(host: string, path = "/down-town?x=1") {
@@ -44,26 +44,7 @@ test("admin host canonicalizes /admin URLs to the root paths", () => {
   assert.equal(loc.search, "?next=1");
 });
 
-test("POS trailing-slash paths rewrite without a redirect", () => {
-  assert.equal(
-    rewritePosTrailingSlash("/api/pos/orders/42/accepted/"),
-    "/api/pos/orders/42/accepted",
-  );
-  assert.equal(rewritePosTrailingSlash("/api/pos/orders/"), "/api/pos/orders");
-  assert.equal(rewritePosTrailingSlash("/api/pos/orders/42/accepted"), null);
-
-  const res = proxy(
-    request("menu.sushinaa.qa", "/api/pos/orders/42/accepted/?x=1"),
-  );
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get("location"), null);
-  assert.equal(
-    res.headers.get("x-middleware-rewrite"),
-    "https://example.invalid/api/pos/orders/42/accepted?x=1",
-  );
-});
-
-test("non-POS trailing slash redirects 308 to the no-slash path", () => {
+test("trailing slash redirects 308 to the no-slash path", () => {
   const res = proxy(request("menu.sushinaa.qa", "/down-town/?x=1"));
   assert.equal(res.status, 308);
   const loc = new URL(res.headers.get("location")!);
@@ -76,18 +57,61 @@ test("non-POS trailing slash redirects 308 to the no-slash path", () => {
   assert.equal(new URL(doubled.headers.get("location")!).pathname, "/down-town");
 });
 
-test("site root and the POS API are not trailing-slash redirected", () => {
+test("site root is not trailing-slash redirected", () => {
   const root = proxy(request("menu.sushinaa.qa", "/"));
   assert.equal(root.status, 200);
   assert.equal(root.headers.get("location"), null);
-
-  const posRoot = proxy(request("menu.sushinaa.qa", "/api/pos/"));
-  assert.equal(posRoot.status, 200);
-  assert.equal(posRoot.headers.get("location"), null);
 });
 
 test("observability tunnel is not trailing-slash redirected", () => {
   const res = proxy(request("menu.sushinaa.qa", "/monitoring/"));
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("location"), null);
+});
+
+function assertStays(res: Response, pathname: string) {
+  assert.equal(res.status, 308);
+  const loc = new URL(res.headers.get("location")!);
+  assert.equal(loc.origin, "https://example.invalid");
+  assert.equal(loc.pathname, pathname);
+  assert.notEqual(loc.host, "evil.com");
+}
+
+test("protocol-relative and backslash paths stay on the request origin", () => {
+  assertStays(
+    proxy(new NextRequest("https://example.invalid/admin//evil.com", {
+      headers: { host: "admin.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+  assertStays(
+    proxy(new NextRequest("https://example.invalid//evil.com/", {
+      headers: { host: "menu.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+  // Next folds `\` into `/` before proxy, so `/\evil.com/` arrives as `//evil.com/`.
+  assertStays(
+    proxy(new NextRequest("https://example.invalid/\\evil.com/", {
+      headers: { host: "menu.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+  assertStays(
+    proxy(new NextRequest("https://example.invalid/admin/\\evil.com", {
+      headers: { host: "admin.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+});
+
+test("legacy host still changes host, and a protocol-relative path cannot leave menu", () => {
+  const res = proxy(new NextRequest("https://sushinaa-menu.vercel.app//evil.com/", {
+    headers: { host: "sushinaa-menu.vercel.app" },
+  }));
+  assert.equal(res.status, 301);
+  const loc = new URL(res.headers.get("location")!);
+  assert.equal(loc.origin, "https://menu.sushinaa.qa");
+  assert.equal(loc.pathname, "/evil.com/");
+  assert.notEqual(loc.host, "evil.com");
 });

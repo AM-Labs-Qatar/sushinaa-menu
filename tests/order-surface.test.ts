@@ -4,28 +4,22 @@ import {
   kitchenDestination,
   kitchenFulfilmentLabel,
   orderSurfaceFromStorefront,
-  posPullAllowed,
   ORDER_SURFACE_CMS_SQL,
   ORDER_SURFACE_PICKUP,
-  ORDER_SURFACE_RESTAURANT,
   ORDER_SURFACE_STAFF,
 } from "../src/ordering/surface";
 import { CMS_KITCHEN } from "../src/ordering/visibility";
 
-test("pickup storefront maps to CMS pickup surface; menu maps to restaurant", () => {
+test("customer storefronts map to CMS pickup surface (menu is view-only)", () => {
   assert.equal(orderSurfaceFromStorefront("pickup"), ORDER_SURFACE_PICKUP);
-  assert.equal(orderSurfaceFromStorefront("menu"), ORDER_SURFACE_RESTAURANT);
+  assert.equal(orderSurfaceFromStorefront("menu"), ORDER_SURFACE_PICKUP);
 });
 
-test("POS pull is refused on pickup storefront and allowed on menu", () => {
-  assert.equal(posPullAllowed({ mode: "pickup", channel: "pickup" }), false);
-  assert.equal(posPullAllowed({ mode: "menu", channel: "menu" }), true);
-});
-
-test("staff surface is CMS kitchen, never OXiPOS", () => {
+test("staff and pickup surfaces are CMS kitchen only", () => {
   assert.equal(kitchenDestination(ORDER_SURFACE_STAFF), "cms");
-  assert.equal(kitchenDestination(ORDER_SURFACE_RESTAURANT), "oxipos");
+  assert.equal(kitchenDestination(ORDER_SURFACE_PICKUP), "cms");
   assert.equal(kitchenFulfilmentLabel(ORDER_SURFACE_STAFF), "STAFF POS");
+  assert.equal(kitchenFulfilmentLabel(ORDER_SURFACE_PICKUP), "CAR PICKUP");
   assert.match(ORDER_SURFACE_CMS_SQL, /staff/);
   assert.match(CMS_KITCHEN, /order_surface = 'staff'/);
 });
