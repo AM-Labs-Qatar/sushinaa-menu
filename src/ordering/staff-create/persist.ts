@@ -44,8 +44,8 @@ export async function persistStaffOrder(input: {
   const tx = await beginOrderWrite();
   try {
     const previous = (await tx.execute({
-      sql: "SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=?",
-      args: [sessionHash, input.idempotencyKey],
+      sql: "SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=? AND branch_id=?",
+      args: [sessionHash, input.idempotencyKey, input.snapshot.branchId],
     })).rows[0];
     if (previous) {
       if (String(previous.request_hash) !== requestHash) throw new CheckoutError("CONFLICT");

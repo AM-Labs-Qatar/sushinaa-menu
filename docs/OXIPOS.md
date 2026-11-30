@@ -29,11 +29,15 @@ Canonical paths have **no** trailing slash (App Router). `skipTrailingSlashRedir
 | Method | Canonical path | Also accepted |
 | --- | --- | --- |
 | `GET` | `/api/pos/orders?shop_id={shop_id}` | `/api/pos/orders/?shop_id={shop_id}` |
-| `POST` | `/api/pos/orders/{pos_export_id}/accepted` | `/api/pos/orders/{pos_export_id}/accepted/` |
+| `POST` | `/api/pos/orders/{pos_export_id}/accepted?shop_id={shop_id}` | `/api/pos/orders/{pos_export_id}/accepted/?shop_id={shop_id}` |
 
-`POST` body `{}`. Marks the order accepted; it must not appear in `GET` again. Response root for `GET` is a JSON **array** (empty list is `[]`).
+`POST` body `{}`. Marks the order accepted (or acknowledges a cancelled-after-export row); it must not appear in `GET` again. `shop_id` is required and must match the branch that owns the export id. Response root for `GET` is a JSON **array** (empty list is `[]`).
 
-Auth header on every request: `X-POS-API-Key: {OXIPOS_API_KEY}`. Invalid or missing key → `401`.
+Auth header on every request: `X-POS-API-Key: {OXIPOS_API_KEY}`. Invalid or missing key → `401`. Accept is rate-limited per credential.
+
+## Cancelled after export
+
+There is **no separate cancel API**. When a restaurant-surface order that already has a `pos_export_id` is cancelled, it reappears in the `GET` pending list with `"cancelled": true` until POS POSTs `accepted` again (same path, with `shop_id`). An `order.cancelled` outbox row is written once per order id (idempotent).
 
 ## Order object (exact names)
 
@@ -48,7 +52,7 @@ POS is **restaurant / on-site only** — not car-collection pickup. `address_tex
 | `OXIPOS_API_KEY` | Shared secret. Pull API refuses all callers when unset. |
 | `OXIPOS_SHOP_IDS` | JSON map of branch slug → shop id, e.g. `{"down-town":"101"}`. |
 
-Give the restaurant: base URL **`https://menu.sushinaa.qa/api/pos/orders`** (never `order.*`; trailing slash still works), shop ids, API key, and the POS SKU CSV from **Admin → Menu → Export POS SKUs** (`GET /api/admin/menu/pos-sku-export`). They fill the blank `oxiposProductId` column and configure `weborder.map.{posSku}={oxiposProductId}` on the POS. Acceptance: `POST https://menu.sushinaa.qa/api/pos/orders/{id}/accepted`.
+Give the restaurant: base URL **`https://menu.sushinaa.qa/api/pos/orders`** (never `order.*`; trailing slash still works), shop ids, API key, and the POS SKU CSV from **Admin → Menu → Export POS SKUs** (`GET /api/admin/menu/pos-sku-export`). They fill the blank `oxiposProductId` column and configure `weborder.map.{posSku}={oxiposProductId}` on the POS. Acceptance: `POST https://menu.sushinaa.qa/api/pos/orders/{id}/accepted?shop_id={shop_id}`.
 
 Our `posSku` values are assigned automatically as `SU-{DISH_ID}` in uppercase (e.g. dish `sushinaa-burger` → `SU-SUSHINAA-BURGER`). Stable, unique, and safe for POS map keys.
 

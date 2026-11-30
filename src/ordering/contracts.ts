@@ -27,7 +27,8 @@ export const tenderLineSchema = z.object({
 }).strict();
 export const statusBody = z.object({ to: z.enum(statuses), expected: z.enum(statuses),
   recordPayment: z.boolean().optional(),
-  tenders: z.array(tenderLineSchema).min(1).max(2).optional(),
+  // Empty tenders allowed only when server-computed due is 0 (validateTenders).
+  tenders: z.array(tenderLineSchema).max(2).optional(),
   reason: z.enum(cancellationReasons).optional(),
 }).strict().refine(v => v.to !== 'cancelled' || Boolean(v.reason));
 export type StatusInput = z.infer<typeof statusBody>;

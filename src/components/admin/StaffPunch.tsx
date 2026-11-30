@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MenuData } from '@/cms/schema';
 import { publicMenu } from '@/cms/schema';
 import type { Dish, Selection } from '@/catalog/types';
@@ -27,7 +27,9 @@ type Props = {
 
 type PlacedCue = { orderNumber: number; plate: string };
 
-function idempotencyKey() {
+type PunchAttempt = { body: string; key: string };
+
+function newIdempotencyKey() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -54,6 +56,8 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<PlacedCue | null>(null);
+  /** One key per punch attempt — renew only after success or when the cart body changes. */
+  const attempt = useRef<PunchAttempt | null>(null);
 
   useEffect(() => {
     if (!placed) return;
@@ -153,22 +157,26 @@ export function StaffPunch({ menu, branchId }: Props) {
     setBusy(true);
     setError('');
     try {
+      const payload = {
+        branchId: branch,
+        plate: plateValue,
+        instructions: '',
+        lines: lines.map((line) => ({
+          dishId: line.dish.id,
+          selection: line.selection,
+          quantity: line.quantity,
+          note: line.note,
+          expectedUnitMinor: line.unitMinor,
+        })),
+      };
+      const bodyText = JSON.stringify(payload);
+      if (attempt.current?.body !== bodyText) {
+        attempt.current = { body: bodyText, key: newIdempotencyKey() };
+      }
       const response = await fetch('/api/admin/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          branchId: branch,
-          plate: plateValue,
-          instructions: '',
-          idempotencyKey: idempotencyKey(),
-          lines: lines.map((line) => ({
-            dishId: line.dish.id,
-            selection: line.selection,
-            quantity: line.quantity,
-            note: line.note,
-            expectedUnitMinor: line.unitMinor,
-          })),
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: attempt.current.key }),
       });
       const body = await response.json() as { id?: string; orderNumber?: number; code?: string };
       if (!response.ok || !body.id || !Number.isSafeInteger(body.orderNumber)) {
@@ -180,11 +188,13 @@ export function StaffPunch({ menu, branchId }: Props) {
             : text('Could not place the order.', 'تعذّر إرسال الطلب.'));
         return;
       }
+      attempt.current = null;
       setLines([]);
       setPlate('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
     } catch {
+      // Keep attempt.current so a lost response / network retry reuses the same key.
       setPlaced(null);
       setError(text('Could not place the order.', 'تعذّر إرسال الطلب.'));
     } finally {

@@ -6,17 +6,20 @@ import { ORDER_SURFACE_POS_SQL } from "@/ordering/surface";
 import { toOxiposOrder, type OxiposOrder, type PosExportSource } from "./map-order";
 
 /**
- * Restaurant-surface tickets only. Pickup/CMS orders never enter this list.
- * Payment stays out of band (card machine / counter) for this path.
+ * Assign export ids only to live (non-cancelled) restaurant tickets.
+ * Cancelled-after-export rows keep an existing pos_export_id and reappear in the pull feed.
  */
-const POS_EXPORT_ELIGIBLE = `status NOT IN ('cancelled') AND ${ORDER_SURFACE_POS_SQL}`;
+const POS_EXPORT_ASSIGN = `status NOT IN ('cancelled') AND ${ORDER_SURFACE_POS_SQL}`;
+
+/** Pending pull: unaccepted restaurant rows with an export id, including cancelled-after-export. */
+const POS_PENDING = `pos_export_id IS NOT NULL AND accepted_by_pos_at IS NULL AND ${ORDER_SURFACE_POS_SQL}`;
 
 async function requireOrderDb() {
   if (!orderDatabaseAllowed(databaseUrl)) throw new OrderingUnavailable();
   await initDb();
 }
 
-function sourceFromRow(row: Record<string, unknown>): PosExportSource | null {
+function sourceFromRow(row: Record<string, unknown>): (PosExportSource & { cancelled: boolean }) | null {
   const posExportId = Number(row.pos_export_id);
   if (!Number.isInteger(posExportId) || posExportId < 1) return null;
   let snapshot: OrderSnapshot & { branchName?: string };
@@ -35,6 +38,7 @@ function sourceFromRow(row: Record<string, unknown>): PosExportSource | null {
     customerPhone: String(row.customer_phone || snapshot.customer?.phone || ""),
     instructions: String(row.instructions || snapshot.customer?.instructions || ""),
     lines: snapshot.lines,
+    cancelled: String(row.status) === "cancelled",
   };
 }
 
@@ -43,7 +47,7 @@ async function ensurePosExportIds(branchId: BranchId) {
   const missing = await db.execute({
     sql: `SELECT id FROM orders
       WHERE branch_id=? AND accepted_by_pos_at IS NULL AND pos_export_id IS NULL
-        AND ${POS_EXPORT_ELIGIBLE}
+        AND ${POS_EXPORT_ASSIGN}
       ORDER BY created_at ASC, id ASC
       LIMIT 100`,
     args: [branchId],
@@ -58,17 +62,16 @@ async function ensurePosExportIds(branchId: BranchId) {
   }
 }
 
-/** Placed (not cancelled), not yet accepted by POS, for one branch. */
+/** Placed or cancelled-after-export, not yet accepted by POS, for one branch. */
 export async function listPendingOxiposOrders(
   branchId: BranchId,
 ): Promise<OxiposOrder[]> {
   await requireOrderDb();
   await ensurePosExportIds(branchId);
   const result = await db.execute({
-    sql: `SELECT pos_export_id, branch_id, snapshot, customer_name, customer_phone, instructions
+    sql: `SELECT pos_export_id, branch_id, snapshot, customer_name, customer_phone, instructions, status
        FROM orders
-      WHERE branch_id=? AND accepted_by_pos_at IS NULL AND pos_export_id IS NOT NULL
-        AND ${POS_EXPORT_ELIGIBLE}
+      WHERE branch_id=? AND ${POS_PENDING}
       ORDER BY pos_export_id ASC
       LIMIT 100`,
     args: [branchId],
@@ -83,15 +86,60 @@ export async function listPendingOxiposOrders(
   return out;
 }
 
-/** Marks an order accepted by POS. Idempotent when already accepted. */
-export async function acceptOxiposOrder(posExportId: number): Promise<"ok" | "missing"> {
+/** Parse POS export id from the path segment. Rejects scientific / hex / padded forms. */
+export function parsePosExportId(raw: string): number | null {
+  if (!/^[1-9]\d{0,15}$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/**
+ * Marks an order accepted by POS (including cancelled-after-export acks).
+ * Scoped to the shop's branch. Idempotent when already accepted.
+ */
+export async function acceptOxiposOrder(
+  posExportId: number,
+  branchId: BranchId,
+): Promise<"ok" | "missing"> {
   await requireOrderDb();
   if (!Number.isInteger(posExportId) || posExportId < 1) return "missing";
   const now = new Date().toISOString();
   const result = await db.execute({
     sql: `UPDATE orders SET accepted_by_pos_at=COALESCE(accepted_by_pos_at, ?), updated_at=?
-            WHERE pos_export_id=? AND status NOT IN ('cancelled') AND ${ORDER_SURFACE_POS_SQL}`,
-    args: [now, now, posExportId],
+            WHERE pos_export_id=? AND branch_id=? AND ${ORDER_SURFACE_POS_SQL}`,
+    args: [now, now, posExportId, branchId],
   });
   return result.rowsAffected === 1 ? "ok" : "missing";
+}
+
+/**
+ * After a restaurant-surface order with an export id is cancelled: clear POS accept
+ * so it reappears in the pull feed, and write an idempotent outbox cancel event
+ * (order id is the outbox row id).
+ */
+export async function recordOxiposCancellation(
+  orderId: string,
+  now = new Date(),
+): Promise<void> {
+  await requireOrderDb();
+  const at = now.toISOString();
+  await db.batch(
+    [
+      {
+        sql: `UPDATE orders SET accepted_by_pos_at=NULL, updated_at=?
+          WHERE id=? AND pos_export_id IS NOT NULL AND ${ORDER_SURFACE_POS_SQL}`,
+        args: [at, orderId],
+      },
+      {
+        sql: `INSERT OR IGNORE INTO order_outbox (id, order_id, event, created_at)
+          SELECT ?, ?, 'order.cancelled', ?
+          WHERE EXISTS (
+            SELECT 1 FROM orders
+            WHERE id=? AND pos_export_id IS NOT NULL AND ${ORDER_SURFACE_POS_SQL}
+          )`,
+        args: [orderId, orderId, at, orderId],
+      },
+    ],
+    "write",
+  );
 }

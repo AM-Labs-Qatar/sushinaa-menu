@@ -39,6 +39,23 @@ function pageTrailingSlashTarget(pathname: string): string | null {
 }
 
 /**
+ * Collapse leading slashes/backslashes so `new URL(path, base)` cannot leave the host
+ * via a path like `//evil.com` or `/\\evil.com`.
+ */
+export function safeRelativePath(path: string): string {
+  const collapsed = path.replace(/^[/\\]+/, "/");
+  return collapsed.startsWith("/") ? collapsed : `/${collapsed}`;
+}
+
+function sameOriginUrl(path: string, search: string, request: NextRequest): URL {
+  const dest = new URL(safeRelativePath(path) + search, request.url);
+  if (dest.origin !== request.nextUrl.origin) {
+    return new URL(safeRelativePath(path) + search, request.nextUrl.origin);
+  }
+  return dest;
+}
+
+/**
  * Host routing:
  * - legacy vercel.app → 301 to menu.sushinaa.qa
  * - admin.sushinaa.qa → CMS at `/` (rewrite to /admin); `/admin` URLs canonicalize away
@@ -50,14 +67,14 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
   if (host === LEGACY_HOST) {
-    const dest = new URL(pathname + search, MENU_ORIGIN);
+    const dest = new URL(safeRelativePath(pathname) + search, MENU_ORIGIN);
     return NextResponse.redirect(dest, 301);
   }
 
   if (host === ADMIN_HOST) {
     if (pathname === "/admin" || pathname.startsWith("/admin/")) {
       const stripped = pathname.slice("/admin".length) || "/";
-      return NextResponse.redirect(new URL(stripped + search, request.url), 308);
+      return NextResponse.redirect(sameOriginUrl(stripped, search, request), 308);
     }
     if (pathname === "/" || pathname === "/login") {
       const url = request.nextUrl.clone();
@@ -69,12 +86,12 @@ export function proxy(request: NextRequest) {
   const posPath = rewritePosTrailingSlash(pathname);
   if (posPath) {
     // Build a fresh URL. NextURL.clone() keeps a trailing slash on pathname.
-    return NextResponse.rewrite(new URL(posPath + search, request.url));
+    return NextResponse.rewrite(sameOriginUrl(posPath, search, request));
   }
 
   const canonical = pageTrailingSlashTarget(pathname);
   if (canonical) {
-    return NextResponse.redirect(new URL(canonical + search, request.url), 308);
+    return NextResponse.redirect(sameOriginUrl(canonical, search, request), 308);
   }
 
   return NextResponse.next();

@@ -218,9 +218,10 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     args: [id, ...branch.args],
   })).rows[0];
   if (!current) throw new OrderError('NOT_FOUND', 404);
+  const totalMinor = Number(current.total_minor);
   const completed = input.to === 'completed';
   const needsTender = completed && tendersRequiredForCollect(String(current.payment_method), nullable(current.paid_at));
-  const tenderLines = needsTender ? validateTenders(input.tenders ?? [], Number(current.total_minor)) : null;
+  const tenderLines = needsTender ? validateTenders(input.tenders ?? [], totalMinor) : null;
   const recordPickupPayment = completed && input.recordPayment === true && String(current.payment_method) === 'pay_at_pickup';
   if (completed && !nullable(current.paid_at) && !needsTender && !recordPickupPayment) {
     throw new OrderError('INVALID_TRANSITION', 409);
@@ -231,10 +232,11 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     { sql: `UPDATE orders SET status=?, updated_at=?,
         purge_after=CASE WHEN ? IN ('completed','cancelled') THEN ? ELSE purge_after END
         WHERE id=? AND ${branch.sql} AND status=? AND ${CMS_KITCHEN}
+        AND total_minor=?
         AND (?!='refunded' OR paid_at IS NOT NULL)
         AND (?!='completed' OR paid_at IS NOT NULL OR ?=1)`,
-      args: [input.to, at, input.to, purge, id, ...branch.args, input.expected, input.to, input.to, allowUnpaidComplete] },
-    afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(completed ? { settledMinor: Number(current.total_minor) } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
+      args: [input.to, at, input.to, purge, id, ...branch.args, input.expected, totalMinor, input.to, input.to, allowUnpaidComplete] },
+    afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(completed ? { settledMinor: totalMinor } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
     ...(recordPickupPayment ? counterSettlementStatements(id, at) : []),
     ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
     ...(input.to === 'cancelled' ? [releaseCouponStatement(id, at)] : []),
@@ -242,6 +244,10 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
   if (result[0].rowsAffected !== 1) {
     const visible = (await db.execute({ sql: `SELECT id FROM orders WHERE id=? AND ${branch.sql}`, args: [id, ...branch.args] })).rows[0];
     throw new OrderError(visible ? 'STALE_STATUS' : 'NOT_FOUND', visible ? 409 : 404);
+  }
+  if (input.to === 'cancelled') {
+    const { recordOxiposCancellation } = await import('./vendors/oxipos/repository');
+    await recordOxiposCancellation(id, now);
   }
 }
 

@@ -258,13 +258,13 @@ test("POST accepted with and without a trailing slash returns the same 2xx body"
   };
   const slashed = await raw(
     "POST",
-    `/api/pos/orders/${slashId}/accepted/`,
+    `/api/pos/orders/${slashId}/accepted/?shop_id=101`,
     postHeaders,
     "{}",
   );
   const plain = await raw(
     "POST",
-    `/api/pos/orders/${plainId}/accepted`,
+    `/api/pos/orders/${plainId}/accepted?shop_id=101`,
     postHeaders,
     "{}",
   );

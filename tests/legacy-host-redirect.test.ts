@@ -85,3 +85,28 @@ test("site root and the POS API are not trailing-slash redirected", () => {
   assert.equal(posRoot.status, 200);
   assert.equal(posRoot.headers.get("location"), null);
 });
+
+test("protocol-relative and slash-smuggled paths stay on the request origin", () => {
+  // Absolute href keeps the request origin; `new URL('//evil.com/', base)` would leave it.
+  const adminDouble = proxy(
+    new NextRequest("https://example.invalid/admin//evil.com", {
+      headers: { host: "admin.sushinaa.qa" },
+    }),
+  );
+  assert.equal(adminDouble.status, 308);
+  const adminLoc = new URL(adminDouble.headers.get("location")!);
+  assert.equal(adminLoc.origin, "https://example.invalid");
+  assert.equal(adminLoc.pathname, "/evil.com");
+  assert.notEqual(adminLoc.host, "evil.com");
+
+  const open = proxy(
+    new NextRequest("https://example.invalid//evil.com/", {
+      headers: { host: "menu.sushinaa.qa" },
+    }),
+  );
+  assert.equal(open.status, 308);
+  const openLoc = new URL(open.headers.get("location")!);
+  assert.equal(openLoc.origin, "https://example.invalid");
+  assert.equal(openLoc.pathname, "/evil.com");
+  assert.notEqual(openLoc.host, "evil.com");
+});

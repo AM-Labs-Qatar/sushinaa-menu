@@ -21,6 +21,8 @@ export type OxiposOrder = {
   customer_phone: string;
   address_text?: string;
   items: OxiposItem[];
+  /** Present when the ticket was cancelled after export; POS should drop it. */
+  cancelled?: true;
 };
 
 /**
@@ -34,6 +36,7 @@ export type PosExportSource = {
   customerPhone: string;
   instructions: string;
   lines: OrderSnapshot["lines"];
+  cancelled?: boolean;
 };
 
 function phoneE164(phone: string): string {
@@ -81,11 +84,13 @@ export function toOxiposOrder(source: PosExportSource): OxiposOrder {
     if (line.note) item.notes = line.note;
     return item;
   });
-  return {
+  const order: OxiposOrder = {
     id: source.posExportId,
     customer_name: source.customerName,
     customer_phone: phoneE164(source.customerPhone),
     address_text: addressText(source),
     items,
   };
+  if (source.cancelled) order.cancelled = true;
+  return order;
 }

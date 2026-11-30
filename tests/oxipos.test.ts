@@ -212,7 +212,7 @@ test("GET pending list is a root array; accept removes the restaurant order", as
 
   const accepted = await acceptRoute.POST(
     new Request(
-      `http://menu.localhost/api/pos/orders/${posId}/accepted/`,
+      `http://menu.localhost/api/pos/orders/${posId}/accepted/?shop_id=101`,
       { method: "POST", headers, body: "{}" },
     ),
     { params: Promise.resolve({ id: String(posId) }) },
@@ -233,7 +233,7 @@ test("GET pending list is a root array; accept removes the restaurant order", as
 
   const idempotent = await acceptRoute.POST(
     new Request(
-      `http://menu.localhost/api/pos/orders/${posId}/accepted/`,
+      `http://menu.localhost/api/pos/orders/${posId}/accepted/?shop_id=101`,
       { method: "POST", headers, body: "{}" },
     ),
     { params: Promise.resolve({ id: String(posId) }) },
@@ -265,7 +265,7 @@ test("POST accepted with and without trailing slash returns the same result", as
   assert.equal(rewritePosTrailingSlash(withoutSlash), null);
 
   const first = await acceptRoute.POST(
-    new Request(`http://menu.localhost${withSlash}`, {
+    new Request(`http://menu.localhost${withSlash}?shop_id=101`, {
       method: "POST",
       headers,
       body: "{}",
@@ -273,7 +273,7 @@ test("POST accepted with and without trailing slash returns the same result", as
     { params: Promise.resolve({ id: String(posId) }) },
   );
   const second = await acceptRoute.POST(
-    new Request(`http://menu.localhost${withoutSlash}`, {
+    new Request(`http://menu.localhost${withoutSlash}?shop_id=101`, {
       method: "POST",
       headers,
       body: "{}",
@@ -300,4 +300,194 @@ test("unpaid restaurant orders still pull for POS (payment is out of band)", asy
   assert.ok(
     body.some((o: { customer_name: string }) => o.customer_name === "Unpaid Guest"),
   );
+});
+
+test("POS accept rejects malformed ids and wrong shop", async () => {
+  const acceptRoute = await import(
+    "../src/app/api/pos/orders/[id]/accepted/route"
+  );
+  const { parsePosExportId } = await import(
+    "../src/ordering/vendors/oxipos/repository"
+  );
+  assert.equal(parsePosExportId("1e3"), null);
+  assert.equal(parsePosExportId("0x10"), null);
+  assert.equal(parsePosExportId(" 1"), null);
+  assert.equal(parsePosExportId("0"), null);
+  assert.equal(parsePosExportId("42"), 42);
+
+  const headers = { "X-POS-API-Key": "test-pos-key" };
+  for (const id of ["1e3", "0x10", " 1", "0"]) {
+    const res = await acceptRoute.POST(
+      new Request(`http://menu.localhost/api/pos/orders/${id}/accepted?shop_id=101`, {
+        method: "POST",
+        headers,
+        body: "{}",
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+    assert.equal(res.status, 404, id);
+  }
+
+  const listRoute = await import("../src/app/api/pos/orders/route");
+  await placeOrder("pay_at_pickup", ORDER_SURFACE_RESTAURANT, "Scope Guest", "Q222");
+  const listed = await listRoute.GET(
+    new Request("http://menu.localhost/api/pos/orders?shop_id=101", { headers }),
+  );
+  const mine = (await listed.json()).filter(
+    (o: { customer_name: string }) => o.customer_name === "Scope Guest",
+  );
+  assert.equal(mine.length, 1);
+  const wrongShop = await acceptRoute.POST(
+    new Request(
+      `http://menu.localhost/api/pos/orders/${mine[0].id}/accepted?shop_id=999`,
+      { method: "POST", headers, body: "{}" },
+    ),
+    { params: Promise.resolve({ id: String(mine[0].id) }) },
+  );
+  assert.equal(wrongShop.status, 404);
+});
+
+test("cancelled-after-export appears in the POS feed until accepted", async () => {
+  const listRoute = await import("../src/app/api/pos/orders/route");
+  const acceptRoute = await import(
+    "../src/app/api/pos/orders/[id]/accepted/route"
+  );
+  const { recordOxiposCancellation } = await import(
+    "../src/ordering/vendors/oxipos/repository"
+  );
+  const { db } = await import("../src/cms/db");
+  const headers = { "X-POS-API-Key": "test-pos-key" };
+
+  const placed = await placeOrder(
+    "pay_at_pickup",
+    ORDER_SURFACE_RESTAURANT,
+    "Cancel Guest",
+    "Q333",
+  );
+  const listed = await listRoute.GET(
+    new Request("http://menu.localhost/api/pos/orders?shop_id=101", { headers }),
+  );
+  const mine = (await listed.json()).filter(
+    (o: { customer_name: string }) => o.customer_name === "Cancel Guest",
+  );
+  assert.equal(mine.length, 1);
+  const posId = mine[0].id as number;
+
+  await db.execute({
+    sql: "UPDATE orders SET status='cancelled', purge_after=? WHERE id=?",
+    args: [new Date().toISOString(), placed.id],
+  });
+  await recordOxiposCancellation(placed.id);
+  await recordOxiposCancellation(placed.id);
+
+  const again = await listRoute.GET(
+    new Request("http://menu.localhost/api/pos/orders?shop_id=101", { headers }),
+  );
+  const cancelled = (await again.json()).filter(
+    (o: { customer_name: string }) => o.customer_name === "Cancel Guest",
+  );
+  assert.equal(cancelled.length, 1);
+  assert.equal(cancelled[0].cancelled, true);
+
+  assert.equal(
+    Number(
+      (
+        await db.execute({
+          sql: "SELECT COUNT(*) AS n FROM order_outbox WHERE order_id=? AND event='order.cancelled'",
+          args: [placed.id],
+        })
+      ).rows[0].n,
+    ),
+    1,
+  );
+
+  const accepted = await acceptRoute.POST(
+    new Request(
+      `http://menu.localhost/api/pos/orders/${posId}/accepted?shop_id=101`,
+      { method: "POST", headers, body: "{}" },
+    ),
+    { params: Promise.resolve({ id: String(posId) }) },
+  );
+  assert.equal(accepted.status, 200);
+
+  const cleared = await listRoute.GET(
+    new Request("http://menu.localhost/api/pos/orders?shop_id=101", { headers }),
+  );
+  assert.equal(
+    (await cleared.json()).filter(
+      (o: { customer_name: string }) => o.customer_name === "Cancel Guest",
+    ).length,
+    0,
+  );
+});
+
+test("POS-outage queue drains each export once when polling resumes", async () => {
+  const listRoute = await import("../src/app/api/pos/orders/route");
+  const acceptRoute = await import(
+    "../src/app/api/pos/orders/[id]/accepted/route"
+  );
+  const headers = { "X-POS-API-Key": "test-pos-key" };
+  const names = ["Outage A", "Outage B", "Outage C"];
+  for (const [i, name] of names.entries()) {
+    await placeOrder("pay_at_pickup", ORDER_SURFACE_RESTAURANT, name, `Q44${i}`);
+  }
+  const listed = await listRoute.GET(
+    new Request("http://menu.localhost/api/pos/orders?shop_id=101", { headers }),
+  );
+  const pending = (await listed.json()).filter((o: { customer_name: string }) =>
+    names.includes(o.customer_name),
+  );
+  assert.equal(pending.length, 3);
+  const ids = pending.map((o: { id: number }) => o.id);
+  assert.equal(new Set(ids).size, 3);
+
+  for (const id of ids) {
+    const res = await acceptRoute.POST(
+      new Request(
+        `http://menu.localhost/api/pos/orders/${id}/accepted?shop_id=101`,
+        { method: "POST", headers, body: "{}" },
+      ),
+      { params: Promise.resolve({ id: String(id) }) },
+    );
+    assert.equal(res.status, 200);
+  }
+
+  const after = await listRoute.GET(
+    new Request("http://menu.localhost/api/pos/orders?shop_id=101", { headers }),
+  );
+  assert.equal(
+    (await after.json()).filter((o: { customer_name: string }) =>
+      names.includes(o.customer_name),
+    ).length,
+    0,
+  );
+});
+
+test("POS accept is rate-limited per credential", async () => {
+  const { createHash } = await import("node:crypto");
+  const acceptRoute = await import(
+    "../src/app/api/pos/orders/[id]/accepted/route"
+  );
+  const rate = await import("../src/ordering/rate-limit");
+  const { db } = await import("../src/cms/db");
+  // Drop prior accepts from this file so the shared API-key bucket starts clean.
+  await db.execute({ sql: "DELETE FROM login_attempts WHERE key LIKE 'order:pos:%'" });
+  const headers = { "X-POS-API-Key": "test-pos-key" };
+  // Match the route: rateAllowed('pos', sha256(apiKey)).
+  const credential = createHash("sha256").update("test-pos-key").digest("hex");
+  const now = Date.now();
+  for (let i = 0; i < 120; i++) {
+    assert.equal(await rate.rateAllowed("pos", credential, now, 120), true);
+  }
+  assert.equal(await rate.rateAllowed("pos", credential, now, 120), false);
+  const res = await acceptRoute.POST(
+    new Request("http://menu.localhost/api/pos/orders/1/accepted?shop_id=101", {
+      method: "POST",
+      headers,
+      body: "{}",
+    }),
+    { params: Promise.resolve({ id: "1" }) },
+  );
+  assert.equal(res.status, 429);
+  assert.deepEqual(await res.json(), { code: "RATE_LIMIT" });
 });
