@@ -10,7 +10,7 @@ export const orderQuery = z.object({
   status: z.enum([...statuses, 'received', 'collected']).optional(), branch: branchId.optional(),
   from: date.optional(), to: date.optional(),
   q: z.string().trim().min(1).max(80).optional(),
-  view: z.enum(['active','history']).optional(), unprinted: z.literal('1').optional(),
+  view: z.enum(['active','history','voided']).optional(), unprinted: z.literal('1').optional(),
   surface: z.enum(['pickup', 'staff']).optional(),
   /** Soft filter: only tickets punched by the signed-in staff user (server binds username). */
   mine: z.literal('1').optional(),
@@ -44,10 +44,27 @@ export const paymentCorrectionBody = z.object({
   reason: z.string().trim().min(1).max(200),
 }).strict();
 export type PaymentCorrectionInput = z.infer<typeof paymentCorrectionBody>;
+
+// Admin void of an invoice. A void is a soft delete: the order stays in the
+// database with void metadata and reason, is hidden from lists, sales and
+// exports by default, and is visible in the admin voided view and the audit
+// log. The reason is a fixed code so it stays readable in audit labels; the
+// note carries the free-text detail and is mandatory for 'other'.
+export const voidReasonCodes = ['duplicate', 'staff_error', 'test_order', 'created_in_error', 'other'] as const;
+export type VoidReasonCode = typeof voidReasonCodes[number];
+export const voidOrderBody = z.object({
+  reason: z.enum(voidReasonCodes),
+  note: z.string().trim().max(200).optional(),
+  // Sadad-paid orders carry no in-app refund path once collected, so the
+  // admin attests the Sadad refund was handled outside the app instead.
+  refundHandled: z.boolean().optional(),
+}).strict().refine(v => v.reason !== 'other' || Boolean(v.note?.trim()), { message: 'A note is required when the reason is Other' });
+export type VoidOrderInput = z.infer<typeof voidOrderBody>;
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; updatedAt?: string; statusAt?:string; brandId?: string;
   orderSurface?: 'pickup' | 'staff'; createdBy?: string | null;
+  voidedAt: string | null; voidReason: VoidReasonCode | string | null; voidNote: string | null;
   items?: {dishId:string;name:string;nameAr:string;quantity:number;selection?:OrderSnapshot['lines'][number]['selection']}[]; itemCount?:number; hasNotes?:boolean };
 export type OrderDetailData = OrderSummary & { customer: { name: string; phone: string; plate: string; colour: string; brand: string; car: string; instructions: string };
   snapshot: Omit<OrderSnapshot, 'customer'> & { version: number; menuRevision: number };

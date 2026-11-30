@@ -1,3 +1,5 @@
+import { NOT_VOIDED } from './visibility';
+
 export type PrintPhase = 'unprinted' | 'claimed' | 'printed';
 
 export function printPhase(row: {
@@ -15,15 +17,15 @@ export function autoClaimSetSql() {
 }
 
 export function autoClaimPredicate(printableSql: string) {
-  return `print_count=0 AND print_claimed_at IS NULL AND ${printableSql} AND COALESCE(paid_at, created_at)>=?`;
+  return `${NOT_VOIDED} AND print_count=0 AND print_claimed_at IS NULL AND ${printableSql} AND COALESCE(paid_at, created_at)>=?`;
 }
 
 export function manualClaimPredicate(printableSql: string) {
-  return `print_count=0 AND ${printableSql} AND (print_claimed_at IS NULL OR print_claimed_at<=?)`;
+  return `${NOT_VOIDED} AND print_count=0 AND ${printableSql} AND (print_claimed_at IS NULL OR print_claimed_at<=?)`;
 }
 
 export function reprintClaimPredicate(printableSql: string) {
-  return `printed_at IS NOT NULL AND ${printableSql} AND (print_claimed_at IS NULL OR print_claimed_at<=?)`;
+  return `${NOT_VOIDED} AND printed_at IS NOT NULL AND ${printableSql} AND (print_claimed_at IS NULL OR print_claimed_at<=?)`;
 }
 
 export function confirmPrintSetSql() {

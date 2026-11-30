@@ -5,7 +5,7 @@ import { BRANCHES } from '@/branches/branches';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { minorAmount, formatQar } from '@/lib/money';
 import { selectionLabel } from '@/ordering/price';
-import { nationalPhone } from '@/ordering/checkout/validation';
+import { nationalPhone, displayPhone } from '@/ordering/checkout/validation';
 import type { Selection } from '@/catalog/types';
 import { applyEdits, linesFromSnapshot, type ResolvedEdit } from '@/ordering/edits';
 import {
@@ -84,6 +84,12 @@ export function receiptReference(iso: string, branchId: string, number: string) 
   const date = qatarTime(iso).slice(2, 10).replaceAll('-', '');
   const branch = BRANCHES.find(b => b.slug === branchId)?.code ?? String(BRANCHES.findIndex(b => b.slug === branchId) + 1).padStart(2, '0');
   return `${date}${branch}${number.padStart(6, '0')}`;
+}
+
+/** The stored branch phone number for an invoice, formatted for display. Null when the branch is unknown. */
+export function receiptBranchPhone(branchId: string): string | null {
+  const branch = BRANCHES.find(b => b.slug === branchId);
+  return branch ? displayPhone(branch.phone) : null;
 }
 
 function price(minor: number) {

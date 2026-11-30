@@ -53,3 +53,12 @@ test('purged pickup ticket still prints removed', () => {
   assert.equal(model.channel, 'Website order');
   assert.equal(model.fulfilment, 'CAR PICKUP');
 });
+
+test('receipt branch phone uses the stored branch number', async () => {
+  const { receiptBranchPhone } = await import('../src/ordering/ticket');
+  assert.equal(receiptBranchPhone('west-bay'), '+974 39998918');
+  assert.equal(receiptBranchPhone('down-town'), '+974 55075933');
+  assert.equal(receiptBranchPhone('al-thumama'), '+974 55055424');
+  assert.equal(receiptBranchPhone('al-khor'), '+974 71150001');
+  assert.equal(receiptBranchPhone('no-such-branch'), null);
+});

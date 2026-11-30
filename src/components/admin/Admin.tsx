@@ -53,7 +53,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   },[mobileNav]);
   const [orderIntent,setOrderIntent]=useState<OrderIntent&{key:number}>({key:0});
   const [paymentIntent,setPaymentIntent]=useState<{orderId?:string;key:number}>({key:0});
-  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],History:['Order history','سجل الطلبات','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
+  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
   const [unreadOrders, setUnreadOrders] = useState(0);
   const [snapshot, setSnapshot] = useState(initial);
   const params = useSearchParams();
@@ -64,7 +64,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const navGroups = role === "admin"
     ? [
         { id: "dashboard", label: ["Dashboard", "لوحة التحكم"] as const, items: ["Dashboard"] },
-        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History", "Payments"] : ["Orders", "History", "Payments"] },
+        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History", "Voided", "Payments"] : ["Orders", "History", "Voided", "Payments"] },
         { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
         { id: "admin", label: ["Admin", "الإدارة"] as const, items: ["Branches", "Users", "Coupons", "Settings", "Activity"] },
       ]
@@ -84,7 +84,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const { menu } = snapshot;
   const branchRows=configuredBranches(menu.branches);
   const selectedBranch=branchRows.find(b=>b.slug===branch);
-  function openOrders(intent:OrderIntent={},nextBranch?:string){if(!confirmDiscard())return;if(nextBranch!==undefined)setBranch(nextBranch);setOrderIntent(previous=>({...intent,key:previous.key+1}));setSection(intent.view==='history'?'History':'Orders');}
+  function openOrders(intent:OrderIntent={},nextBranch?:string){if(!confirmDiscard())return;if(nextBranch!==undefined)setBranch(nextBranch);setOrderIntent(previous=>({...intent,key:previous.key+1}));setSection(intent.view==='history'?'History':intent.view==='voided'?'Voided':'Orders');}
   function openCouponLinked(target:CouponOrderOpen){
     if(!confirmDiscard())return;
     if(target.section==='payments'){
@@ -97,7 +97,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
     setOrderIntent(previous=>({orderId:target.orderId,view:target.view,key:previous.key+1}));
     setSection(target.view==='history'?'History':'Orders');
   }
-  function navigate(next:string){if(next===section){setMobileNav(false);return;}if(!confirmDiscard())return;setSection(next);setCreatingUser(false);setCreatingCoupon(false);setMobileNav(false);if(next==='Orders'||next==='History')setOrderIntent(previous=>({key:previous.key+1}));if(next==='Payments')setPaymentIntent(previous=>({key:previous.key+1}));}
+  function navigate(next:string){if(next===section){setMobileNav(false);return;}if(!confirmDiscard())return;setSection(next);setCreatingUser(false);setCreatingCoupon(false);setMobileNav(false);if(next==='Orders'||next==='History'||next==='Voided')setOrderIntent(previous=>({key:previous.key+1}));if(next==='Payments')setPaymentIntent(previous=>({key:previous.key+1}));}
   const categories = [...menu.categories].sort((a, b) => a.order - b.order);
   async function save(next: MenuData) {
     if (busy) throw new Error("Please wait for the current save.");
@@ -257,7 +257,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
               branchId={role === "branch_staff" ? branchId : branch || undefined}
             />
           )}
-          <Orders active={section === "Orders" || section === "History"} view={section==='History'?'history':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} />
+          <Orders active={section === "Orders" || section === "History" || section === "Voided"} view={section==='History'?'history':section==='Voided'?'voided':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} />
           {role === "admin" && <Payments active={section === "Payments"} intent={paymentIntent} />}
           {section === "Users" && role === "admin" && <StaffPanel menu={menu} creating={creatingUser} onCreating={setCreatingUser} />}
           {section === "Coupons" && role === "admin" && <CouponsPanel creating={creatingCoupon} onCreating={setCreatingCoupon} onOpenLinked={openCouponLinked} />}

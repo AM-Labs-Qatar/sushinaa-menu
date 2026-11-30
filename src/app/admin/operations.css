@@ -207,6 +207,7 @@
 .ops-flag.is-note { color:var(--admin-c-a07931); }
 .ops-live-table tr.is-arrived td { background:var(--admin-c-eaf5ef); }
 .ops-arrived-banner { margin:var(--space-8) 0 0; padding:var(--space-8) var(--space-10); border-radius:var(--radius-8); background:var(--admin-c-e7f2ec); border:1px solid var(--admin-c-9fc5aa); color:var(--admin-c-1f6b3a); font-size:var(--text-13); font-weight:700; }
+.staff-void-banner { margin:var(--space-8) 0 0; padding:var(--space-8) var(--space-10); border-radius:var(--radius-8); background:var(--admin-c-f6e8e6); border:1px solid var(--admin-c-a01725); color:var(--admin-c-a01725); font-size:var(--text-13); font-weight:700; }
 .admin-workspace .staff-status { font-size:var(--text-10); padding:var(--space-3) var(--space-7); border-radius:var(--radius-pill); line-height:1.3; font-weight:600; white-space:nowrap; }
 .admin-workspace .status-arrived { background:var(--admin-c-1f6b3a); color:var(--color-white); }
 .admin-workspace .status-received,.admin-workspace .status-awaiting_payment { background:var(--admin-c-f9e8e8); color:var(--admin-c-aa3a46); }
@@ -250,6 +251,7 @@
 .ops-pay-badge.is-card::before { content:""; width:0.55rem; height:0.55rem; border-radius:2px; background:currentColor; box-shadow:0.2rem 0 0 currentColor; opacity:.85; flex:none; }
 .ops-pay-badge.is-split { background:var(--admin-c-f3eee7); color:var(--admin-c-795136); border:1px solid var(--admin-c-d6c5af); }
 .ops-pay-badge.is-pickup { background:var(--admin-c-fbf0dc); color:var(--admin-c-9c751e); border:1px solid var(--admin-c-e0d2bc); }
+.ops-pay-badge.is-voided { background:var(--admin-c-f6e8e6); color:var(--admin-c-a01725); border:1px solid var(--admin-c-a01725); }
 .ops-detail-car { display:flex; align-items:center; gap:var(--space-8); min-width:0; max-width:100%; line-height:1.3; overflow:visible; }
 .ops-detail-car .car-brand-logo { display:grid; place-items:center; flex:0 0 28px; width:28px; height:28px; overflow:hidden; }
 .ops-detail-car .car-brand-logo>span { width:44px; height:44px; transform:scale(.636); transform-origin:center center; }

@@ -23,7 +23,7 @@ import { imageFor,selectionLabel } from '@/ordering/price';
 import type { Dish } from '@/catalog/types';
 import { printTicket } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
-import { cancellationReasons, type OrderDetailData } from '@/ordering/contracts';
+import { cancellationReasons, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 
@@ -70,11 +70,16 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const text = (en: string, ar?: string) => lang==='ar'?(ar??en):en;
   const notify = useNotify();
   const reasons = { customer_request: text('Customer request', 'طلب العميل'), unavailable: text('Item unavailable', 'الصنف غير متوفر'), duplicate: text('Duplicate order', 'طلب مكرر'), branch_closed: text('Branch closed', 'الفرع مغلق') };
+  const voidReasons = { duplicate: text('Duplicate order', 'طلب مكرر'), staff_error: text('Staff error', 'خطأ موظف'), test_order: text('Test order', 'طلب تجريبي'), created_in_error: text('Created in error', 'أُنشئ بالخطأ'), other: text('Other', 'أخرى') };
   const [data, setData] = useState<OrderDetailData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [reason, setReason] = useState<typeof cancellationReasons[number]>('customer_request');
+  const [voiding, setVoiding] = useState(false);
+  const [voidReason, setVoidReason] = useState<typeof voidReasonCodes[number]>('duplicate');
+  const [voidNote, setVoidNote] = useState('');
+  const [voidRefundHandled, setVoidRefundHandled] = useState(false);
   const [tenderOpen, setTenderOpen] = useState(false);
   const [tenderMode, setTenderMode] = useState<'cash' | 'card' | 'split'>('cash');
   const [cashMajor, setCashMajor] = useState('');
@@ -230,6 +235,23 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     finally { setBusy(false); }
   }
 
+  async function voidInvoice() {
+    if (!data || busy) return;
+    if (voidReason === 'other' && !voidNote.trim()) { setError('UPDATE_FAILED'); return; }
+    const needsRefundAttestation = data.paymentMethod === 'sadad' && Boolean(data.paidAt) && data.status !== 'refunded';
+    if (needsRefundAttestation && !voidRefundHandled) { setError('REFUND_REQUIRED'); return; }
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(`/api/admin/orders/${id}/void`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: voidReason, note: voidNote.trim() || undefined, refundHandled: needsRefundAttestation ? true : undefined }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'REFUND_REQUIRED' ? 'REFUND_REQUIRED' : 'UPDATE_FAILED');
+      notify({ tone: 'ok', text: text('Invoice voided', 'تم إلغاء الفاتورة') });
+      setVoiding(false); setVoidReason('duplicate'); setVoidNote(''); setVoidRefundHandled(false);
+      await load(); onChange();
+    } catch (e) { setError(e instanceof Error && (e.message === 'STALE_STATUS' || e.message === 'REFUND_REQUIRED') ? e.message : 'UPDATE_FAILED'); await load(); }
+    finally { setBusy(false); }
+  }
+
   async function settleCashBack(adjustmentId: string) {
     if (busy) return;
     setBusy(true); setError('');
@@ -253,7 +275,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const branchName=branch?(lang==='ar'?branch.nameAr:branch.name):'';
   return <section className="staff-order-detail" aria-busy={busy}>
     <button type="button" className="ops-detail-back" onClick={onBack}>← {text('Back to orders', 'العودة إلى الطلبات')}</button>
-    {error && <p role="alert" className="staff-error">{error === 'STALE_STATUS' ? text('Another team member updated this order. The latest status is shown.', 'حدّث موظف آخر هذا الطلب. تظهر الحالة الأحدث الآن.') : error === 'LOAD_FAILED' ? text('Unable to load order. Please retry.', 'تعذّر تحميل الطلب. يرجى المحاولة مجدداً.') : error === 'PRINT_FAILED' ? text('Unable to print this ticket. Please retry.', 'تعذّرت طباعة التذكرة. يرجى المحاولة مجدداً.') : text('Unable to update this order. Please retry.', 'تعذّر تحديث الطلب. يرجى المحاولة مجدداً.')}</p>}
+    {error && <p role="alert" className="staff-error">{error === 'STALE_STATUS' ? text('Another team member updated this order. The latest status is shown.', 'حدّث موظف آخر هذا الطلب. تظهر الحالة الأحدث الآن.') : error === 'LOAD_FAILED' ? text('Unable to load order. Please retry.', 'تعذّر تحميل الطلب. يرجى المحاولة مجدداً.') : error === 'PRINT_FAILED' ? text('Unable to print this ticket. Please retry.', 'تعذّرت طباعة التذكرة. يرجى المحاولة مجدداً.') : error === 'REFUND_REQUIRED' ? text('Refund the Sadad payment first, then void this invoice.', 'استرد دفعة سداد أولاً، ثم ألغِ الفاتورة.') : text('Unable to update this order. Please retry.', 'تعذّر تحديث الطلب. يرجى المحاولة مجدداً.')}</p>}
     {data && <>
       <header className="ops-detail-heading">
         <div className="ops-detail-title">
@@ -262,25 +284,26 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
         </div>
         <p className="ops-detail-sub">{[branchName,timingLine].filter(Boolean).join(' · ')}</p>
         {data.arrivedAt && <p className="ops-arrived-banner" role="status">{text('Customer has arrived for pickup', 'وصل العميل للاستلام')}</p>}
+        {data.voidedAt && <p className="staff-void-banner" role="status">{text('Voided', 'ملغاة')}{` · ${voidReasons[data.voidReason as keyof typeof voidReasons] || data.voidReason || ''}`}{data.voidNote ? ` · ${data.voidNote}` : ''}{` · ${formatQatarDateTime(data.voidedAt)}`}</p>}
       </header>
       <section className="kitchen-actions-band ops-detail-actions-top" aria-label={text('Actions', 'إجراءات')}>
         <div className="staff-action-bar">
           <div className="staff-action-main">
-            {(data.status === 'placed' || data.status === 'paid') && (
+            {(data.status === 'placed' || data.status === 'paid') && !data.voidedAt && (
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('accepted')}>{text('Accept order', 'قبول الطلب')}</button>
             )}
-            {data.status === 'preparing' && (
+            {data.status === 'preparing' && !data.voidedAt && (
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('ready')}>{text('Mark ready', 'جاهز')}</button>
             )}
-            {data.tendersRequired && !tenderOpen && (
+            {data.tendersRequired && !tenderOpen && !data.voidedAt && (
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); setCashMajor(''); setCardLast4(''); }}>
                 {text('Collect payment', 'تحصيل الدفع')} · <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
               </button>
             )}
-            {!data.tendersRequired && data.status === 'ready' && data.paymentMethod === 'pay_at_pickup' && (
+            {!data.tendersRequired && data.status === 'ready' && data.paymentMethod === 'pay_at_pickup' && !data.voidedAt && (
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('completed')}>{text('Mark paid & collected', 'تأكيد الدفع والاستلام')}</button>
             )}
-            {!data.tendersRequired && data.status === 'ready' && Boolean(data.paidAt) && (
+            {!data.tendersRequired && data.status === 'ready' && Boolean(data.paidAt) && !data.voidedAt && (
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('completed')}>{staffLabels.collected[lang]}</button>
             )}
             {tenderOpen && data.tendersRequired && (
@@ -349,9 +372,10 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
             )}
           </div>
           <div className="staff-action-tools">
-            <button type="button" className="ticket-print" disabled={busy} onClick={() => void printNow(data.printCount > 0 ? 'reprint' : 'manual')}>{text(data.printCount > 0 ? 'Reprint ticket' : 'Print ticket', data.printCount > 0 ? 'إعادة طباعة التذكرة' : 'طباعة التذكرة')}</button>
-            {role === 'admin' && allowedTransitions(data.status, data.paidAt).includes('refunded') && <button type="button" disabled={busy} onClick={() => void change('refunded')}>{text('Refund', 'استرداد')}</button>}
-            {allowedTransitions(data.status, data.paidAt).includes('cancelled') && <button type="button" className="danger" disabled={busy} onClick={() => setCancel(true)}>{text('Cancel', 'إلغاء')}</button>}
+            {!data.voidedAt && <button type="button" className="ticket-print" disabled={busy} onClick={() => void printNow(data.printCount > 0 ? 'reprint' : 'manual')}>{text(data.printCount > 0 ? 'Reprint ticket' : 'Print ticket', data.printCount > 0 ? 'إعادة طباعة التذكرة' : 'طباعة التذكرة')}</button>}
+            {role === 'admin' && !data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('refunded') && <button type="button" disabled={busy} onClick={() => void change('refunded')}>{text('Refund', 'استرداد')}</button>}
+            {!data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('cancelled') && <button type="button" className="danger" disabled={busy} onClick={() => setCancel(true)}>{text('Cancel', 'إلغاء')}</button>}
+            {role === 'admin' && !data.voidedAt && data.status !== 'cancelled' && <button type="button" className="danger" disabled={busy} onClick={() => setVoiding(true)}>{text('Void invoice', 'إلغاء الفاتورة')}</button>}
           </div>
         </div>
       </section>
@@ -409,10 +433,10 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
           ))}</ul>}
         </section>
         <section className="ops-detail-secondary">
-          <details className="order-edit-fold"><summary>{text('Edit order', 'تعديل الطلب')}</summary>
+          {!data.voidedAt && <details className="order-edit-fold"><summary>{text('Edit order', 'تعديل الطلب')}</summary>
             <OrderEditPanel id={id} data={data} role={role} menu={menu} onSaved={async () => { await load(); onChange(); }} onReprint={() => void printNow(data.printCount > 0 ? 'reprint' : 'manual')} />
-          </details>
-          {role === 'admin' && data.paidAt && ['cash', 'card', 'split'].includes(data.paymentMethod) && data.totalMinor > 0 && (
+          </details>}
+          {role === 'admin' && !data.voidedAt && data.paidAt && ['cash', 'card', 'split'].includes(data.paymentMethod) && data.totalMinor > 0 && (
             <details className="order-edit-fold"><summary>{text('Correct payment method', 'تصحيح طريقة الدفع')}</summary>
               <div className="staff-tender-panel" role="group" aria-label={text('Correct payment method', 'تصحيح طريقة الدفع')}>
                 <div className="staff-tender-due">
@@ -464,6 +488,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
           {cancel && <form className="admin-confirm" onSubmit={e => { e.preventDefault(); void change('cancelled'); }}>
             <label>{text('Cancellation reason', 'سبب الإلغاء')}<select value={reason} onChange={e => setReason(e.target.value as typeof reason)}>{cancellationReasons.map(r => <option key={r} value={r}>{reasons[r]}</option>)}</select></label>
             <div className="admin-actions"><button className="danger" disabled={busy} type="submit">{text('Confirm cancellation', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setCancel(false)}>{t.close}</button></div>
+          </form>}
+          {voiding && <form className="admin-confirm" onSubmit={e => { e.preventDefault(); void voidInvoice(); }}>
+            <label>{text('Void reason', 'سبب الإلغاء')}<select value={voidReason} onChange={e => setVoidReason(e.target.value as typeof voidReason)}>{voidReasonCodes.map(r => <option key={r} value={r}>{voidReasons[r]}</option>)}</select></label>
+            <label className="staff-tender-reason">{text('Note', 'ملاحظة')}
+              <input value={voidNote} maxLength={200} disabled={busy} placeholder={text('Why is this invoice being voided?', 'لماذا يتم إلغاء هذه الفاتورة؟')} onChange={(e) => setVoidNote(e.target.value)} />
+            </label>
+            {data.paymentMethod === 'sadad' && data.paidAt && data.status !== 'refunded' && <label className="staff-tender-reason"><input type="checkbox" checked={voidRefundHandled} disabled={busy} onChange={(e) => setVoidRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
+            <div className="admin-actions"><button className="danger" disabled={busy || (voidReason === 'other' && !voidNote.trim()) || (data.paymentMethod === 'sadad' && Boolean(data.paidAt) && data.status !== 'refunded' && !voidRefundHandled)} type="submit">{text('Confirm void', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setVoiding(false)}>{t.close}</button></div>
           </form>}
           <details className="staff-history"><summary>{text('Order history', 'سجل الطلب')}</summary><ol>{data.history.map((h,i) => <li key={i}><time>{formatQatarDateTime(h.at)}</time> · {staffLabels[staffStatus(h.to)][lang]}{h.reason && ` · ${reasons[h.reason as keyof typeof reasons] || h.reason}`}</li>)}</ol></details>
         </section>

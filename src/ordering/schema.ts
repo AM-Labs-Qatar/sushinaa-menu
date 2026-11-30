@@ -122,6 +122,13 @@ export const TENDER_CARD_LAST4_SQL = [
   `ALTER TABLE order_tenders ADD COLUMN card_last4 TEXT CHECK (card_last4 IS NULL OR card_last4 GLOB '[0-9][0-9][0-9][0-9]')`,
 ];
 
+/** Keep identical to db/migrations/0014_order_void.sql. */
+export const ORDER_VOID_SQL = [
+  `ALTER TABLE orders ADD COLUMN voided_at TEXT`,
+  `ALTER TABLE orders ADD COLUMN void_reason TEXT`,
+  `ALTER TABLE orders ADD COLUMN void_note TEXT`,
+];
+
 /** Keep identical to db/migrations/0009_coupons.sql. */
 export const COUPONS_SQL = [
   `CREATE TABLE IF NOT EXISTS coupons (

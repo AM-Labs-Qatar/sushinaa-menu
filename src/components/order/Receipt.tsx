@@ -3,6 +3,7 @@ import { OrderBarcode, ThermalBrand, ThermalColumns, ThermalPaper, ThermalWho } 
 export type ReceiptAdjustment = { label: string; amount: string; note: string };
 export type CustomerReceipt = {
   branchName: string;
+  branchPhone: string | null;
   orderLabel: string;
   when: string;
   amended: boolean;
@@ -29,7 +30,7 @@ function Adjustment({ item }: { item: ReceiptAdjustment }) {
 export function Receipt({ model, logo }: { model: CustomerReceipt; logo?: string }) {
   return <ThermalPaper>
     {model.amended && <p className="ticket-banner">AMENDED · <span lang="ar">معدّل</span></p>}
-    <ThermalBrand branchName={model.branchName} logo={logo} />
+    <ThermalBrand branchName={model.branchName} branchPhone={model.branchPhone ?? undefined} logo={logo} />
     <ThermalWho number={model.orderLabel.replace(/^Order\s+/, '')} customer={model.customer} phone={model.phone} car={model.car} brand={model.brand} vehicle={model.vehicle} fulfilment="CAR PICKUP" />
     <ThermalColumns />
     <ul>{model.lines.map((line, index) => <li key={index} className={`thermal-line${line.voided ? ' receipt-void' : ''}`}>

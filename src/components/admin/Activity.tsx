@@ -39,6 +39,7 @@ export function describe(row: Row, lang: "en" | "ar" = "en") {
     case "order.contact_viewed": return `${lang === "ar" ? "تم عرض بيانات التواصل للطلب" : "Order contact viewed"}: ${orderRef}`;
     case "order.created": return `Order created: ${orderRef}`;
     case "order.edited": return `Order edited: ${orderRef}`;
+    case "order.voided": return `${lang === "ar" ? "تم إلغاء الفاتورة" : "Invoice voided"}: ${orderRef}${row.label ? ` · ${row.label}` : ""}`;
     case "order.adjustment_settled": return `Cash returned: ${orderRef}`;
     case "session.sign_in": return "Signed in";
     case "session.sign_out": return "Signed out";
