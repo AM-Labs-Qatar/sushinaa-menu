@@ -211,6 +211,10 @@ export async function releaseHeldCoupon(id: string, now = new Date()): Promise<C
           args: [at, purgeAt, current.heldOrderId],
         });
         if (Number(cancelled.rowsAffected) !== 1) throw new CouponError('CONFLICT');
+        const { oxiposCancellationStatements } = await import('@/ordering/vendors/oxipos/repository');
+        for (const stmt of oxiposCancellationStatements(current.heldOrderId, at)) {
+          await tx.execute(stmt);
+        }
         await tx.execute(cancelOpenAttemptsStatement(current.heldOrderId, at));
       }
     }

@@ -20,6 +20,7 @@ import {
   ORDER_SURFACE_PICKUP,
   type OrderSurface,
 } from '@/ordering/surface';
+import { oxiposCancellationStatements } from '@/ordering/vendors/oxipos/repository';
 export async function initOrders() {
   assertOrderDatabaseAllowed(databaseUrl);
   await initDb();
@@ -144,6 +145,9 @@ export async function persistPendingOrder(
             WHERE id=? AND paid_at IS NULL AND status='placed' AND payment_method IN ('sadad','mock')`,
           args: [now, purgeAfter, staleId],
         });
+        for (const stmt of oxiposCancellationStatements(staleId, now)) {
+          await tx.execute(stmt);
+        }
         await tx.execute(cancelOpenAttemptsStatement(staleId, now));
         await tx.execute({
           sql: `UPDATE coupons SET ${releaseHeld.set} WHERE ${releaseHeld.from} AND held_order_id=?`,

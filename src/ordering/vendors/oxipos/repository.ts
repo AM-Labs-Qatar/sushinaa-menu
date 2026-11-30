@@ -113,33 +113,36 @@ export async function acceptOxiposOrder(
 }
 
 /**
+ * Side-effects after an order row is already `cancelled`.
+ * Safe no-ops when the row is not a restaurant export. Callable inside an open tx.
+ */
+export function oxiposCancellationStatements(
+  orderId: string,
+  at: string,
+): { sql: string; args: (string | number)[] }[] {
+  return [
+    {
+      sql: `UPDATE orders SET accepted_by_pos_at=NULL, updated_at=?
+        WHERE id=? AND status='cancelled' AND pos_export_id IS NOT NULL AND ${ORDER_SURFACE_POS_SQL}`,
+      args: [at, orderId],
+    },
+    {
+      sql: `INSERT OR IGNORE INTO order_outbox (id, order_id, event, created_at)
+        SELECT ?, ?, 'order.cancelled', ? WHERE changes()=1`,
+      args: [orderId, orderId, at],
+    },
+  ];
+}
+
+/**
  * After a restaurant-surface order with an export id is cancelled: clear POS accept
  * so it reappears in the pull feed, and write an idempotent outbox cancel event
- * (order id is the outbox row id).
+ * (order id is the outbox row id). Call from every cancel path — not only CMS.
  */
 export async function recordOxiposCancellation(
   orderId: string,
   now = new Date(),
 ): Promise<void> {
   await requireOrderDb();
-  const at = now.toISOString();
-  await db.batch(
-    [
-      {
-        sql: `UPDATE orders SET accepted_by_pos_at=NULL, updated_at=?
-          WHERE id=? AND pos_export_id IS NOT NULL AND ${ORDER_SURFACE_POS_SQL}`,
-        args: [at, orderId],
-      },
-      {
-        sql: `INSERT OR IGNORE INTO order_outbox (id, order_id, event, created_at)
-          SELECT ?, ?, 'order.cancelled', ?
-          WHERE EXISTS (
-            SELECT 1 FROM orders
-            WHERE id=? AND pos_export_id IS NOT NULL AND ${ORDER_SURFACE_POS_SQL}
-          )`,
-        args: [orderId, orderId, at, orderId],
-      },
-    ],
-    "write",
-  );
+  await db.batch(oxiposCancellationStatements(orderId, now.toISOString()), "write");
 }

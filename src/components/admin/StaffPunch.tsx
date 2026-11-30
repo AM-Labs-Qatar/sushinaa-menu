@@ -170,13 +170,14 @@ export function StaffPunch({ menu, branchId }: Props) {
         })),
       };
       const bodyText = JSON.stringify(payload);
-      if (attempt.current?.body !== bodyText) {
-        attempt.current = { body: bodyText, key: newIdempotencyKey() };
-      }
+      const held = attempt.current?.body === bodyText && attempt.current
+        ? attempt.current
+        : { body: bodyText, key: newIdempotencyKey() };
+      attempt.current = held;
       const response = await fetch('/api/admin/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, idempotencyKey: attempt.current.key }),
+        body: JSON.stringify({ ...payload, idempotencyKey: held.key }),
       });
       const body = await response.json() as { id?: string; orderNumber?: number; code?: string };
       if (!response.ok || !body.id || !Number.isSafeInteger(body.orderNumber)) {

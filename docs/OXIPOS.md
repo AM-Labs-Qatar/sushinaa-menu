@@ -41,7 +41,7 @@ There is **no separate cancel API**. When a restaurant-surface order that alread
 
 ## Order object (exact names)
 
-`id` (integer `pos_export_id`), `customer_name`, `customer_phone`, `address_text`, `items[]` with `item_name`, `quantity`, `price_sold`, optional `product_id` (our `posSku`), `options_display`, `notes`.
+`id` (integer `pos_export_id`), `customer_name`, `customer_phone`, `address_text`, `items[]` with `item_name`, `quantity`, `price_sold`, optional `product_id` (our `posSku`), `options_display`, `notes`. A cancelled-after-export row also has `cancelled: true`.
 
 POS is **restaurant / on-site only** — not car-collection pickup. `address_text` is **At restaurant** · branch · optional instructions. No plate or car fields. Car-collection tickets stay on the CMS (`CAR PICKUP`); they never enter this pull API.
 

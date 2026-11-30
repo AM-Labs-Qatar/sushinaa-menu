@@ -86,27 +86,49 @@ test("site root and the POS API are not trailing-slash redirected", () => {
   assert.equal(posRoot.headers.get("location"), null);
 });
 
-test("protocol-relative and slash-smuggled paths stay on the request origin", () => {
-  // Absolute href keeps the request origin; `new URL('//evil.com/', base)` would leave it.
-  const adminDouble = proxy(
-    new NextRequest("https://example.invalid/admin//evil.com", {
-      headers: { host: "admin.sushinaa.qa" },
-    }),
-  );
-  assert.equal(adminDouble.status, 308);
-  const adminLoc = new URL(adminDouble.headers.get("location")!);
-  assert.equal(adminLoc.origin, "https://example.invalid");
-  assert.equal(adminLoc.pathname, "/evil.com");
-  assert.notEqual(adminLoc.host, "evil.com");
+function assertStays(res: Response, pathname: string) {
+  assert.equal(res.status, 308);
+  const loc = new URL(res.headers.get("location")!);
+  assert.equal(loc.origin, "https://example.invalid");
+  assert.equal(loc.pathname, pathname);
+  assert.notEqual(loc.host, "evil.com");
+}
 
-  const open = proxy(
-    new NextRequest("https://example.invalid//evil.com/", {
-      headers: { host: "menu.sushinaa.qa" },
-    }),
+test("protocol-relative and backslash paths stay on the request origin", () => {
+  assertStays(
+    proxy(new NextRequest("https://example.invalid/admin//evil.com", {
+      headers: { host: "admin.sushinaa.qa" },
+    })),
+    "/evil.com",
   );
-  assert.equal(open.status, 308);
-  const openLoc = new URL(open.headers.get("location")!);
-  assert.equal(openLoc.origin, "https://example.invalid");
-  assert.equal(openLoc.pathname, "/evil.com");
-  assert.notEqual(openLoc.host, "evil.com");
+  assertStays(
+    proxy(new NextRequest("https://example.invalid//evil.com/", {
+      headers: { host: "menu.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+  // Next folds `\` into `/` before proxy, so `/\evil.com/` arrives as `//evil.com/`.
+  assertStays(
+    proxy(new NextRequest("https://example.invalid/\\evil.com/", {
+      headers: { host: "menu.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+  assertStays(
+    proxy(new NextRequest("https://example.invalid/admin/\\evil.com", {
+      headers: { host: "admin.sushinaa.qa" },
+    })),
+    "/evil.com",
+  );
+});
+
+test("legacy host still changes host, and a protocol-relative path cannot leave menu", () => {
+  const res = proxy(new NextRequest("https://sushinaa-menu.vercel.app//evil.com/", {
+    headers: { host: "sushinaa-menu.vercel.app" },
+  }));
+  assert.equal(res.status, 301);
+  const loc = new URL(res.headers.get("location")!);
+  assert.equal(loc.origin, "https://menu.sushinaa.qa");
+  assert.equal(loc.pathname, "/evil.com/");
+  assert.notEqual(loc.host, "evil.com");
 });

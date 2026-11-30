@@ -38,20 +38,16 @@ function pageTrailingSlashTarget(pathname: string): string | null {
   return stripped || "/";
 }
 
-/**
- * Collapse leading slashes/backslashes so `new URL(path, base)` cannot leave the host
- * via a path like `//evil.com` or `/\\evil.com`.
- */
-export function safeRelativePath(path: string): string {
+/** One leading slash. `//evil.com` and `/\evil.com` must not become a new host. */
+function safeRelativePath(path: string): string {
   const collapsed = path.replace(/^[/\\]+/, "/");
   return collapsed.startsWith("/") ? collapsed : `/${collapsed}`;
 }
 
 function sameOriginUrl(path: string, search: string, request: NextRequest): URL {
-  const dest = new URL(safeRelativePath(path) + search, request.url);
-  if (dest.origin !== request.nextUrl.origin) {
-    return new URL(safeRelativePath(path) + search, request.nextUrl.origin);
-  }
+  const origin = request.nextUrl.origin;
+  const dest = new URL(safeRelativePath(path) + search, origin);
+  if (dest.origin !== origin) return new URL(`${origin}/`);
   return dest;
 }
 
