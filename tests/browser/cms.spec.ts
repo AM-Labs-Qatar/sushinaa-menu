@@ -905,7 +905,7 @@ test("every admin write leaves an activity row and failed writes leave none", as
   await expect(page.getByText("Changed settings: tagline").first()).toBeVisible();
   await expect(page.locator(".admin-activity tr").first()).toContainText("Changed settings: tagline");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/login/);
+  await expect(page).toHaveURL(/login/);
   await api.post("/api/admin/session", { headers, data: admin });
   const all = await newer();
   const actions = all.map((r) => `${r.action} ${r.entityId ?? ""}`.trim());

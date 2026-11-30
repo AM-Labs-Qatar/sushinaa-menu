@@ -197,19 +197,26 @@ export async function logout(audit: AuditContext | null) {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (token) {
-    await initDb();
-    const sql = orderDatabaseAllowed(databaseUrl)
-      ? "DELETE FROM staff_sessions WHERE token_hash=?"
-      : "DELETE FROM sessions WHERE token=?";
-    await db.batch(
-      [
-        { sql, args: [digest(token)] },
-        ...(audit
-          ? [auditInsert(audit, { action: "session.sign_out", entityType: "session" })]
-          : []),
-      ],
-      "write",
-    );
+    // The browser session must end even if the database is unreachable:
+    // a failed sign-out that leaves the cookie behind looks like the
+    // button did nothing. Log the failure instead of failing the sign-out.
+    try {
+      await initDb();
+      const sql = orderDatabaseAllowed(databaseUrl)
+        ? "DELETE FROM staff_sessions WHERE token_hash=?"
+        : "DELETE FROM sessions WHERE token=?";
+      await db.batch(
+        [
+          { sql, args: [digest(token)] },
+          ...(audit
+            ? [auditInsert(audit, { action: "session.sign_out", entityType: "session" })]
+            : []),
+        ],
+        "write",
+      );
+    } catch (error) {
+      console.error("Failed to end admin session in the database", error);
+    }
   }
   jar.delete(COOKIE);
 }
