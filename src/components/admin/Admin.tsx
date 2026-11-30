@@ -6,7 +6,7 @@ import { LangButton } from "@/i18n/locale";
 import type { OrderIntent } from "./Dashboard";
 import { useLocale } from "@/i18n/locale";
 import { useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   type MenuSnapshot,
   type MenuData,
@@ -38,7 +38,6 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const [mobileNav,setMobileNav]=useState(false);
   const navOpenedAt=useRef(0);
   const sidebar=useRef<HTMLElement>(null);
-  const router=useRouter();
   useEffect(()=>{
     if(!mobileNav)return;
     const previous=document.activeElement as HTMLElement|null;
@@ -180,7 +179,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
         </div>)}</nav>
         <div className="ops-sidebar-bottom">
           <a href="/" target="_blank" rel="noreferrer"><OpsIcon name="menu" size={17}/>{text('View public menu','عرض قائمة العملاء')}<OpsIcon name="arrow" size={15}/></a>
-          <button onClick={async()=>{if(!confirmDiscard())return;try{const r=await fetch('/api/admin/session',{method:'DELETE'});if(!r.ok)throw Error('Unable to sign out');router.push('/admin/login');router.refresh();}catch(e){notify({tone:'error',text:e instanceof Error?e.message:'Unable to sign out'});}}}><OpsIcon name="logout" size={17}/>{text('Sign out','تسجيل الخروج')}</button>
+          <button onClick={async()=>{if(!confirmDiscard()){notify({tone:'ok',text:'Sign-out cancelled — your unsaved changes are still here.'});return;}try{const r=await fetch('/api/admin/session',{method:'DELETE'});if(!r.ok)throw Error('Unable to sign out');window.location.assign('/login');}catch(e){notify({tone:'error',text:e instanceof Error?e.message:'Unable to sign out'});}}}><OpsIcon name="logout" size={17}/>{text('Sign out','تسجيل الخروج')}</button>
         </div>
       </aside>
       <div className="admin-main">
