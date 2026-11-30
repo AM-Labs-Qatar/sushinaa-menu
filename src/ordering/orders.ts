@@ -52,7 +52,7 @@ export async function orderEditMeta(orderId: string) {
   return { edits, owedBackMinor: Number(owed?.n ?? 0), adjustments };
 }
 
-async function orderTenders(orderId: string) {
+export async function orderTenders(orderId: string) {
   return (await db.execute({
     sql: 'SELECT kind, amount_minor FROM order_tenders WHERE order_id=? ORDER BY created_at, id',
     args: [orderId],

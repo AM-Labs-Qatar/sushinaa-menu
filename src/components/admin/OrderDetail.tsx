@@ -55,6 +55,9 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [tenderOpen, setTenderOpen] = useState(false);
   const [tenderMode, setTenderMode] = useState<'cash' | 'card' | 'split'>('cash');
   const [cashMajor, setCashMajor] = useState('');
+  const [correctMode, setCorrectMode] = useState<'cash' | 'card' | 'split'>('cash');
+  const [correctCashMajor, setCorrectCashMajor] = useState('');
+  const [correctReason, setCorrectReason] = useState('');
   async function load() {
     const response = await fetch(`/api/admin/orders/${id}`, { cache: 'no-store' });
     const body = await response.json();
@@ -175,6 +178,40 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     if (!data) return;
     setTenderMode(kind);
     await collectWithTender(singleTender(kind, data.totalMinor));
+  }
+
+  function tendersForCorrection(): TenderLine[] | null {
+    if (!data) return null;
+    if (correctMode === 'cash' || correctMode === 'card') return singleTender(correctMode, data.totalMinor);
+    const parsed = parseSplitCashMajor(correctCashMajor, data.totalMinor);
+    if (!parsed.ok) return null;
+    return [
+      { kind: 'cash', amountMinor: parsed.cashMinor },
+      { kind: 'card', amountMinor: parsed.cardMinor },
+    ];
+  }
+
+  const correctSplitParse = data && correctMode === 'split' ? parseSplitCashMajor(correctCashMajor, data.totalMinor) : null;
+  const correctSplitShares = data && correctSplitParse?.ok ? formatSplitShares(correctSplitParse.cashMinor, data.totalMinor) : null;
+  const correctSplitHint = !correctSplitParse || correctSplitParse.ok || !correctCashMajor.trim() ? ''
+    : correctSplitParse.reason === 'invalid' ? text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).')
+    : correctSplitParse.reason === 'too_small' ? text('Cash must be more than 0.', 'يجب أن يكون النقد أكبر من ٠.')
+    : text('Cash must be less than the total so card can take the rest.', 'يجب أن يكون النقد أقل من الإجمالي حتى تأخذ البطاقة الباقي.');
+
+  async function correctPayment() {
+    if (!data || busy) return;
+    const lines = tendersForCorrection();
+    if (!lines || !correctReason.trim()) { setError('UPDATE_FAILED'); return; }
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(`/api/admin/orders/${id}/payment-method`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenders: lines, reason: correctReason.trim() }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED');
+      notify({ tone: 'ok', text: text('Payment method corrected', 'تم تصحيح طريقة الدفع') });
+      setCorrectMode('cash'); setCorrectCashMajor(''); setCorrectReason('');
+      await load(); onChange();
+    } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED'); await load(); }
+    finally { setBusy(false); }
   }
 
   async function settleCashBack(adjustmentId: string) {
@@ -345,6 +382,52 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
           <details className="order-edit-fold"><summary>{text('Edit order', 'تعديل الطلب')}</summary>
             <OrderEditPanel id={id} data={data} role={role} menu={menu} onSaved={async () => { await load(); onChange(); }} onReprint={() => void printNow(data.printCount > 0 ? 'reprint' : 'manual')} />
           </details>
+          {role === 'admin' && data.paidAt && ['cash', 'card', 'split'].includes(data.paymentMethod) && data.totalMinor > 0 && (
+            <details className="order-edit-fold"><summary>{text('Correct payment method', 'تصحيح طريقة الدفع')}</summary>
+              <div className="staff-tender-panel" role="group" aria-label={text('Correct payment method', 'تصحيح طريقة الدفع')}>
+                <div className="staff-tender-due">
+                  <span>{text('Currently', 'الحالي')}</span>
+                  <strong dir="ltr">{data.tenders.map(t => `${t.kind === 'cash' ? text('Cash', 'نقد') : text('Card', 'بطاقة')} ${formatMinor(t.amountMinor, lang)}`).join(' · ') || text('Cash', 'نقد')}</strong>
+                </div>
+                <div className="staff-tender-modes" role="group" aria-label={text('New payment method', 'طريقة الدفع الجديدة')}>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'cash'} onClick={() => setCorrectMode('cash')}>{text('Cash', 'نقد')}</button>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => setCorrectMode('card')}>{text('Card', 'بطاقة')}</button>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
+                </div>
+                {correctMode === 'split' && (
+                  <div className="staff-tender-split">
+                    <label>{text('Cash portion', 'جزء النقد')}
+                      <span className="staff-tender-split-value">
+                        <input
+                          inputMode="decimal"
+                          value={correctCashMajor}
+                          disabled={busy}
+                          placeholder={(data.totalMinor / 100).toFixed(2)}
+                          aria-invalid={Boolean(correctSplitHint)}
+                          aria-describedby={correctSplitHint ? 'staff-correct-split-hint' : 'staff-correct-split-card'}
+                          onChange={(e) => setCorrectCashMajor(sanitizeCashMajorInput(e.target.value))}
+                        />
+                        {correctSplitShares && <span className="staff-tender-split-pct" dir="ltr">({correctSplitShares.cashPercent})</span>}
+                      </span>
+                    </label>
+                    {correctSplitHint
+                      ? <p id="staff-correct-split-hint" className="staff-tender-split-error" role="alert">{correctSplitHint}</p>
+                      : <p id="staff-correct-split-card" className="staff-tender-split-card">
+                          {text('Card', 'بطاقة')}{' '}
+                          <bdi dir="ltr">{formatMinor(correctSplitParse?.ok ? correctSplitParse.cardMinor : data.totalMinor, lang)}</bdi>
+                          {correctSplitShares && <>{' '}<bdi dir="ltr">({correctSplitShares.cardPercent})</bdi></>}
+                        </p>}
+                  </div>
+                )}
+                <label className="staff-tender-reason">{text('Reason', 'السبب')}
+                  <input value={correctReason} maxLength={200} disabled={busy} placeholder={text('Why is this being corrected?', 'لماذا يتم هذا التصحيح؟')} onChange={(e) => setCorrectReason(e.target.value)} />
+                </label>
+                <div className="staff-tender-modes">
+                  <button type="button" className="staff-tender-pay" disabled={busy || !correctReason.trim() || (correctMode === 'split' && !correctSplitParse?.ok)} onClick={() => void correctPayment()}>{text('Save correction', 'حفظ التصحيح')}</button>
+                </div>
+              </div>
+            </details>
+          )}
           {cancel && <form className="admin-confirm" onSubmit={e => { e.preventDefault(); void change('cancelled'); }}>
             <label>{text('Cancellation reason', 'سبب الإلغاء')}<select value={reason} onChange={e => setReason(e.target.value as typeof reason)}>{cancellationReasons.map(r => <option key={r} value={r}>{reasons[r]}</option>)}</select></label>
             <div className="admin-actions"><button className="danger" disabled={busy} type="submit">{text('Confirm cancellation', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setCancel(false)}>{t.close}</button></div>
