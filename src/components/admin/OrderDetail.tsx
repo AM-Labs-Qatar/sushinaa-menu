@@ -270,7 +270,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       : <p id="staff-tender-split-card" className="staff-tender-split-card">
                           {text('Card', 'بطاقة')}{' '}
                           <bdi dir="ltr">{formatMinor(splitParse?.ok ? splitParse.cardMinor : data.totalMinor, lang)}</bdi>
-                          {splitShares && <bdi dir="ltr"> ({splitShares.cardPercent})</bdi>}
+                          {splitShares && <>{' '}<bdi dir="ltr">({splitShares.cardPercent})</bdi></>}
                         </p>}
                     <div className="staff-tender-modes">
                       <button type="button" className="staff-tender-pay" disabled={busy || !splitParse?.ok} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
