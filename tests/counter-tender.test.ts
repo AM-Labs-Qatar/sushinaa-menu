@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  formatSplitShares,
   ordersExportPaymentLabel,
   parseSplitCashMajor,
   paymentMethodFromTenders,
@@ -72,4 +73,24 @@ test('sanitizeCashMajorInput keeps digits and two decimals', () => {
   assert.equal(sanitizeCashMajorInput('12.345a'), '12.34');
   assert.equal(sanitizeCashMajorInput('1.2.3'), '1.23');
   assert.equal(sanitizeCashMajorInput('-50'), '50');
+});
+
+test('formatSplitShares labels each tender as a whole percent of the total', () => {
+  assert.deepEqual(formatSplitShares(5000, 12600), { cashPercent: '40%', cardPercent: '60%' });
+  assert.deepEqual(formatSplitShares(6300, 12600), { cashPercent: '50%', cardPercent: '50%' });
+  assert.deepEqual(formatSplitShares(1, 3), { cashPercent: '33%', cardPercent: '67%' });
+  assert.deepEqual(formatSplitShares(2, 3), { cashPercent: '67%', cardPercent: '33%' });
+});
+
+test('formatSplitShares does not round a tiny remainder to 0% or 100%', () => {
+  assert.deepEqual(formatSplitShares(1, 12600), { cashPercent: '<1%', cardPercent: '>99%' });
+  assert.deepEqual(formatSplitShares(12599, 12600), { cashPercent: '>99%', cardPercent: '<1%' });
+});
+
+test('formatSplitShares returns null unless cash is a positive portion of the total', () => {
+  assert.equal(formatSplitShares(0, 12600), null);
+  assert.equal(formatSplitShares(12600, 12600), null);
+  assert.equal(formatSplitShares(20000, 12600), null);
+  assert.equal(formatSplitShares(1, 0), null);
+  assert.equal(formatSplitShares(1.5, 12600), null);
 });
