@@ -4,7 +4,7 @@ Work stays on feature branches; pull requests target `dev`. The product is **car
 
 ## Customer journey
 
-`/` is the branch picker. Host selects the storefront: `order.sushinaa.qa/{branch}` is **pickup** (basket, collection details, review, confirmation, **Sadad**). `menu.sushinaa.qa` is **on-site** ordering for OXiPOS — not this car-collection flow. `/order` redirects into a branch. Payment return uses `/{branch}/order?paid=…` on the pickup host. English and Arabic layouts share the same flow. Locally or on `test-dev` without an `order.` subdomain, set `STOREFRONT_MODE=pickup`.
+`/` is the branch picker. Host selects the storefront: `order.sushinaa.qa/{branch}` is **pickup** (basket, collection details, review, confirmation, **Sadad**). `menu.sushinaa.qa` is the **view-only** public catalog — not this car-collection flow. `/order` redirects into a branch. Payment return uses `/{branch}/order?paid=…` on the pickup host. English and Arabic layouts share the same flow. Locally or on `test-dev` without an `order.` subdomain, set `STOREFRONT_MODE=pickup`.
 
 The four branches, coordinates and hours share `src/branches/branches.ts` and `src/branches/hours.ts`. Phone entry uses +974 and eight national digits. Plates use Q/T/R plus 3–6 digits, preserving leading zeroes. New staff and collection-notice copy is translated into Arabic at the owner's request; final copy review remains parked.
 
@@ -12,9 +12,9 @@ Prices, availability and branch opening hours are checked server-side. Duplicate
 
 ## Staff orders
 
-**Pickup kitchen is the CMS.** Car-collection orders on `order.sushinaa.qa` appear on authenticated `/admin` Orders — not on OXiPOS. OXiPOS pulls only from `menu.sushinaa.qa` (on-site; pay at the branch machine). See [`docs/OXIPOS.md`](OXIPOS.md).
+**Pickup kitchen is the CMS.** Car-collection orders on `order.sushinaa.qa` appear on authenticated `/admin` Orders.
 
-**Staff POS** (`order_surface = staff`) is a separate CMS punch path: tablet New order → preparing, collect with cash/card/split. Branch enablement is the `orderingModes` set on each branch in Admin → Branches (include `staff`). It shares the CMS Orders board (Pickup | Staff tabs) and never enters OXiPOS.
+**Staff POS** (`order_surface = staff`) is a separate CMS punch path: tablet New order → preparing, collect with cash/card/split. Branch enablement is the `orderingModes` set on each branch in Admin → Branches (include `staff`). It shares the CMS Orders board (Pickup | Staff tabs).
 
 The existing authenticated `/admin` shell has an Orders section with branch/status/date/search filters, 25-row pages, full customer contact for kitchen staff, the paper receipt and status history. Status writes use a conditional update and audit in one transaction; competing writes return `409 STALE_STATUS`. Pickup collection records payment in that same request. Cancellation uses fixed reason codes to keep personal information out of the audit label.
 

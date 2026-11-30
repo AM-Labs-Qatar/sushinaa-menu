@@ -27,14 +27,15 @@ export const tenderLineSchema = z.object({
 }).strict();
 export const statusBody = z.object({ to: z.enum(statuses), expected: z.enum(statuses),
   recordPayment: z.boolean().optional(),
-  tenders: z.array(tenderLineSchema).min(1).max(2).optional(),
+  // Empty tenders allowed only when server-computed due is 0 (validateTenders).
+  tenders: z.array(tenderLineSchema).max(2).optional(),
   reason: z.enum(cancellationReasons).optional(),
 }).strict().refine(v => v.to !== 'cancelled' || Boolean(v.reason));
 export type StatusInput = z.infer<typeof statusBody>;
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; updatedAt?: string; statusAt?:string; brandId?: string;
-  orderSurface?: 'pickup' | 'restaurant' | 'staff'; createdBy?: string | null;
+  orderSurface?: 'pickup' | 'staff'; createdBy?: string | null;
   items?: {dishId:string;name:string;nameAr:string;quantity:number;selection?:OrderSnapshot['lines'][number]['selection']}[]; itemCount?:number; hasNotes?:boolean };
 export type OrderDetailData = OrderSummary & { customer: { name: string; phone: string; plate: string; colour: string; brand: string; car: string; instructions: string };
   snapshot: Omit<OrderSnapshot, 'customer'> & { version: number; menuRevision: number };

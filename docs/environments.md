@@ -25,20 +25,16 @@ DNS for `sushinaa.qa` is on Vercel under team `amlabs1` (registrar may still be 
 
 `test-dev` is a separate Vercel project and a separate Turso database. It must **not** share `order.sushinaa.qa`, `menu.sushinaa.qa`, `admin.sushinaa.qa`, live Turso tokens, or live Sadad keys. Sandbox Sadad on `test-dev` uses `SADAD_PUBLIC_ORIGIN=https://test-dev-abu-iqbal-projects.vercel.app` only.
 
-## OXiPOS (on-site / menu host)
-
-See [`docs/OXIPOS.md`](OXIPOS.md). **Separation:** car-collection pickup stays in the **CMS**. On-site ordering on `menu.sushinaa.qa` is the OXiPOS pull target (pay at the branch card machine / counter — not Sadad). Code and host gates are ready; leave `OXIPOS_*` unset on Production until the restaurant maps SKUs and points POS at `https://menu.sushinaa.qa/api/pos/orders` (trailing slash also accepted). Flip-on is env + POS config only — never put `OXIPOS_*` on the pickup path or point POS at `order.*`.
-
 ## Storefronts (menu vs pickup)
 
 One deployment serves two customer storefronts from the same catalog:
 
 | Storefront | Typical URL | Channel | Payment | Kitchen |
 | --- | --- | --- | --- | --- |
-| On-site ordering | `https://menu.sushinaa.qa/{branch}` | `menu` | Branch POS / counter (not Sadad) | **OXiPOS** pull |
-| Pickup ordering | `https://order.sushinaa.qa/{branch}` | `pickup` | **Live Sadad** (or pay-at-pickup until cutover) | **CMS** live Orders |
+| Public catalog | `https://menu.sushinaa.qa/{branch}` | `menu` | — (view-only) | — |
+| Pickup ordering | `https://order.sushinaa.qa/{branch}` | `pickup` | **Live Sadad** (or pay-at-pickup) | **CMS** live Orders |
 
-Host `order.*` selects **pickup**. Anything else (including `menu.*`) selects **menu**. For local and for `test-dev` before the `order.` DNS record exists, set `STOREFRONT_MODE=pickup` (or `menu`) to override the host. Legacy aliases `order` / `browse` still work.
+Host `order.*` selects **pickup**. Anything else (including `menu.*`) selects **menu** (view-only). Staff punch tickets also land on the CMS board. For local and for `test-dev` before the `order.` DNS record exists, set `STOREFRONT_MODE=pickup` (or `menu`) to override the host. Legacy aliases `order` / `browse` still work.
 
 "Preview" is a Vercel word for a deployment that is not the production deployment of a project, such as a pull request. It is not the dev site. Do not treat a `sushinaa-menu` preview as a safe place to edit the menu. The dev site is `test-dev`.
 
@@ -138,3 +134,4 @@ Live ordering stays off until `ORDERING_LIVE_ENABLED=1` on `sushinaa-menu` Produ
 Feature branches open pull requests into `dev`. `dev` and `main` require a pull request and passing `check` and `browser-result`. Playwright (`browser`) runs for product diffs and is skipped for docs/copy-only paths; `browser-result` is the required gate either way. Force-push and deletion are blocked on both. Do not add a rule that blocks all updates to `dev`. That stops merges.
 
 Browser tests run in CI only on pull requests into `main`. CI audits production dependencies (`npm audit --omit=dev --audit-level=high`). The full tree still reports `braces` 3.0.3 through `eslint-config-next`. That is the newest release. Do not use `npm audit fix --force`.
+

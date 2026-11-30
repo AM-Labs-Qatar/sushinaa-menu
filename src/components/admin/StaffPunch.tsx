@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MenuData } from '@/cms/schema';
 import { publicMenu } from '@/cms/schema';
 import type { Dish, Selection } from '@/catalog/types';
@@ -27,7 +27,9 @@ type Props = {
 
 type PlacedCue = { orderNumber: number; plate: string };
 
-function idempotencyKey() {
+type PunchAttempt = { body: string; key: string };
+
+function newIdempotencyKey() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -54,6 +56,8 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<PlacedCue | null>(null);
+  /** One key per punch attempt — renew only after success or when the cart body changes. */
+  const attempt = useRef<PunchAttempt | null>(null);
 
   useEffect(() => {
     if (!placed) return;
@@ -153,38 +157,50 @@ export function StaffPunch({ menu, branchId }: Props) {
     setBusy(true);
     setError('');
     try {
+      const payload = {
+        branchId: branch,
+        plate: plateValue,
+        instructions: '',
+        lines: lines.map((line) => ({
+          dishId: line.dish.id,
+          selection: line.selection,
+          quantity: line.quantity,
+          note: line.note,
+          expectedUnitMinor: line.unitMinor,
+        })),
+      };
+      const bodyText = JSON.stringify(payload);
+      const held = attempt.current?.body === bodyText && attempt.current
+        ? attempt.current
+        : { body: bodyText, key: newIdempotencyKey() };
+      attempt.current = held;
       const response = await fetch('/api/admin/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          branchId: branch,
-          plate: plateValue,
-          instructions: '',
-          idempotencyKey: idempotencyKey(),
-          lines: lines.map((line) => ({
-            dishId: line.dish.id,
-            selection: line.selection,
-            quantity: line.quantity,
-            note: line.note,
-            expectedUnitMinor: line.unitMinor,
-          })),
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: held.key }),
       });
       const body = await response.json() as { id?: string; orderNumber?: number; code?: string };
       if (!response.ok || !body.id || !Number.isSafeInteger(body.orderNumber)) {
+        // CONFLICT = same key, different body — drop the held key so staff can retry cleanly.
+        // Keep the key on network/5xx paths (catch below) so a lost response still dedupes.
+        if (body.code === 'CONFLICT') attempt.current = null;
         setPlaced(null);
         setError(body.code === 'CLOSED'
           ? text('Branch is outside staff hours.', 'الفرع خارج ساعات عمل الموظفين.')
           : body.code === 'BRANCH_UNAVAILABLE'
             ? text('Staff ordering is off for this branch.', 'طلب الموظفين غير مفعّل لهذا الفرع.')
-            : text('Could not place the order.', 'تعذّر إرسال الطلب.'));
+            : body.code === 'CONFLICT'
+              ? text('This punch already changed. Check Live orders, then try again.', 'تغيّر هذا الطلب مسبقاً. راجع الطلبات المباشرة ثم أعد المحاولة.')
+              : text('Could not place the order.', 'تعذّر إرسال الطلب.'));
         return;
       }
+      attempt.current = null;
       setLines([]);
       setPlate('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
     } catch {
+      // Keep attempt.current so a lost response / network retry reuses the same key.
       setPlaced(null);
       setError(text('Could not place the order.', 'تعذّر إرسال الطلب.'));
     } finally {
@@ -237,11 +253,11 @@ export function StaffPunch({ menu, branchId }: Props) {
     </div>
 
     <div className="staff-punch-layout">
-      <div className="staff-punch-catalog" role="list">
+      <div className="staff-punch-catalog">
         {filtered.map((dish) => {
           const name = ar ? dish.nameAr || dish.name : dish.name;
           const price = formatMinor(Math.round(unitPrice(dish, defaultSelection(dish)) * 100), lang);
-          return <button key={dish.id} type="button" className="staff-punch-dish" role="listitem" disabled={busy} onClick={() => openDish(dish)}>
+          return <button key={dish.id} type="button" className="staff-punch-dish" disabled={busy} onClick={() => openDish(dish)}>
             <span className="staff-punch-dish-name">{name}</span>
             <span className="staff-punch-dish-price" dir="ltr">{price}</span>
           </button>;

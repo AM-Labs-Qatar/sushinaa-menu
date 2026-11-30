@@ -230,7 +230,7 @@ const dishChannelsSchema = z
   .strict();
 
 /**
- * Stable internal product code for POS mapping (OXiPOS `product_id`).
+ * Stable internal product code (legacy POS SKU field; inert catalog data).
  * Brand prefix + dish id: unique, readable, no spaces.
  */
 export function defaultPosSku(dishId: string): string {
