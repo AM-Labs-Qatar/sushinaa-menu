@@ -20,13 +20,13 @@ export async function createStaffOrder(
 ) {
   const branch = assertStaffCreateAllowed(menu, input.branchId, scope, now);
   const lines = quoteCatalogLines(input.lines, menu);
-  // Staff v1 only collects plate — no name/phone/vehicle. Empty brand (not a fake brand id).
+  // Staff v1 only collects plate + optional phone — no name/vehicle. Empty brand (not a fake brand id).
   const snapshot: OrderSnapshot = {
     branchId: branch.slug,
     branchName: branch.name,
     customer: {
       name: "",
-      phone: "",
+      phone: input.phone,
       plate: input.plate,
       brand: "" as OrderSnapshot["customer"]["brand"],
       colour: "",
@@ -42,6 +42,7 @@ export async function createStaffOrder(
     snapshot,
     revision,
     plate: input.plate,
+    phone: input.phone,
     instructions: input.instructions,
     idempotencyKey: input.idempotencyKey,
     createdBy,

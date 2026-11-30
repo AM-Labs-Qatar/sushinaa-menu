@@ -293,7 +293,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
           <h3>{text('Collection details', 'بيانات الاستلام')}</h3>
           <dl className="kitchen-facts">
             {data.orderSurface !== 'staff' && <div><dt>{text('Name', 'الاسم')}</dt><dd>{data.customer.name || '—'}</dd></div>}
-            {data.orderSurface !== 'staff' && <div><dt>{text('Phone', 'الجوال')}</dt><dd dir="ltr">{nationalPhone(data.customer.phone).length===8?<a className="ops-customer-call" href={`tel:+974${nationalPhone(data.customer.phone)}`}>{spacedPhone(data.customer.phone)}</a>:spacedPhone(data.customer.phone)||'—'}</dd></div>}
+            {(data.orderSurface !== 'staff' || data.customer.phone) && <div><dt>{text('Phone', 'الجوال')}</dt><dd dir="ltr">{nationalPhone(data.customer.phone).length===8?<a className="ops-customer-call" href={`tel:+974${nationalPhone(data.customer.phone)}`}>{spacedPhone(data.customer.phone)}</a>:spacedPhone(data.customer.phone)||'—'}</dd></div>}
             <div><dt>{text('Plate', 'اللوحة')}</dt><dd dir="ltr">{data.customer.plate}</dd></div>
             <div><dt>{text('Payment', 'الدفع')}</dt><dd><span className={`ops-pay-badge ${
               !data.paidAt ? 'is-pickup'

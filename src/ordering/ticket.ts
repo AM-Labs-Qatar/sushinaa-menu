@@ -177,14 +177,15 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     ? ''
     : [row.car_colour, row.car_model].filter((part) => typeof part === 'string' && part).join(' · ');
   const printCount = Number(row.print_count ?? 0);
-  // Staff punches store empty name/phone — not a GDPR purge (null/null → "removed").
+  // Staff punches store empty name — not a GDPR purge (null/null → "removed").
+  // Phone is optional on staff punches; show it on the ticket when given.
   const customer = staff
     ? ''
     : removed
       ? 'removed'
       : (typeof row.customer_name === 'string' && row.customer_name ? row.customer_name : 'removed');
   const phone = staff
-    ? ''
+    ? (typeof row.customer_phone === 'string' && row.customer_phone ? nationalPhone(row.customer_phone) : '')
     : removed
       ? 'removed'
       : nationalPhone(String(row.customer_phone ?? ''));

@@ -24,6 +24,7 @@ export async function persistStaffOrder(input: {
   snapshot: OrderSnapshot;
   revision: number;
   plate: string;
+  phone: string;
   instructions: string;
   idempotencyKey: string;
   createdBy: string;
@@ -35,6 +36,7 @@ export async function persistStaffOrder(input: {
     .update(JSON.stringify({
       branchId: input.snapshot.branchId,
       plate: input.plate,
+      phone: input.phone,
       instructions: input.instructions,
       lines: input.snapshot.lines,
       totalMinor: input.snapshot.totalMinor,
@@ -86,7 +88,7 @@ export async function persistStaffOrder(input: {
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         args: [
           id, sessionHash, input.idempotencyKey, requestHash, payload, input.snapshot.branchId, orderNumber,
-          input.snapshot.totalMinor, input.snapshot.currency, "", "", input.plate, "", "",
+          input.snapshot.totalMinor, input.snapshot.currency, "", input.phone, input.plate, "", "",
           input.instructions, now, now, COUNTER_PENDING, ORDER_SURFACE_STAFF, "preparing", input.createdBy,
         ],
       },
