@@ -297,9 +297,9 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                 ) : (
                   <>
                     <div className="staff-tender-modes" role="group" aria-label={text('Payment method', 'طريقة الدفع')}>
-                      <button type="button" disabled={busy} aria-pressed={tenderMode === 'cash'} onClick={() => setTenderMode('cash')}>{text('Cash', 'نقد')}</button>
-                      <button type="button" disabled={busy} aria-pressed={tenderMode === 'card'} onClick={() => setTenderMode('card')}>{text('Card', 'بطاقة')}</button>
-                      <button type="button" disabled={busy} aria-pressed={tenderMode === 'split'} onClick={() => { setTenderMode('split'); setCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
+                      <button type="button" className="is-cash" disabled={busy} aria-pressed={tenderMode === 'cash'} onClick={() => setTenderMode('cash')}>{text('Cash', 'نقد')}</button>
+                      <button type="button" className="is-card" disabled={busy} aria-pressed={tenderMode === 'card'} onClick={() => setTenderMode('card')}>{text('Card', 'بطاقة')}</button>
+                      <button type="button" className="is-split" disabled={busy} aria-pressed={tenderMode === 'split'} onClick={() => { setTenderMode('split'); setCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
                     </div>
                     {tenderMode === 'split' && (
                       <div className="staff-tender-split">
@@ -420,9 +420,9 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                   <strong dir="ltr">{data.tenders.map(tenderLabel).join(' · ') || text('Cash', 'نقد')}</strong>
                 </div>
                 <div className="staff-tender-modes" role="group" aria-label={text('New payment method', 'طريقة الدفع الجديدة')}>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'cash'} onClick={() => setCorrectMode('cash')}>{text('Cash', 'نقد')}</button>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => { setCorrectMode('card'); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Card', 'بطاقة')}</button>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Split', 'تقسيم')}</button>
+                  <button type="button" className="is-cash" disabled={busy} aria-pressed={correctMode === 'cash'} onClick={() => setCorrectMode('cash')}>{text('Cash', 'نقد')}</button>
+                  <button type="button" className="is-card" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => { setCorrectMode('card'); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Card', 'بطاقة')}</button>
+                  <button type="button" className="is-split" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Split', 'تقسيم')}</button>
                 </div>
                 {correctMode === 'split' && (
                   <div className="staff-tender-split">
