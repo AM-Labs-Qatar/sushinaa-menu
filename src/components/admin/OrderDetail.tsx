@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { parseSplitCashMajor, sanitizeCashMajorInput, singleTender, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, parseSplitCashMajor, sanitizeCashMajorInput, singleTender, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -126,6 +126,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   }
 
   const splitParse = data && tenderMode === 'split' ? parseSplitCashMajor(cashMajor, data.totalMinor) : null;
+  const splitShares = data && splitParse?.ok ? formatSplitShares(splitParse.cashMinor, data.totalMinor) : null;
   const splitHint = !splitParse || splitParse.ok || !cashMajor.trim() ? ''
     : splitParse.reason === 'invalid' ? text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).')
     : splitParse.reason === 'too_small' ? text('Cash must be more than 0.', 'يجب أن يكون النقد أكبر من ٠.')
@@ -250,22 +251,26 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                 ) : (
                   <div className="staff-tender-split">
                     <label>{text('Cash portion', 'جزء النقد')}
-                      <input
-                        inputMode="decimal"
-                        value={cashMajor}
-                        disabled={busy}
-                        autoFocus
-                        placeholder={(data.totalMinor / 100).toFixed(2)}
-                        aria-invalid={Boolean(splitHint)}
-                        aria-describedby={splitHint ? 'staff-tender-split-hint' : 'staff-tender-split-card'}
-                        onChange={(e) => setCashMajor(sanitizeCashMajorInput(e.target.value))}
-                      />
+                      <span className="staff-tender-split-value">
+                        <input
+                          inputMode="decimal"
+                          value={cashMajor}
+                          disabled={busy}
+                          autoFocus
+                          placeholder={(data.totalMinor / 100).toFixed(2)}
+                          aria-invalid={Boolean(splitHint)}
+                          aria-describedby={splitHint ? 'staff-tender-split-hint' : 'staff-tender-split-card'}
+                          onChange={(e) => setCashMajor(sanitizeCashMajorInput(e.target.value))}
+                        />
+                        {splitShares && <span className="staff-tender-split-pct" dir="ltr">({splitShares.cashPercent})</span>}
+                      </span>
                     </label>
                     {splitHint
                       ? <p id="staff-tender-split-hint" className="staff-tender-split-error" role="alert">{splitHint}</p>
-                      : <p id="staff-tender-split-card" className="staff-tender-split-card" dir="ltr">
+                      : <p id="staff-tender-split-card" className="staff-tender-split-card">
                           {text('Card', 'بطاقة')}{' '}
-                          {formatMinor(splitParse?.ok ? splitParse.cardMinor : data.totalMinor, lang)}
+                          <bdi dir="ltr">{formatMinor(splitParse?.ok ? splitParse.cardMinor : data.totalMinor, lang)}</bdi>
+                          {splitShares && <bdi dir="ltr"> ({splitShares.cardPercent})</bdi>}
                         </p>}
                     <div className="staff-tender-modes">
                       <button type="button" className="staff-tender-pay" disabled={busy || !splitParse?.ok} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
