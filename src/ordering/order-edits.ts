@@ -107,7 +107,7 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
     },
     afterChange(auditInsert(ctx, {
       action: 'order.edited', entityType: 'order', entityId: id, label: body.reasonCode,
-      diff: { total: { from: before, to: after }, reason: body.reasonCode, note },
+      diff: { total: { from: before, to: after }, reason: body.reasonCode, ...(note ? { note } : {}) },
     })),
     {
       sql: `INSERT INTO order_adjustments (id,order_id,edit_id,amount_minor,created_at,settled_at)

@@ -2,25 +2,11 @@
 import { useEffect, useState } from "react";
 import { useLocale } from "@/i18n/locale";
 import { formatQatarDateTime } from "@/lib/datetime";
-import { formatOrderNumber } from "@/ordering/order-number";
 import { staffOrderRef } from "@/ordering/staff-order-ref";
+import { detailLine, field, type ActivityRow as Row } from "./activity-detail";
 import { HISTORY_DISPLAY_DAYS } from "@/ordering/history-window";
 import { useNotify } from "./Notices";
 
-type Row = {
-  id: number;
-  at: string;
-  actor: string | null;
-  action: string;
-  entityType: string;
-  entityId: string | null;
-  label: string | null;
-  diff: Record<string, unknown> | null;
-  ip: string | null;
-  userAgent: string | null;
-  orderNumber?: number | null;
-  paymentReference?: string | null;
-};
 const AREAS = [
   ["", "All"],
   ["sessions", "Sign-ins"],
@@ -31,34 +17,6 @@ const AREAS = [
   ["media", "Photos"],
   ["orders", "Orders"],
 ] as const;
-const FIELDS: Record<string, string> = {
-  phone: "phone number",
-  hours: "opening hours",
-  name: "name",
-  nameAr: "Arabic name",
-  description: "description",
-  descriptionAr: "Arabic description",
-  section: "category",
-  image: "card photo",
-  optionsImage: "options photo",
-  imageFocus: "focal point",
-  imageAlt: "photo description",
-  imageAltAr: "Arabic photo description",
-  kind: "price and options",
-  extras: "extras",
-  freeDips: "free dips",
-  piecesNote: "pieces note",
-  order: "position",
-  visible: "visibility",
-  available: "availability",
-  featured: "featured",
-  tags: "tags",
-  logo: "menu logo",
-  documentLogo: "document logo",
-  whatsappE164: "WhatsApp number",
-};
-const field = (key: string) =>
-  FIELDS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 const noun: Record<string, string> = {
   branch: "branch",
   item: "item",
@@ -99,28 +57,6 @@ export function describe(row: Row, lang: "en" | "ar" = "en") {
       update: `Changed ${what} ${name}: ${changed}`,
     }[verb] ?? row.action
   );
-}
-
-const show = (v: unknown) => {
-  const s = typeof v === "string" ? v : JSON.stringify(v);
-  if (s === undefined || s === "null" || s === "") return "—";
-  return s.length > 80 ? `${s.slice(0, 80)}…` : s;
-};
-
-function changes(row: Row) {
-  if (!row.diff || row.action === "media.upload" || "after" in row.diff || "before" in row.diff)
-    return [];
-  return Object.entries(row.diff as Record<string, { from: unknown; to: unknown }>);
-}
-
-function detailLine(row: Row) {
-  const bits: string[] = [];
-  if (row.action !== "session.sign_in_failed" && row.actor) bits.push(row.actor);
-  if (row.orderNumber != null) bits.push(`#${formatOrderNumber(row.orderNumber)}`);
-  if (row.paymentReference) bits.push(row.paymentReference);
-  for (const [key, change] of changes(row)) bits.push(`${field(key)}: ${show(change.from)}→${show(change.to)}`);
-  if (row.ip) bits.push(row.ip);
-  return bits.join(" · ");
 }
 
 export function Activity() {

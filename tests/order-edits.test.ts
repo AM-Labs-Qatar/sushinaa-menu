@@ -115,6 +115,17 @@ test('voiding the last line cancels the order and writes an audit row', async ()
   assert.ok(audit.includes('order.status'));
 });
 
+test('an order edit without a note writes an audit diff with no note key', async () => {
+  const order = await place();
+  await edits.applyOrderEdit(admin, order.id, { kind: 'line_price', lineId: 'L0', unitMinor: unit - 100, reasonCode: 'goodwill' }, ctx, 'admin');
+  const rows = (await db.execute({ sql: "SELECT diff FROM audit WHERE entity_id=? AND action='order.edited'", args: [order.id] })).rows;
+  assert.equal(rows.length, 1);
+  const diff = JSON.parse(String(rows[0].diff)) as Record<string, unknown>;
+  assert.equal('note' in diff, false);
+  assert.equal(diff.reason, 'goodwill');
+  assert.deepEqual(diff.total, { from: unit, to: unit - 100 });
+});
+
 test('a cancelled order cannot be reprinted and branch staff cannot refund', async () => {
   const order = await place();
   await db.execute({ sql: "UPDATE orders SET status='cancelled', printed_at=?, print_count=1 WHERE id=?", args: ['2026-10-23T12:00:00.000Z', order.id] });
