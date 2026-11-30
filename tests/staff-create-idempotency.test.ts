@@ -121,6 +121,30 @@ test('retry after lost response: same staff idempotency key twice gives one orde
   );
 });
 
+test('same key after the ticket leaves preparing still returns the original order', async () => {
+  const key = randomUUID().replace(/-/g, '').slice(0, 32);
+  const input = {
+    branchId: 'down-town' as const,
+    plate: 'Q66666',
+    instructions: '',
+    idempotencyKey: key,
+    lines: [{ dishId: dish.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
+  };
+  const first = await createStaffOrder(input, menu, 1, admin, ctx, 'punch-staff', at);
+  await db.execute({
+    sql: "UPDATE orders SET status='completed', paid_at=?, updated_at=? WHERE id=?",
+    args: [at.toISOString(), at.toISOString(), first.id],
+  });
+  const second = await createStaffOrder(input, menu, 1, admin, ctx, 'punch-staff', at);
+  assert.equal(second.id, first.id);
+  assert.equal(second.reused, true);
+  assert.equal(second.status, 'completed');
+  assert.equal(Number((await db.execute({
+    sql: 'SELECT COUNT(*) AS n FROM orders WHERE idempotency_key=?',
+    args: [key],
+  })).rows[0].n), 1);
+});
+
 test('same staff key with a different plate is rejected and keeps the one kitchen ticket', async () => {
   const key = randomUUID().replace(/-/g, '').slice(0, 32);
   const input = {

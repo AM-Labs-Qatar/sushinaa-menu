@@ -181,12 +181,17 @@ export function StaffPunch({ menu, branchId }: Props) {
       });
       const body = await response.json() as { id?: string; orderNumber?: number; code?: string };
       if (!response.ok || !body.id || !Number.isSafeInteger(body.orderNumber)) {
+        // CONFLICT = same key, different body — drop the held key so staff can retry cleanly.
+        // Keep the key on network/5xx paths (catch below) so a lost response still dedupes.
+        if (body.code === 'CONFLICT') attempt.current = null;
         setPlaced(null);
         setError(body.code === 'CLOSED'
           ? text('Branch is outside staff hours.', 'الفرع خارج ساعات عمل الموظفين.')
           : body.code === 'BRANCH_UNAVAILABLE'
             ? text('Staff ordering is off for this branch.', 'طلب الموظفين غير مفعّل لهذا الفرع.')
-            : text('Could not place the order.', 'تعذّر إرسال الطلب.'));
+            : body.code === 'CONFLICT'
+              ? text('This punch already changed. Check Live orders, then try again.', 'تغيّر هذا الطلب مسبقاً. راجع الطلبات المباشرة ثم أعد المحاولة.')
+              : text('Could not place the order.', 'تعذّر إرسال الطلب.'));
         return;
       }
       attempt.current = null;
