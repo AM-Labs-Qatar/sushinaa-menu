@@ -171,8 +171,8 @@
 .ops-filter-sep { width:1px; align-self:stretch; min-height:22px; background:var(--line); flex:0 0 auto; }
 .admin-workspace .ops-status-tab { display:flex; align-items:center; gap:var(--space-5); background:transparent; padding:var(--space-5) var(--space-8); border-radius:var(--radius-6); font-size:var(--text-12); min-height:30px; white-space:nowrap; }
 .ops-status-tab>span { background:var(--admin-c-eae6df); color:var(--admin-c-81766a); padding:var(--space-1) var(--space-5); font-size:var(--text-10); border-radius:var(--radius-4); }
-.admin-workspace .ops-status-tab[aria-pressed=true] { background:var(--color-white); box-shadow:0 1px 4px color-mix(in srgb, var(--admin-c-241909) 4.31%, transparent); color:var(--admin-c-992e37); font-weight:600; }
-.ops-status-tab[aria-pressed=true]>span { background:var(--admin-c-f9e5e5); color:var(--admin-c-a03540); }
+.admin-workspace .ops-status-tab:is([aria-pressed=true],[aria-checked=true]) { background:var(--color-white); box-shadow:0 1px 4px color-mix(in srgb, var(--admin-c-241909) 4.31%, transparent); color:var(--admin-c-992e37); font-weight:600; }
+.ops-status-tab:is([aria-pressed=true],[aria-checked=true])>span { background:var(--admin-c-f9e5e5); color:var(--admin-c-a03540); }
 .admin-workspace .ops-mine-tab {
   border:1px solid var(--line);
   background:var(--color-white);
