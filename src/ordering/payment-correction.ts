@@ -8,7 +8,7 @@ import { initOrders } from "./checkout/repository";
 import { orderTenders } from "./orders";
 import type { PaymentCorrectionInput } from "./contracts";
 import { branchClause, type BranchScope } from "./scope";
-import { CMS_KITCHEN } from "./visibility";
+import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
 import { afterChange } from "./write";
 import {
   paymentMethodFromTenders,
@@ -56,7 +56,7 @@ export function paymentCorrectionStatements(
   const at = new Date().toISOString();
   return [
     {
-      sql: `UPDATE orders SET payment_method=? WHERE id=? AND ${branchSql} AND ${CMS_KITCHEN} AND payment_method=? AND paid_at IS NOT NULL`,
+      sql: `UPDATE orders SET payment_method=? WHERE id=? AND ${branchSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED} AND payment_method=? AND paid_at IS NOT NULL`,
       args: [method, orderId, ...branchArgs, expectedMethod],
     },
     afterChange(

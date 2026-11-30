@@ -15,7 +15,7 @@ import {
   applyEdits, cancelReasonFor, discountFrom, editableStatuses, linesFromSnapshot, parseEditBody,
   type EditBody, type ResolvedEdit, type WorkingLine,
 } from './edits';
-import { CMS_KITCHEN } from './visibility';
+import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
 
 const editableSql = statusInSql(editableStatuses);
 
@@ -96,7 +96,7 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   const result = await db.batch([
     {
       sql: `UPDATE orders SET total_minor=?, amended_at=?, updated_at=?
-        WHERE id=? AND ${branch.sql} AND ${editableSql} AND ${CMS_KITCHEN}
+        WHERE id=? AND ${branch.sql} AND ${editableSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
         AND total_minor=? AND (paid_at IS NULL OR ?<=total_minor)`,
       args: [after, at, at, id, ...branch.args, before, after],
     },

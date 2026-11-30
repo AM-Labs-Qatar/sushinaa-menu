@@ -3,7 +3,7 @@ import type { DbRow } from '@/cms/sql';
 import { db } from '@/cms/db';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { initOrders } from './checkout/repository';
-import { CMS_KITCHEN } from './visibility';
+import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
 import { OrderError } from './http';
 import { branchClause, type BranchScope } from './scope';
 import { AUTO_PRINT_WINDOW_MS } from './config';
@@ -67,7 +67,7 @@ export async function confirmPrint(scope: BranchScope, id: string, claimId: stri
     const count = Number(row.print_count) + 1;
     const result = await tx.batch([
       {
-        sql: `UPDATE orders SET ${confirmPrintSetSql()} WHERE id=? AND ${branch.sql} AND print_claim_id=?`,
+        sql: `UPDATE orders SET ${confirmPrintSetSql()} WHERE id=? AND ${branch.sql} AND print_claim_id=? AND ${NOT_VOIDED}`,
         args: [at, id, ...branch.args, claimId],
       },
       afterChange(auditInsert(ctx, {

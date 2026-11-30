@@ -59,12 +59,12 @@ export const fitTicketScript = `function fitTicket(){var sheet=document.querySel
 export function ThermalPaper({ children, orderId }: { children: ReactNode; orderId?: string }) {
   return <article className="ticket-sheet" dir="ltr" data-order-id={orderId}><style>{css}</style><script dangerouslySetInnerHTML={{ __html: fitTicketScript }} />{children}</article>;
 }
-export function ThermalBrand({ branchName, logo = '/brand/logo.svg' }: { branchName: string; logo?: string }) {
+export function ThermalBrand({ branchName, branchPhone, logo = '/brand/logo.svg' }: { branchName: string; branchPhone?: string; logo?: string }) {
   return <header className="thermal-brand">
     {/* Native img is intentional: the print frame waits for its decode before printing. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img className="thermal-logo" src={logo} alt="Sushinaa" width="144" height="138" />
-    <h1>Sushinaa Restaurant</h1><p className="thermal-branch">{branchName}</p>
+    <h1>Sushinaa Restaurant</h1><p className="thermal-branch">{branchPhone ? `${branchName} - ${branchPhone}` : branchName}</p>
   </header>;
 }
 export function ThermalWho({ number, numberAttr, customer, phone, car, brand, vehicle, fulfilment, note, channel = 'Website order' }: {
