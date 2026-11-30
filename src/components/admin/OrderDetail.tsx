@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { formatSplitShares, isCardLast4, parseSplitCashMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, singleTender, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, isCardLast4, parseSplitCashMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -36,6 +36,29 @@ function lineChoices(line: OrderDetailData['currentLines'][number], menu: MenuDa
   const dish = stored.kind ? stored : menu.dishes.find((item) => item.id === line.dishId);
   if (!dish?.kind) return [];
   return selectionLabel({ kind: dish.kind, freeDips: dish.freeDips, extras: dish.extras }, line.selection, lang, t).split(' · ').map((part) => part.trim()).filter(Boolean);
+}
+
+/** Last 4 digits of the card, shared by the collect and correction panels. */
+function CardLast4Field({ label, value, disabled, onChange }: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="staff-tender-reason">{label}
+      <input
+        inputMode="numeric"
+        value={value}
+        disabled={disabled}
+        maxLength={4}
+        autoComplete="off"
+        placeholder="1234"
+        aria-invalid={value.length > 0 && !isCardLast4(value)}
+        onChange={(e) => onChange(sanitizeCardLast4Input(e.target.value))}
+      />
+    </label>
+  );
 }
 
 export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, closeOnTerminal=false }: { id: string; onBack: () => void; onChange: () => void; role: Role; menu: MenuData; refreshKey?:number; closeOnTerminal?: boolean }) {
@@ -121,17 +144,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   }
   function tendersForCollect(): TenderLine[] | null {
     if (!data) return null;
-    if (tenderMode === 'cash') return singleTender('cash', data.totalMinor);
-    if (tenderMode === 'card') {
-      if (!isCardLast4(cardLast4)) return null;
-      return singleTender('card', data.totalMinor, cardLast4);
-    }
-    const parsed = parseSplitCashMajor(cashMajor, data.totalMinor);
-    if (!parsed.ok || !isCardLast4(cardLast4)) return null;
-    return [
-      { kind: 'cash', amountMinor: parsed.cashMinor },
-      { kind: 'card', amountMinor: parsed.cardMinor, cardLast4 },
-    ];
+    return tendersForMode(tenderMode, cashMajor, cardLast4, data.totalMinor);
   }
 
   const splitParse = data && tenderMode === 'split' ? parseSplitCashMajor(cashMajor, data.totalMinor) : null;
@@ -182,17 +195,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
 
   function tendersForCorrection(): TenderLine[] | null {
     if (!data) return null;
-    if (correctMode === 'cash') return singleTender('cash', data.totalMinor);
-    if (correctMode === 'card') {
-      if (!isCardLast4(correctCardLast4)) return null;
-      return singleTender('card', data.totalMinor, correctCardLast4);
-    }
-    const parsed = parseSplitCashMajor(correctCashMajor, data.totalMinor);
-    if (!parsed.ok || !isCardLast4(correctCardLast4)) return null;
-    return [
-      { kind: 'cash', amountMinor: parsed.cashMinor },
-      { kind: 'card', amountMinor: parsed.cardMinor, cardLast4: correctCardLast4 },
-    ];
+    return tendersForMode(correctMode, correctCashMajor, correctCardLast4, data.totalMinor);
   }
 
   const correctSplitParse = data && correctMode === 'split' ? parseSplitCashMajor(correctCashMajor, data.totalMinor) : null;
@@ -201,6 +204,10 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     : correctSplitParse.reason === 'invalid' ? text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).')
     : correctSplitParse.reason === 'too_small' ? text('Cash must be more than 0.', 'يجب أن يكون النقد أكبر من ٠.')
     : text('Cash must be less than the total so card can take the rest.', 'يجب أن يكون النقد أقل من الإجمالي حتى تأخذ البطاقة الباقي.');
+
+  function currentCardLast4(): string {
+    return data?.tenders.find((t) => t.kind === 'card')?.cardLast4 ?? '';
+  }
 
   function tenderLabel(t: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }) {
     const kind = t.kind === 'cash' ? text('Cash', 'نقد') : text('Card', 'بطاقة');
@@ -321,18 +328,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       </div>
                     )}
                     {(tenderMode === 'card' || tenderMode === 'split') && (
-                      <label className="staff-tender-reason">{text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')}
-                        <input
-                          inputMode="numeric"
-                          value={cardLast4}
-                          disabled={busy}
-                          maxLength={4}
-                          autoComplete="off"
-                          placeholder="1234"
-                          aria-invalid={cardLast4.length > 0 && !isCardLast4(cardLast4)}
-                          onChange={(e) => setCardLast4(sanitizeCardLast4Input(e.target.value))}
-                        />
-                      </label>
+                      <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={cardLast4} disabled={busy} onChange={setCardLast4} />
                     )}
                     <p className="staff-tender-confirm-line">
                       <span dir="ltr">#{formatOrderNumber(data.orderNumber)}</span>{' · '}
@@ -425,8 +421,8 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                 </div>
                 <div className="staff-tender-modes" role="group" aria-label={text('New payment method', 'طريقة الدفع الجديدة')}>
                   <button type="button" disabled={busy} aria-pressed={correctMode === 'cash'} onClick={() => setCorrectMode('cash')}>{text('Cash', 'نقد')}</button>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => { setCorrectMode('card'); if (!correctCardLast4) setCorrectCardLast4(data.tenders.find(t => t.kind === 'card')?.cardLast4 ?? ''); }}>{text('Card', 'بطاقة')}</button>
-                  <button type="button" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); if (!correctCardLast4) setCorrectCardLast4(data.tenders.find(t => t.kind === 'card')?.cardLast4 ?? ''); }}>{text('Split', 'تقسيم')}</button>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => { setCorrectMode('card'); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Card', 'بطاقة')}</button>
+                  <button type="button" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Split', 'تقسيم')}</button>
                 </div>
                 {correctMode === 'split' && (
                   <div className="staff-tender-split">
@@ -454,18 +450,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                   </div>
                 )}
                 {(correctMode === 'card' || correctMode === 'split') && (
-                  <label className="staff-tender-reason">{text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')}
-                    <input
-                      inputMode="numeric"
-                      value={correctCardLast4}
-                      disabled={busy}
-                      maxLength={4}
-                      autoComplete="off"
-                      placeholder="1234"
-                      aria-invalid={correctCardLast4.length > 0 && !isCardLast4(correctCardLast4)}
-                      onChange={(e) => setCorrectCardLast4(sanitizeCardLast4Input(e.target.value))}
-                    />
-                  </label>
+                  <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={correctCardLast4} disabled={busy} onChange={setCorrectCardLast4} />
                 )}
                 <label className="staff-tender-reason">{text('Reason', 'السبب')}
                   <input value={correctReason} maxLength={200} disabled={busy} placeholder={text('Why is this being corrected?', 'لماذا يتم هذا التصحيح؟')} onChange={(e) => setCorrectReason(e.target.value)} />

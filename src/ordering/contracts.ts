@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BRANCHES, type BranchId } from '@/branches/branches';
 import { statuses, type OrderStatus, type PaymentMethod } from './status';
 import type { OrderSnapshot } from './checkout/quote';
+import { isCardLast4 } from './counter-tender';
 export const orderId = z.string().regex(/^SU-[0-9a-f-]{36}$/);
 export const branchId = z.custom<BranchId>((v) => typeof v === 'string' && BRANCHES.some(b => b.slug === v));
 const date = z.iso.date();
@@ -24,7 +25,7 @@ export const cancellationReasons = ['customer_request', 'unavailable', 'duplicat
 export const tenderLineSchema = z.object({
   kind: z.enum(['cash', 'card']),
   amountMinor: z.number().int().positive(),
-  cardLast4: z.string().regex(/^\d{4}$/).optional(),
+  cardLast4: z.string().refine(isCardLast4).optional(),
 }).strict();
 export const statusBody = z.object({ to: z.enum(statuses), expected: z.enum(statuses),
   recordPayment: z.boolean().optional(),

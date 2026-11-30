@@ -74,25 +74,24 @@ export function startupStatements(url: string) {
 
 let ready: Promise<unknown> | undefined;
 
-async function ensureOrderColumns() {
-  const info = await db.execute("PRAGMA table_info(orders)");
+/** Apply the ADD COLUMN statements a table is still missing. One owner for the orders and order_tenders alters. */
+async function applyMissingColumnAlters(table: string, statements: string[]) {
+  const info = await db.execute(`PRAGMA table_info(${table})`);
   const have = new Set(info.rows.map((row) => String(row.name)));
-  const alters = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL].filter((sql) => {
+  const alters = statements.filter((sql) => {
     const column = /ADD COLUMN (\w+)/.exec(sql)?.[1];
     return column ? !have.has(column) : false;
   });
   if (alters.length) await db.batch(alters, "write");
+}
+
+async function ensureOrderColumns() {
+  await applyMissingColumnAlters("orders", [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL]);
   const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL].filter((sql) => sql.startsWith("CREATE"));
 
   if (creates.length) await db.batch(creates, "write");
   // order_tenders gains columns only after its CREATE TABLE has run (see 0013).
-  const tenderInfo = await db.execute("PRAGMA table_info(order_tenders)");
-  const tenderHave = new Set(tenderInfo.rows.map((row) => String(row.name)));
-  const tenderAlters = TENDER_CARD_LAST4_SQL.filter((sql) => {
-    const column = /ADD COLUMN (\w+)/.exec(sql)?.[1];
-    return column ? !tenderHave.has(column) : false;
-  });
-  if (tenderAlters.length) await db.batch(tenderAlters, "write");
+  await applyMissingColumnAlters("order_tenders", TENDER_CARD_LAST4_SQL);
   // XXYYABC repeats on the same day next month, so the guest number cannot stay unique forever.
   await db.batch([
     "DROP INDEX IF EXISTS orders_branch_number",

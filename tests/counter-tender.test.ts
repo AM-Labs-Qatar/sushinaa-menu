@@ -9,6 +9,7 @@ import {
   sanitizeCardLast4Input,
   sanitizeCashMajorInput,
   singleTender,
+  tendersForMode,
   tendersRequiredForCollect,
   validateTenders,
 } from '../src/ordering/counter-tender';
@@ -108,4 +109,17 @@ test('card lines must carry the last 4 digits, cash lines must not', () => {
   assert.throws(() => validateTenders([{ kind: 'card', amountMinor: 1500, cardLast4: '123' }], 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
   assert.throws(() => validateTenders([{ kind: 'cash', amountMinor: 1500, cardLast4: '1234' }], 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
   assert.throws(() => singleTender('card', 1500), (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER');
+});
+
+test('tendersForMode builds the same lines for collect and correction', () => {
+  assert.deepEqual(tendersForMode('cash', '', '', 1500), [{ kind: 'cash', amountMinor: 1500 }]);
+  assert.deepEqual(tendersForMode('card', '', '1234', 1500), [{ kind: 'card', amountMinor: 1500, cardLast4: '1234' }]);
+  assert.equal(tendersForMode('card', '', '', 1500), null);
+  assert.equal(tendersForMode('card', '', '123', 1500), null);
+  assert.deepEqual(tendersForMode('split', '50.00', '4242', 12600), [
+    { kind: 'cash', amountMinor: 5000 },
+    { kind: 'card', amountMinor: 7600, cardLast4: '4242' },
+  ]);
+  assert.equal(tendersForMode('split', '50.00', '', 12600), null);
+  assert.equal(tendersForMode('split', '', '4242', 12600), null);
 });

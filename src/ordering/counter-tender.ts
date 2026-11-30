@@ -77,6 +77,30 @@ export function singleTender(kind: TenderKind, totalMinor: number, cardLast4?: s
   );
 }
 
+/**
+ * Tender lines for a chosen counter mode, or null while the choice is
+ * incomplete. One owner for the collect and correction panels, which used
+ * to build the same lines twice. Card modes need the card's last 4 digits.
+ */
+export function tendersForMode(
+  mode: CounterPaymentMethod,
+  cashMajor: string,
+  cardLast4: string,
+  totalMinor: number,
+): TenderLine[] | null {
+  if (mode === "cash") return singleTender("cash", totalMinor);
+  if (mode === "card") {
+    if (!isCardLast4(cardLast4)) return null;
+    return singleTender("card", totalMinor, cardLast4);
+  }
+  const parsed = parseSplitCashMajor(cashMajor, totalMinor);
+  if (!parsed.ok || !isCardLast4(cardLast4)) return null;
+  return [
+    { kind: "cash", amountMinor: parsed.cashMinor },
+    { kind: "card", amountMinor: parsed.cardMinor, cardLast4 },
+  ];
+}
+
 /** Keep only digits, at most 4, while typing the card's last 4 digits. */
 export function sanitizeCardLast4Input(raw: string): string {
   return raw.replace(/\D/g, "").slice(0, 4);
