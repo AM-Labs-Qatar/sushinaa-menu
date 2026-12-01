@@ -2,9 +2,9 @@ import type { DbRow, SqlStatement } from '@/cms/sql';
 import { db } from '@/cms/db';
 import { initOrders } from './checkout/repository';
 import { branchClause, type BranchScope } from './scope';
-import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
+import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import type { BranchId } from '@/branches/branches';
-import type { OperationsData, OperationsQuery } from './operations-contracts';
+import type { OperationCounts, OperationsData, OperationsQuery } from './operations-contracts';
 import { activeStatuses, staffGroups, statusInSql } from './status';
 import { operationRange, operationScope, qatarDate } from './operations-calendar';
 
@@ -14,8 +14,38 @@ const DAY = 86400000;
 const n=(row:DbRow|undefined,key:string)=>Number(row?.[key]??0);
 const minutes=(row:DbRow|undefined,key:string)=>row?.[key]==null?null:Math.round(Number(row[key])*10)/10;
 const active=statusInSql(activeStatuses);
-const valid="status NOT IN ('cancelled','refunded')";
+const valid=NOT_CANCELLED;
 const paid=`paid_at IS NOT NULL AND ${valid}`;
+
+export async function operationsCounts(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now = new Date(),
+): Promise<{ generatedAt: string; range: { from: string; to: string }; counts: OperationCounts }> {
+  await initOrders();
+  const selected = operationScope(scope, query.branch);
+  const branch = branchClause(selected);
+  const range = operationRange(query, now);
+  const live = `${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED}`;
+  const liveRows = await db.execute({
+    sql: `SELECT SUM(${statusInSql(staffGroups.received)}) received, SUM(${statusInSql(staffGroups.preparing)}) preparing,
+      SUM(status='ready') ready, SUM(${active}) active,
+      SUM(print_count=0 AND ${active}) unprinted FROM orders WHERE ${live}`,
+    args: branch.args,
+  });
+  const row = liveRows.rows[0];
+  return {
+    generatedAt: now.toISOString(),
+    range: { from: range.from, to: range.to },
+    counts: {
+      received: n(row, 'received'),
+      preparing: n(row, 'preparing'),
+      ready: n(row, 'ready'),
+      active: n(row, 'active'),
+      unprinted: n(row, 'unprinted'),
+    },
+  };
+}
 
 export async function operations(scope:BranchScope,query:OperationsQuery,now=new Date()):Promise<OperationsData>{
   await initOrders();

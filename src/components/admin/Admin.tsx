@@ -24,6 +24,7 @@ import { Orders } from "./Orders";
 import { Payments } from "./Payments";
 import { StaffPanel } from "./StaffPanel";
 import { StaffPunch } from "./StaffPunch";
+import { ShiftsPanel } from "./ShiftsPanel";
 import { CouponsPanel, CreateCouponDialog } from "./CouponsPanel";
 import { SupervisorPinPanel } from "./SupervisorPinPanel";
 import { Activity } from "./Activity";
@@ -71,7 +72,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   },[mobileNav]);
   const [orderIntent,setOrderIntent]=useState<OrderIntent&{key:number}>({key:0});
   const [paymentIntent,setPaymentIntent]=useState<{orderId?:string;key:number}>({key:0});
-  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],SupervisorPin:['Supervisor PIN','رمز المشرف','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
+  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],Shifts:['Shift / Close day','فتح وإغلاق اليوم','clock'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],SupervisorPin:['Supervisor PIN','رمز المشرف','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
   const [unreadOrders, setUnreadOrders] = useState(0);
   const [snapshot, setSnapshot] = useState(initial);
   const params = useSearchParams();
@@ -79,16 +80,16 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
     ? snapshot.menu.branches.some((row) => hasOrderingMode(row, 'staff'))
     : Boolean(branchId && menuHasOrderingMode(snapshot.menu.branches, branchId, 'staff'));
   // A filtered menu link (?category=&show=&q=) opens straight on the Menu.
+  // Dashboard is admin-only: staff never see it in navigation or render.
   const navGroups = role === "admin"
     ? [
         { id: "dashboard", label: ["Dashboard", "لوحة التحكم"] as const, items: ["Dashboard"] },
-        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History", "Voided", "Payments"] : ["Orders", "History", "Voided", "Payments"] },
+        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "Shifts", "History", "Voided", "Payments"] : ["Orders", "Shifts", "History", "Voided", "Payments"] },
         { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
         { id: "admin", label: ["Admin", "الإدارة"] as const, items: ["Branches", "Users", "SupervisorPin", "Coupons", "Settings", "Activity"] },
       ]
     : [
-        { id: "dashboard", label: ["Dashboard", "لوحة التحكم"] as const, items: ["Dashboard"] },
-        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History"] : ["Orders", "History"] },
+        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "Shifts", "History"] : ["Orders", "Shifts", "History"] },
         { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
         { id: "coupons", label: ["Coupons", "القسائم"] as const, items: ["Coupons"] },
       ];
@@ -259,12 +260,18 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
               </button>
             )}
           </div>
-          {section === "Dashboard" && (
+          {section === "Dashboard" && role === "admin" && (
             <Dashboard
               menu={menu}
               onEdit={setItem}
               onMenu={() => setSection("Menu")}
               onOrders={openOrders} onBranches={()=>setSection('Branches')} branch={branch} role={role}
+            />
+          )}
+          {section === "Shifts" && (
+            <ShiftsPanel
+              role={role}
+              branchId={role === "branch_staff" ? branchId : branch || undefined}
             />
           )}
           {section === "Menu" && (
