@@ -1018,6 +1018,7 @@
 .staff-contact p {margin-block:var(--space-8);}.staff-ticket {max-width:700px;margin:var(--space-22) auto;color:var(--admin-c-302923);}
 .admin .staff-ticket p {margin:0;}.staff-ticket .ticket-line {grid-template-columns:minmax(0,1fr) auto auto;gap:var(--space-12);}.staff-ticket .line-note {margin-top:var(--space-6);}
 .staff-status-actions {display:flex;gap:var(--space-8);flex-wrap:wrap;margin-block:var(--space-20);}.staff-history{margin-block:var(--space-24);}.staff-history summary{cursor:pointer;}.staff-history ol{padding-inline-start:var(--space-20);}.staff-error{padding:var(--space-12);background:var(--admin-c-fceef0);border-radius:var(--radius-8);color:var(--admin-c-a01725);}
+.staff-note{color:var(--muted);margin-block:var(--space-12);}
 .staff-orders[dir="rtl"] select {background-position:left 12px center;}
 .admin .staff-order-list .staff-print { border: 1px solid var(--line); }
 .staff-unprinted { display:inline-block; border-radius:var(--radius-20); padding:var(--space-3) var(--space-9); background:var(--admin-c-fff1d6); color:var(--admin-c-805d10); font-size:var(--text-12); }
@@ -1147,6 +1148,12 @@
 .staff-punch-line-actions { display: grid; gap: var(--space-4); justify-items: end; }
 .staff-punch-empty { color: var(--color-c-6b6258); border: 0 !important; }
 .staff-punch-total { display: flex; justify-content: space-between; font-size: var(--text-16); font-weight: 700; }
+.staff-punch-coupon { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
+.staff-punch-coupon label { display: grid; gap: 4px; }
+.staff-punch-coupon-entry { display: flex; gap: 8px; }
+.staff-punch-coupon-entry input { flex: 1; min-width: 0; width: auto; min-height: 44px; padding: var(--space-8) var(--space-10); font-size: var(--text-15); border: 1px solid var(--admin-c-ccd3dd); border-radius: var(--radius-6); background: var(--color-white); }
+.staff-punch-coupon.is-applied { gap: 2px; font-size: var(--text-13); }
+.staff-punch-coupon.is-applied button { justify-self: start; }
 .staff-punch-place { min-height: 48px; width: 100%; font-size: var(--text-15); }
 .staff-punch-place.is-sent {
   display: grid;
@@ -1286,6 +1293,8 @@
   color: var(--color-white);
 }
 .staff-tender-split { display: grid; gap: 8px; }
+.staff-tender-split-by { display: grid; gap: 4px; }
+.staff-tender-split-by > span { font-size: var(--text-12); font-weight: 650; }
 .staff-tender-split label { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
 .staff-tender-panel input { width: 100%; min-height: 44px; padding: 8px 10px; font-size: var(--text-15); font-variant-numeric: tabular-nums; }
 .staff-tender-split-value { display: flex; align-items: center; gap: 8px; }

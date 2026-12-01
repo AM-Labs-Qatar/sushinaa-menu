@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { databaseUrl } from '@/cms/db';
+import { currentStaff } from '@/cms/auth';
 import { generateCode } from '@/ordering/coupons/code';
 import { createCoupon, listCoupons } from '@/ordering/coupons/repository';
 import { CouponError, type CouponKind } from '@/ordering/coupons/types';
 import { assertOrderDatabaseAllowed } from '@/ordering/guard';
-import { OrderError, failure, jsonBody, reply, requireStaff } from '@/ordering/http';
+import { OrderError, failure, jsonBody, reply, requireStaff, writeAccess } from '@/ordering/http';
+import { checkSupervisorApproval, consumeSupervisorApproval } from '@/ordering/supervisor-approval';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,14 +50,39 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     assertOrderDatabaseAllowed(databaseUrl);
-    await requireStaff(request, 'users');
+    writeAccess(request);
     const body = postBody.parse(await jsonBody(request));
-    if ('generate' in body) return reply({ code: generateCode() });
+    const generating = 'generate' in body;
+    await couponAuthor(request, generating);
+    if (generating) return reply({ code: generateCode() });
     return reply(await createCoupon({
-      code: body.code,
-      kind: body.kind,
-      value: storedValue(body.kind, body.value),
-      expiresAt: body.expiresAt,
+      code: (body as { code: string }).code,
+      kind: (body as { kind: CouponKind }).kind,
+      value: storedValue((body as { kind: CouponKind }).kind, (body as { value: string }).value),
+      expiresAt: (body as { expiresAt: string }).expiresAt,
     }), 201);
   } catch (error) { return asHttp(error); }
+}
+
+/**
+ * Coupon creation: admins create directly. Branch staff create once with a
+ * supervisor approval for their branch. Generating a random code string has
+ * no side effect, so it only checks the approval without consuming it.
+ */
+async function couponAuthor(request: Request, generating: boolean) {
+  const user = await currentStaff();
+  if (!user) throw new OrderError('UNAUTHENTICATED', 401);
+  if (user.role === 'admin') return user;
+  if (user.role === 'branch_staff' && user.branchScope.kind === 'branch') {
+    const token = request.headers.get('x-supervisor-approval');
+    if (!token) throw new OrderError('FORBIDDEN', 403);
+    const approval = { token, action: 'coupon_generate' as const, branchId: user.branchScope.branchId, actor: user.username };
+    if (generating) {
+      if (await checkSupervisorApproval(approval)) return user;
+    } else {
+      await consumeSupervisorApproval(approval);
+      return user;
+    }
+  }
+  throw new OrderError('FORBIDDEN', 403);
 }

@@ -24,17 +24,35 @@ import { Orders } from "./Orders";
 import { Payments } from "./Payments";
 import { StaffPanel } from "./StaffPanel";
 import { StaffPunch } from "./StaffPunch";
-import { CouponsPanel } from "./CouponsPanel";
+import { CouponsPanel, CreateCouponDialog } from "./CouponsPanel";
+import { SupervisorPinPanel } from "./SupervisorPinPanel";
 import { Activity } from "./Activity";
 import type { CouponOrderOpen } from "@/ordering/coupons/linked-order";
 import type { Role } from "@/cms/permissions";
 import { hasOrderingMode, menuHasOrderingMode } from "@/branches/ordering-modes";
 import { confirmDiscard } from "./Fields";
 import { useNotify } from "./Notices";
+import { SupervisorPinPrompt } from "./SupervisorPinPrompt";
 export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role: Role; branchId?: string }) {
   const { lang } = useLocale();
   const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;
   const [branch,setBranch]=useState(role==='admin'?'':branchId??'');
+  /** Staff view-all-branches approval: token + expiry, live until it lapses or the staff picks their own branch again. */
+  const [branchApproval,setBranchApproval]=useState<{token:string;expiresAt:number}|null>(null);
+  const [pinForBranches,setPinForBranches]=useState(false);
+  /** Staff menu save waiting on a supervisor approval: the editor awaits save(), so the draft stays open while the prompt is up. */
+  const [pinForMenu,setPinForMenu]=useState(false);
+  const menuApproval = useRef<{ resolve: (token: string) => void; reject: (error: Error) => void } | null>(null);
+  /** Staff coupon creation: one approval, spent by the create call inside the dialog. */
+  const [pinForCoupon,setPinForCoupon]=useState(false);
+  const [couponApproval,setCouponApproval]=useState<string | null>(null);
+  useEffect(()=>{
+    if(!branchApproval)return;
+    const left=branchApproval.expiresAt-Date.now();
+    // An already-lapsed approval clears on the next tick, not synchronously in the effect.
+    const timer=setTimeout(()=>{setBranchApproval(null);if(role!=='admin')setBranch(branchId??'');},Math.max(0,left));
+    return()=>clearTimeout(timer);
+  },[branchApproval,branchId,role]);
   const [mobileNav,setMobileNav]=useState(false);
   const navOpenedAt=useRef(0);
   const sidebar=useRef<HTMLElement>(null);
@@ -53,7 +71,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   },[mobileNav]);
   const [orderIntent,setOrderIntent]=useState<OrderIntent&{key:number}>({key:0});
   const [paymentIntent,setPaymentIntent]=useState<{orderId?:string;key:number}>({key:0});
-  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
+  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],SupervisorPin:['Supervisor PIN','رمز المشرف','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
   const [unreadOrders, setUnreadOrders] = useState(0);
   const [snapshot, setSnapshot] = useState(initial);
   const params = useSearchParams();
@@ -66,11 +84,13 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
         { id: "dashboard", label: ["Dashboard", "لوحة التحكم"] as const, items: ["Dashboard"] },
         { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History", "Voided", "Payments"] : ["Orders", "History", "Voided", "Payments"] },
         { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
-        { id: "admin", label: ["Admin", "الإدارة"] as const, items: ["Branches", "Users", "Coupons", "Settings", "Activity"] },
+        { id: "admin", label: ["Admin", "الإدارة"] as const, items: ["Branches", "Users", "SupervisorPin", "Coupons", "Settings", "Activity"] },
       ]
     : [
         { id: "dashboard", label: ["Dashboard", "لوحة التحكم"] as const, items: ["Dashboard"] },
         { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History"] : ["Orders", "History"] },
+        { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
+        { id: "coupons", label: ["Coupons", "القسائم"] as const, items: ["Coupons"] },
       ];
   const [section, setSection] = useState(() =>
     role !== "admin" ? "Orders" : ["category", "show", "q"].some((k) => params.has(k)) ? "Menu" : "Dashboard",
@@ -99,17 +119,26 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   }
   function navigate(next:string){if(next===section){setMobileNav(false);return;}if(!confirmDiscard())return;setSection(next);setCreatingUser(false);setCreatingCoupon(false);setMobileNav(false);if(next==='Orders'||next==='History'||next==='Voided')setOrderIntent(previous=>({key:previous.key+1}));if(next==='Payments')setPaymentIntent(previous=>({key:previous.key+1}));}
   const categories = [...menu.categories].sort((a, b) => a.order - b.order);
-  async function save(next: MenuData) {
+  async function save(next: MenuData, approvalToken?: string) {
     if (busy) throw new Error("Please wait for the current save.");
+    if (role !== "admin" && !approvalToken) {
+      // A staff menu save needs a supervisor approval first; the editor awaits
+      // this promise, so its draft stays open while the prompt is up.
+      const token = await new Promise<string>((resolve, reject) => {
+        menuApproval.current = { resolve, reject };
+        setPinForMenu(true);
+      });
+      return save(next, token);
+    }
     setBusy(true);
     try {
       const r = await fetch("/api/admin/menu", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(approvalToken ? { "x-supervisor-approval": approvalToken } : {}) },
         body: JSON.stringify({ menu: next, revision: snapshot.revision }),
       });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "Unable to save");
+      if (!r.ok) throw new Error(data.error === 'APPROVAL_REQUIRED' || data.error === 'APPROVAL_INVALID' ? 'Ask a supervisor to approve this first.' : data.error || "Unable to save");
       setSnapshot(data);
       notify({ tone: "ok", text: "Changes saved" });
     } catch (e) {
@@ -184,7 +213,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
       </aside>
       <div className="admin-main">
         <header className="ops-topbar"><div><button className="ops-mobile-menu" aria-label={text('Open navigation','فتح التنقل')} aria-expanded={mobileNav} onClick={()=>{navOpenedAt.current=Date.now();setMobileNav(true);}}><OpsIcon name="hamburger"/>{unreadOrders>0&&<span className="staff-unread">{unreadOrders}</span>}</button><span className="ops-breadcrumb">{ar?menu.settings.nameAr:menu.settings.name}<span>/</span><strong>{labels[section][ar?1:0]}</strong></span></div><div className="ops-topbar-controls">
-          {role==='admin'?<label className="ops-global-branch"><OpsIcon name="branches" size={18}/><select aria-label={text('Order branch','فرع الطلب')} value={branch} onChange={e=>{if(confirmDiscard())setBranch(e.target.value);}}><option value="">{text('All branches','جميع الفروع')}</option>{branchRows.map(b=><option value={b.slug} key={b.slug}>{ar?b.nameAr:b.name}</option>)}</select></label>:<span className="ops-branch-fixed"><OpsIcon name="branches" size={17}/>{selectedBranch?(ar?selectedBranch.nameAr:selectedBranch.name):text('Your branch','فرعك')}</span>}
+          {role==='admin'||branchApproval?<label className="ops-global-branch"><OpsIcon name="branches" size={18}/><select aria-label={text('Order branch','فرع الطلب')} value={branch} onChange={e=>{if(confirmDiscard()){const v=e.target.value;setBranch(v);if(v)setBranchApproval(null);}}}><option value="">{text('All branches','جميع الفروع')}</option>{branchRows.map(b=><option value={b.slug} key={b.slug}>{ar?b.nameAr:b.name}</option>)}</select></label>:<><span className="ops-branch-fixed"><OpsIcon name="branches" size={17}/>{selectedBranch?(ar?selectedBranch.nameAr:selectedBranch.name):text('Your branch','فرعك')}</span><button type="button" className="ops-quiet-button" onClick={()=>setPinForBranches(true)}>{text('View all branches','عرض جميع الفروع')}</button></>}
           <LangButton tone="light"/>
         </div></header>
         <main className="admin-content">
@@ -224,6 +253,11 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
                 {text("Create coupon", "إنشاء قسيمة")}
               </button>
             )}
+            {section === "Coupons" && role !== "admin" && (
+              <button className="primary" type="button" onClick={() => setPinForCoupon(true)}>
+                {text("Create coupon", "إنشاء قسيمة")}
+              </button>
+            )}
           </div>
           {section === "Dashboard" && (
             <Dashboard
@@ -257,10 +291,49 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
               branchId={role === "branch_staff" ? branchId : branch || undefined}
             />
           )}
-          <Orders active={section === "Orders" || section === "History" || section === "Voided"} view={section==='History'?'history':section==='Voided'?'voided':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} />
+          <Orders active={section === "Orders" || section === "History" || section === "Voided"} view={section==='History'?'history':section==='Voided'?'voided':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} approvalToken={branchApproval?.token} />
+          {pinForBranches && branchId && (
+            <SupervisorPinPrompt
+              branchId={branchId}
+              action="view_all_branches"
+              title={text('Supervisor approval to view all branches', 'موافقة المشرف لعرض جميع الفروع')}
+              onApproved={(approval) => { setPinForBranches(false); setBranchApproval(approval); setBranch(''); }}
+              onClose={() => setPinForBranches(false)}
+            />
+          )}
+          {pinForMenu && branchId && (
+            <SupervisorPinPrompt
+              branchId={branchId}
+              action="menu_edit"
+              title={text('Supervisor approval to save the menu', 'موافقة المشرف لحفظ القائمة')}
+              onApproved={({ token }) => { setPinForMenu(false); menuApproval.current?.resolve(token); menuApproval.current = null; }}
+              onClose={() => { setPinForMenu(false); menuApproval.current?.reject(new Error('Supervisor approval cancelled')); menuApproval.current = null; }}
+            />
+          )}
           {role === "admin" && <Payments active={section === "Payments"} intent={paymentIntent} />}
           {section === "Users" && role === "admin" && <StaffPanel menu={menu} creating={creatingUser} onCreating={setCreatingUser} />}
+          {section === "SupervisorPin" && role === "admin" && <SupervisorPinPanel />}
           {section === "Coupons" && role === "admin" && <CouponsPanel creating={creatingCoupon} onCreating={setCreatingCoupon} onOpenLinked={openCouponLinked} />}
+          {section === "Coupons" && role !== "admin" && (
+            <p className="staff-note">{text('Staff can create a coupon with a supervisor approval. The coupon list is admin-only.', 'يمكن للموظفين إنشاء قسيمة بموافقة المشرف. قائمة القسائم للإدارة فقط.')}</p>
+          )}
+          {section === "Coupons" && role !== "admin" && creatingCoupon && couponApproval && (
+            <CreateCouponDialog
+              text={text}
+              approvalToken={couponApproval}
+              onClose={() => setCreatingCoupon(false)}
+              onCreated={async () => { setCreatingCoupon(false); setCouponApproval(null); notify({ tone: 'ok', text: text('Coupon created', 'تم إنشاء القسيمة') }); }}
+            />
+          )}
+          {pinForCoupon && branchId && (
+            <SupervisorPinPrompt
+              branchId={branchId}
+              action="coupon_generate"
+              title={text('Supervisor approval to create a coupon', 'موافقة المشرف لإنشاء قسيمة')}
+              onApproved={({ token }) => { setPinForCoupon(false); setCouponApproval(token); setCreatingCoupon(true); }}
+              onClose={() => setPinForCoupon(false)}
+            />
+          )}
           {section === "Branches" && role === "admin" && <BranchEditor menu={menu} onSave={save} />}
           {section === "Activity" && <Activity />}
           {section === "Settings" && role === "admin" && (

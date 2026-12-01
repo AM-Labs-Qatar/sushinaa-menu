@@ -19,6 +19,8 @@ export const staffCreateBody = z.object({
   plate: z.string().trim().min(1).max(32),
   phone: staffPhone,
   instructions: optionalText(400),
+  /** Optional POS coupon code, validated against the coupon table at punch time. */
+  couponCode: z.string().trim().max(32).default(''),
   idempotencyKey: z.string().regex(/^[a-zA-Z0-9-]{16,80}$/),
   lines: z.array(z.object({
     dishId: option,

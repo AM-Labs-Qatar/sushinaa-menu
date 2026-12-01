@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { AUDIT_SCHEMA } from "./audit";
 import type { DbClient } from "./sql";
 export type { DbClient, DbRow, SqlStatement } from "./sql";
-import { ARRIVED_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, TENDER_CARD_LAST4_SQL } from "@/ordering/schema";
+import { ARRIVED_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL } from "@/ordering/schema";
 
 import { orderDatabaseAllowed } from "@/ordering/guard";
 // Capture configuration once, but create no connection or files during route imports.
@@ -87,7 +87,7 @@ async function applyMissingColumnAlters(table: string, statements: string[]) {
 
 async function ensureOrderColumns() {
   await applyMissingColumnAlters("orders", [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...ORDER_VOID_SQL]);
-  const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL].filter((sql) => sql.startsWith("CREATE"));
+  const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...SUPERVISOR_PIN_SQL].filter((sql) => sql.startsWith("CREATE"));
 
   if (creates.length) await db.batch(creates, "write");
   // order_tenders gains columns only after its CREATE TABLE has run (see 0013).

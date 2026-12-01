@@ -84,16 +84,17 @@ export function singleTender(kind: TenderKind, totalMinor: number, cardLast4?: s
  */
 export function tendersForMode(
   mode: CounterPaymentMethod,
-  cashMajor: string,
+  splitMajor: string,
   cardLast4: string,
   totalMinor: number,
+  splitSide: SplitSide = "cash",
 ): TenderLine[] | null {
   if (mode === "cash") return singleTender("cash", totalMinor);
   if (mode === "card") {
     if (!isCardLast4(cardLast4)) return null;
     return singleTender("card", totalMinor, cardLast4);
   }
-  const parsed = parseSplitCashMajor(cashMajor, totalMinor);
+  const parsed = parseSplitPortionMajor(splitMajor, totalMinor, splitSide);
   if (!parsed.ok || !isCardLast4(cardLast4)) return null;
   return [
     { kind: "cash", amountMinor: parsed.cashMinor },
@@ -122,26 +123,36 @@ export function ordersExportPaymentLabel(row: {
   return "Unpaid";
 }
 
-export type SplitCashReason = "empty" | "invalid" | "too_small" | "too_large";
+export type SplitPortionReason = "empty" | "invalid" | "too_small" | "too_large";
 
-export type SplitCashParse =
+export type SplitPortionParse =
   | { ok: true; cashMinor: number; cardMinor: number }
-  | { ok: false; reason: SplitCashReason };
+  | { ok: false; reason: SplitPortionReason };
+
+/** Which side of a cash+card split the staff types: cash (card takes the rest) or card (cash takes the rest). */
+export type SplitSide = "cash" | "card";
 
 /**
- * Parse a staff-entered cash portion (major QAR) for a cash+card split.
- * Cash must be a positive amount strictly less than the order total (card gets the rest).
+ * Parse a staff-entered split portion (major QAR). The typed side must be a
+ * positive amount strictly less than the order total; the other side takes the rest.
  */
-export function parseSplitCashMajor(raw: string, totalMinor: number): SplitCashParse {
+export function parseSplitPortionMajor(raw: string, totalMinor: number, side: SplitSide): SplitPortionParse {
   if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return { ok: false, reason: "invalid" };
   const value = raw.trim();
   if (!value) return { ok: false, reason: "empty" };
   if (!/^\d+(\.\d{1,2})?$/.test(value)) return { ok: false, reason: "invalid" };
-  const cashMinor = Math.round(Number(value) * 100);
-  if (!Number.isSafeInteger(cashMinor)) return { ok: false, reason: "invalid" };
-  if (cashMinor <= 0) return { ok: false, reason: "too_small" };
-  if (cashMinor >= totalMinor) return { ok: false, reason: "too_large" };
-  return { ok: true, cashMinor, cardMinor: totalMinor - cashMinor };
+  const portionMinor = Math.round(Number(value) * 100);
+  if (!Number.isSafeInteger(portionMinor)) return { ok: false, reason: "invalid" };
+  if (portionMinor <= 0) return { ok: false, reason: "too_small" };
+  if (portionMinor >= totalMinor) return { ok: false, reason: "too_large" };
+  return side === "cash"
+    ? { ok: true, cashMinor: portionMinor, cardMinor: totalMinor - portionMinor }
+    : { ok: true, cashMinor: totalMinor - portionMinor, cardMinor: portionMinor };
+}
+
+/** Cash side is the typed portion: the original split behaviour. */
+export function parseSplitCashMajor(raw: string, totalMinor: number): SplitPortionParse {
+  return parseSplitPortionMajor(raw, totalMinor, "cash");
 }
 
 export type SplitShareLabels = { cashPercent: string; cardPercent: string };

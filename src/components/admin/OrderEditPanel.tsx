@@ -11,8 +11,9 @@ import { formatMinor, signedMinorAmount } from '@/lib/money';
 import { choiceGroups, chosen, withChoice } from '@/ordering/choice-groups';
 import { defaultSelection, unitPrice } from '@/ordering/price';
 import type { OrderDetailData } from '@/ordering/contracts';
-import { isPrintable } from '@/ordering/status';
+import { approvedStatuses, isPrintable } from '@/ordering/status';
 import { useModal } from './Fields';
+import { SupervisorPinPrompt } from './SupervisorPinPrompt';
 
 type Line = OrderDetailData['currentLines'][number];
 type SheetKind = 'qty' | 'price' | 'modifier' | 'discount' | 'add';
@@ -35,6 +36,8 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
   const [confirm, setConfirm] = useState<'void' | 'compliment' | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pinAction, setPinAction] = useState<'discount' | 'edit_order' | null>(null);
+  const [pendingBody, setPendingBody] = useState<Record<string, unknown> | null>(null);
   const line = data.currentLines.find((item) => item.id === selectedId) ?? null;
   const dish = line ? dishes.find((item) => item.id === line.dishId) : undefined;
   const canEdit = (editableStatuses as readonly string[]).includes(data.status);
@@ -50,18 +53,32 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
   const totals = orderTotals({ lines: data.currentLines, totalMinor: data.totalMinor });
   const adjusted = data.amendedAt != null || data.discounts.length > 0 || data.currentLines.some((item) => item.voided || item.compliment);
 
-  async function send(body: Record<string, unknown>) {
+  /** Which supervisor approval a staff edit needs, if any: discounts always, any edit once the order is accepted or paid. */
+  function approvalFor(body: Record<string, unknown>): 'discount' | 'edit_order' | null {
+    if (role === 'admin') return null;
+    if (body.kind === 'order_discount' || body.kind === 'line_discount') return 'discount';
+    if ((approvedStatuses as readonly string[]).includes(data.status) || data.paidAt) return 'edit_order';
+    return null;
+  }
+
+  async function send(body: Record<string, unknown>, approvalToken?: string) {
     if (busy) return false;
+    const needed = approvalToken ? null : approvalFor(body);
+    if (needed) {
+      setPendingBody(body);
+      setPinAction(needed);
+      return false;
+    }
     setBusy(true);
     setError('');
     try {
       const response = await fetch(`/api/admin/orders/${id}/edits`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, ...(approvalToken ? { approvalToken } : {}) }),
       });
       const payload = await response.json() as { code?: string };
       if (!response.ok) {
-        setError(payload.code === 'INCREASE_ON_PAID_ORDER' ? text('A paid order cannot be increased.', 'لا يمكن زيادة طلب مدفوع.') : payload.code === 'BELOW_ZERO' ? text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.') : payload.code === 'FORBIDDEN' ? text('Only an admin can compliment an item.', 'فقط المسؤول يمكنه إهداء صنف.') : text('This edit was rejected.', 'تم رفض هذا التعديل.'));
+        setError(payload.code === 'INCREASE_ON_PAID_ORDER' ? text('A paid order cannot be increased.', 'لا يمكن زيادة طلب مدفوع.') : payload.code === 'BELOW_ZERO' ? text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.') : payload.code === 'FORBIDDEN' ? text('Only an admin can compliment an item.', 'فقط المسؤول يمكنه إهداء صنف.') : payload.code === 'APPROVAL_REQUIRED' || payload.code === 'APPROVAL_INVALID' ? text('Ask a supervisor to approve this first.', 'اطلب من المشرف الموافقة أولاً.') : text('This edit was rejected.', 'تم رفض هذا التعديل.'));
         return false;
       }
       setSheet(null);
@@ -141,6 +158,16 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
       onCancel={() => setConfirm(null)}
       onApply={(reason, noteText) => void send({ kind: confirm, lineId: line.id, reasonCode: reason, ...(noteText.trim() ? { note: noteText.trim() } : {}) })}
     />}
+    {pinAction && pendingBody && (
+      <SupervisorPinPrompt
+        branchId={data.branchId}
+        action={pinAction}
+        orderId={id}
+        title={pinAction === 'discount' ? text('Supervisor approval for discount', 'موافقة المشرف على الخصم') : text('Supervisor approval to edit', 'موافقة المشرف على التعديل')}
+        onApproved={({ token }) => { setPinAction(null); const body = pendingBody; setPendingBody(null); void send(body, token); }}
+        onClose={() => { setPinAction(null); setPendingBody(null); }}
+      />
+    )}
   </div>;
 }
 

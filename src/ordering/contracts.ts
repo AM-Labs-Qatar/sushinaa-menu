@@ -3,6 +3,7 @@ import { BRANCHES, type BranchId } from '@/branches/branches';
 import { statuses, type OrderStatus, type PaymentMethod } from './status';
 import type { OrderSnapshot } from './checkout/quote';
 import { isCardLast4 } from './counter-tender';
+import { SUPERVISOR_PIN_ACTIONS } from './supervisor-actions';
 export const orderId = z.string().regex(/^SU-[0-9a-f-]{36}$/);
 export const branchId = z.custom<BranchId>((v) => typeof v === 'string' && BRANCHES.some(b => b.slug === v));
 const date = z.iso.date();
@@ -60,6 +61,22 @@ export const voidOrderBody = z.object({
   refundHandled: z.boolean().optional(),
 }).strict().refine(v => v.reason !== 'other' || Boolean(v.note?.trim()), { message: 'A note is required when the reason is Other' });
 export type VoidOrderInput = z.infer<typeof voidOrderBody>;
+
+// Supervisor PIN. One PIN per branch, set by an admin, approving sensitive
+// staff actions. The PIN itself is exactly 4 digits and is never returned;
+// verify issues a short-lived single-action approval token instead.
+export const supervisorPinBody = z.object({
+  branchId: z.string().min(1).max(40),
+  pin: z.string().min(4).max(4),
+}).strict();
+export type SupervisorPinInput = z.infer<typeof supervisorPinBody>;
+export const verifySupervisorPinBody = z.object({
+  branchId: z.string().min(1).max(40),
+  pin: z.string().min(4).max(4),
+  action: z.enum(SUPERVISOR_PIN_ACTIONS),
+  orderId: orderId.optional(),
+}).strict();
+export type VerifySupervisorPinInput = z.infer<typeof verifySupervisorPinBody>;
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

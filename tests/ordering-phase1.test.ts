@@ -201,7 +201,7 @@ test('order numbers are unique per branch under 20 concurrent checkouts and neve
 test('reading the order list or detail does not purge anything', async () => {
   const order = await place();
   const at = new Date('2026-01-01T12:00:00Z');
-  await orders.transitionOrder(admin, order.id, { expected: 'placed', to: 'cancelled', reason: 'duplicate' }, ctx, at);
+  await orders.transitionOrder(admin, order.id, { expected: 'placed', to: 'cancelled', reason: 'duplicate' }, ctx, at, 'admin');
   const phone = (await row(order.id)).customer_phone;
   await orders.listOrders(admin, orderQuery.parse({ limit: 100 }));
   await orders.detailOrder(admin, order.id);
@@ -222,7 +222,7 @@ test('cron purge route rejects requests without the secret', async () => {
 test('cron purge is idempotent', async () => {
   const order = await place();
   const at = new Date('2026-02-01T12:00:00Z');
-  await orders.transitionOrder(admin, order.id, { expected: 'placed', to: 'cancelled', reason: 'duplicate' }, ctx, at);
+  await orders.transitionOrder(admin, order.id, { expected: 'placed', to: 'cancelled', reason: 'duplicate' }, ctx, at, 'admin');
   const route = await import('../src/app/api/cron/purge-orders/route');
   const headers = { authorization: `Bearer ${process.env.CRON_SECRET}` };
   const first = await route.GET(new Request('http://localhost/api/cron/purge-orders', { headers }));
@@ -235,7 +235,7 @@ test('cron purge is idempotent', async () => {
 
 test('cron purge removes only data past retention', async () => {
   const kept = await place();
-  await orders.transitionOrder(admin, kept.id, { expected: 'placed', to: 'cancelled', reason: 'duplicate' }, ctx, new Date());
+  await orders.transitionOrder(admin, kept.id, { expected: 'placed', to: 'cancelled', reason: 'duplicate' }, ctx, new Date(), 'admin');
   const phone = (await row(kept.id)).customer_phone;
   const route = await import('../src/app/api/cron/purge-orders/route');
   await route.GET(new Request('http://localhost/api/cron/purge-orders', { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }));

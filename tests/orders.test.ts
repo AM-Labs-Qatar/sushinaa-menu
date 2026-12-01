@@ -80,7 +80,7 @@ test('illegal status jump (placed -> ready) is rejected',async()=>{
 });
 test('stale status update returns 409 and writes no audit row',async()=>{
   const order=await create();await orders.transitionOrder(admin, order.id,{expected:'placed',to:'accepted'},ctx);
-  try{await orders.transitionOrder(admin, order.id,{expected:'placed',to:'cancelled',reason:'duplicate'},ctx);assert.fail('must refuse');}
+  try{await orders.transitionOrder(admin, order.id,{expected:'placed',to:'cancelled',reason:'duplicate'},ctx,new Date(),'admin');assert.fail('must refuse');}
   catch(e){assert.equal(http.failure(e).status,409);assert.equal((await http.failure(e).json()).code,'STALE_STATUS');}
   assert.equal(await countAudit(order.id),1);assert.equal((await row(order.id)).status,'accepted');
 });
@@ -142,7 +142,7 @@ test('mock settlement is server-side, idempotent and publishes one event/outbox 
   assert.equal((await db.execute({sql:'SELECT status FROM payment_attempts WHERE order_id=?',args:[order.id]})).rows[0].status,'paid');
 });
 test('purge removes customer columns, snapshot contact and personal notes only after 90 days',async()=>{
-  const order=await create();const at=new Date('2026-01-01T12:00:00Z');await orders.transitionOrder(admin, order.id,{expected:'placed',to:'cancelled',reason:'customer_request'},ctx,at);
+  const order=await create();const at=new Date('2026-01-01T12:00:00Z');await orders.transitionOrder(admin, order.id,{expected:'placed',to:'cancelled',reason:'customer_request'},ctx,at,'admin');
   await db.execute({sql:'UPDATE orders SET snapshot=? WHERE id=?',args:[JSON.stringify({...snapshot,lines:[{note:'Personal collection instruction',totalMinor:1234}]}),order.id]});
   await orders.purgeOrders(new Date(at.getTime()+89*86400000));assert.equal((await row(order.id)).customer_phone,snapshot.customer.phone);
   assert.equal(JSON.parse(String((await row(order.id)).snapshot)).customer.brand,'toyota');
