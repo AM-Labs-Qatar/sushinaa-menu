@@ -8,6 +8,7 @@ import { selectionLabel } from '@/ordering/price';
 import { nationalPhone, displayPhone } from '@/ordering/checkout/validation';
 import type { Selection } from '@/catalog/types';
 import { applyEdits, linesFromSnapshot, type ResolvedEdit } from '@/ordering/edits';
+import { describeTicketChanges } from '@/ordering/ticket-changes';
 import {
   isOrderSurface,
   kitchenChannelLabel,
@@ -46,6 +47,7 @@ export type TicketModel = {
   payment: string;
   reprint: string | null;
   amended: boolean;
+  changes: string[];
   reference: string;
   amountDue: string;
   subtotal: string;
@@ -123,7 +125,9 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     coupon?: { code?: unknown; discountMinor?: unknown };
   };
   const removed = row.customer_name == null && row.customer_phone == null;
-  const projected = applyEdits(linesFromSnapshot(snapshot.lines ?? []), edits);
+  const baseLines = linesFromSnapshot(snapshot.lines ?? []);
+  const projected = applyEdits(baseLines, edits);
+  const changes = describeTicketChanges(baseLines, edits);
   const groups = new Map<string, { order: number; lines: TicketLine[] }>();
   for (const line of projected.lines) {
     const name = snapshot.version === 1 || !line.categoryName ? 'Items' : line.categoryName;
@@ -214,6 +218,7 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     payment: `${row.paid_at ? 'Paid' : 'Unpaid'} · ${String(row.payment_method)}`,
     reprint: row.printed_at ? `Reprint ${printCount}` : null,
     amended: row.amended_at != null && row.amended_at !== '',
+    changes,
     reference: receiptReference(String(row.created_at), String(row.branch_id), row.order_number == null ? '0' : String(row.order_number)),
     amountDue: minorAmount(Number(row.total_minor)),
     subtotal: minorAmount(projected.lines.filter(line => !line.voided).reduce((n, line) => n + line.unitMinor * line.quantity, 0)),

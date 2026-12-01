@@ -5,6 +5,12 @@ export function Ticket({ model, logo }: { model: TicketModel; logo?: string }) {
   return <ThermalPaper orderId={model.id}>
     {model.amended && <p className="ticket-banner">AMENDED · <span lang="ar">معدّل</span></p>}
     {model.reprint && <p className="ticket-banner">{model.reprint}</p>}
+    {model.amended && model.changes.length > 0 && (
+      <section className="ticket-changes" aria-label="Changes">
+        <p className="ticket-changes-title">Changes · <span lang="ar">التعديلات</span></p>
+        <ul>{model.changes.map((change, index) => <li key={index}>{change}</li>)}</ul>
+      </section>
+    )}
     <ThermalBrand branchName={model.branchName} logo={logo} />
     <ThermalWho number={model.orderNumber || model.id.slice(-8)} numberAttr={model.orderNumber} customer={model.customer} phone={model.phone} car={model.car} brand={model.brand} vehicle={model.vehicle} fulfilment={model.fulfilment} channel={model.channel} note={model.instructions} />
     <ThermalColumns />

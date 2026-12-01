@@ -18,6 +18,7 @@ export const orderQuery = z.object({
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25), since: orderId.optional(),
   arrivedSince: z.iso.datetime().optional(),
+  amendedSince: z.iso.datetime().optional(),
 }).strict().refine(v => !v.from || !v.to || v.from <= v.to);
 export type OrderQuery = z.infer<typeof orderQuery>;
 
@@ -79,7 +80,7 @@ export const verifySupervisorPinBody = z.object({
 export type VerifySupervisorPinInput = z.infer<typeof verifySupervisorPinBody>;
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
-  printCount: number; printedAt: string | null; arrivedAt: string | null; updatedAt?: string; statusAt?:string; brandId?: string;
+  printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;
   orderSurface?: 'pickup' | 'staff'; createdBy?: string | null;
   voidedAt: string | null; voidReason: VoidReasonCode | string | null; voidNote: string | null;
   items?: {dishId:string;name:string;nameAr:string;quantity:number;selection?:OrderSnapshot['lines'][number]['selection']}[]; itemCount?:number; hasNotes?:boolean };
