@@ -1,0 +1,307 @@
+import { randomUUID } from 'node:crypto';
+import type { DbRow } from '@/cms/sql';
+import { db } from '@/cms/db';
+import { auditInsert, type AuditContext } from '@/cms/audit';
+import { BRANCHES, type BranchId } from '@/branches/branches';
+import type { Role } from '@/cms/permissions';
+import { initOrders } from './checkout/repository';
+import { OrderError } from './http';
+import { branchClause, type BranchScope } from './scope';
+import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
+import { sadadTxnSql } from './ledger';
+import { afterChange } from './write';
+import {
+  computeShiftSummary,
+  type ShiftOrderFact,
+  type ShiftSummary,
+  type ShiftTenderFact,
+} from './shift-math';
+
+export type ShiftRecord = {
+  id: string;
+  branchId: BranchId;
+  status: 'open' | 'closed';
+  openedAt: string;
+  openedBy: string;
+  openingFloatMinor: number;
+  closedAt: string | null;
+  closedBy: string | null;
+  countedCashMinor: number | null;
+  closeNote: string | null;
+  summary: ShiftSummary | null;
+};
+
+export type ShiftState = {
+  branchId: BranchId;
+  openShift: ShiftRecord | null;
+  previousClosingCashMinor: number | null;
+  preview: ShiftSummary | null;
+};
+
+const VALID_ORDER = "status NOT IN ('cancelled', 'refunded')";
+
+function resolveBranchId(scope: BranchScope, requested?: string): BranchId {
+  if (scope.kind === 'branch') {
+    if (requested && requested !== scope.branchId) throw new OrderError('FORBIDDEN', 403);
+    return scope.branchId;
+  }
+  const target = requested || BRANCHES[0]?.slug;
+  const match = BRANCHES.find((b) => b.slug === target);
+  if (!match) throw new OrderError('INVALID', 400);
+  return match.slug;
+}
+
+function rowToShift(row: DbRow): ShiftRecord {
+  const summaryRaw = typeof row.summary_json === 'string' && row.summary_json ? row.summary_json : null;
+  return {
+    id: String(row.id),
+    branchId: String(row.branch_id) as BranchId,
+    status: String(row.status) === 'closed' ? 'closed' : 'open',
+    openedAt: String(row.opened_at),
+    openedBy: String(row.opened_by),
+    openingFloatMinor: Number(row.opening_float_minor),
+    closedAt: row.closed_at == null ? null : String(row.closed_at),
+    closedBy: row.closed_by == null ? null : String(row.closed_by),
+    countedCashMinor: row.counted_cash_minor == null ? null : Number(row.counted_cash_minor),
+    closeNote: row.close_note == null ? null : String(row.close_note),
+    summary: summaryRaw ? JSON.parse(summaryRaw) as ShiftSummary : null,
+  };
+}
+
+async function loadWindowFacts(
+  executor: Pick<typeof db, 'execute'>,
+  branchId: BranchId,
+  fromIso: string,
+  toIso: string,
+): Promise<{ orders: ShiftOrderFact[]; tenders: ShiftTenderFact[] }> {
+  const orderRows = (await executor.execute({
+    sql: `SELECT o.id, o.order_number, o.payment_method, o.total_minor, o.paid_at,
+        (${sadadTxnSql('o.id')}) AS sadad_ref
+      FROM orders o
+      WHERE ${CMS_KITCHEN} AND o.branch_id=? AND ${NOT_VOIDED} AND ${VALID_ORDER}
+        AND o.paid_at IS NOT NULL AND o.paid_at>=? AND o.paid_at<=?
+      ORDER BY o.paid_at ASC, o.id ASC`,
+    args: [branchId, fromIso, toIso],
+  })).rows;
+
+  const orders: ShiftOrderFact[] = orderRows.map((row) => ({
+    id: String(row.id),
+    orderNumber: row.order_number == null ? null : Number(row.order_number),
+    paymentMethod: String(row.payment_method),
+    totalMinor: Number(row.total_minor),
+    paidAt: String(row.paid_at),
+    sadadReference: typeof row.sadad_ref === 'string' && row.sadad_ref ? row.sadad_ref : null,
+  }));
+
+  if (orders.length === 0) return { orders, tenders: [] };
+
+  const tenderRows = (await executor.execute({
+    sql: `SELECT order_id, kind, amount_minor FROM order_tenders
+      WHERE order_id IN (${orders.map(() => '?').join(',')})`,
+    args: orders.map((o) => o.id),
+  })).rows;
+
+  const tenders: ShiftTenderFact[] = tenderRows.map((row) => ({
+    orderId: String(row.order_id),
+    kind: String(row.kind) === 'card' ? 'card' : 'cash',
+    amountMinor: Number(row.amount_minor),
+  }));
+
+  return { orders, tenders };
+}
+
+export async function getShiftState(
+  scope: BranchScope,
+  branchId?: string,
+  now = new Date(),
+): Promise<ShiftState> {
+  await initOrders();
+  const branch = resolveBranchId(scope, branchId);
+
+  const [openRes, lastClosedRes] = await db.batch([
+    {
+      sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND status='open' LIMIT 1`,
+      args: [branch],
+    },
+    {
+      sql: `SELECT counted_cash_minor FROM cashier_shifts WHERE branch_id=? AND status='closed' ORDER BY closed_at DESC, id DESC LIMIT 1`,
+      args: [branch],
+    },
+  ], 'read');
+
+  const openShift = openRes.rows[0] ? rowToShift(openRes.rows[0]) : null;
+  const previousClosingCashMinor = lastClosedRes.rows[0]?.counted_cash_minor != null
+    ? Number(lastClosedRes.rows[0].counted_cash_minor)
+    : null;
+
+  if (!openShift) {
+    return { branchId: branch, openShift: null, previousClosingCashMinor, preview: null };
+  }
+
+  const facts = await loadWindowFacts(db, branch, openShift.openedAt, now.toISOString());
+  const preview = computeShiftSummary({
+    openingFloatMinor: openShift.openingFloatMinor,
+    countedCashMinor: null,
+    orders: facts.orders,
+    tenders: facts.tenders,
+  });
+
+  return { branchId: branch, openShift, previousClosingCashMinor, preview };
+}
+
+export async function openShift(
+  scope: BranchScope,
+  input: { branchId: string; openingFloatMinor: number },
+  ctx: AuditContext,
+  now = new Date(),
+): Promise<ShiftRecord> {
+  await initOrders();
+  const branch = resolveBranchId(scope, input.branchId);
+  if (!Number.isSafeInteger(input.openingFloatMinor) || input.openingFloatMinor < 0) {
+    throw new OrderError('INVALID', 400);
+  }
+  const id = `SH-${randomUUID()}`;
+  const at = now.toISOString();
+  const actor = ctx.actor ?? 'staff';
+
+  try {
+    await db.batch([
+      {
+        sql: `INSERT INTO cashier_shifts (id, branch_id, status, opened_at, opened_by, opening_float_minor)
+          VALUES (?, ?, 'open', ?, ?, ?)`,
+        args: [id, branch, at, actor, input.openingFloatMinor],
+      },
+      afterChange(auditInsert(ctx, {
+        action: 'shift.opened',
+        entityType: 'shift',
+        entityId: id,
+        label: branch,
+        diff: { branchId: branch, openingFloatMinor: input.openingFloatMinor },
+      })),
+    ], 'write');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (/unique/i.test(message)) throw new OrderError('SHIFT_ALREADY_OPEN', 409);
+    throw error;
+  }
+
+  return {
+    id,
+    branchId: branch,
+    status: 'open',
+    openedAt: at,
+    openedBy: actor,
+    openingFloatMinor: input.openingFloatMinor,
+    closedAt: null,
+    closedBy: null,
+    countedCashMinor: null,
+    closeNote: null,
+    summary: null,
+  };
+}
+
+export async function closeShift(
+  scope: BranchScope,
+  shiftId: string,
+  input: { countedCashMinor: number; note?: string },
+  ctx: AuditContext,
+  now = new Date(),
+): Promise<ShiftRecord> {
+  await initOrders();
+  if (!Number.isSafeInteger(input.countedCashMinor) || input.countedCashMinor < 0) {
+    throw new OrderError('INVALID', 400);
+  }
+  const branch = branchClause(scope);
+  const tx = await db.transaction('write');
+  let committed = false;
+  try {
+    const row = (await tx.execute({
+      sql: `SELECT * FROM cashier_shifts WHERE id=? AND ${branch.sql}`,
+      args: [shiftId, ...branch.args],
+    })).rows[0];
+    if (!row) throw new OrderError('NOT_FOUND', 404);
+    const shift = rowToShift(row);
+    if (shift.status !== 'open') throw new OrderError('SHIFT_ALREADY_CLOSED', 409);
+
+    const closedAt = now.toISOString();
+    const closedBy = ctx.actor ?? 'staff';
+    const note = input.note?.trim() ? input.note.trim() : null;
+
+    const facts = await loadWindowFacts(tx, shift.branchId, shift.openedAt, closedAt);
+    const summary = computeShiftSummary({
+      openingFloatMinor: shift.openingFloatMinor,
+      countedCashMinor: input.countedCashMinor,
+      orders: facts.orders,
+      tenders: facts.tenders,
+    });
+
+    const result = await tx.batch([
+      {
+        sql: `UPDATE cashier_shifts
+          SET status='closed', closed_at=?, closed_by=?, counted_cash_minor=?, close_note=?, summary_json=?
+          WHERE id=? AND status='open'`,
+        args: [closedAt, closedBy, input.countedCashMinor, note, JSON.stringify(summary), shiftId],
+      },
+      afterChange(auditInsert(ctx, {
+        action: 'shift.closed',
+        entityType: 'shift',
+        entityId: shiftId,
+        label: shift.branchId,
+        diff: {
+          branchId: shift.branchId,
+          orderCount: summary.orderCount,
+          cashMinor: summary.cashMinor,
+          cardMinor: summary.cardMinor,
+          sadadMinor: summary.sadadMinor,
+          expectedCashMinor: summary.expectedCashMinor,
+          countedCashMinor: input.countedCashMinor,
+          overShortMinor: summary.overShortMinor,
+        },
+      })),
+    ]);
+    if (result[0].rowsAffected !== 1) throw new OrderError('SHIFT_ALREADY_CLOSED', 409);
+    await tx.commit();
+    committed = true;
+
+    return {
+      ...shift,
+      status: 'closed',
+      closedAt,
+      closedBy,
+      countedCashMinor: input.countedCashMinor,
+      closeNote: note,
+      summary,
+    };
+  } finally {
+    if (!committed) await tx.rollback().catch(() => undefined);
+    tx.close();
+  }
+}
+
+/** Admin-only: list closed shifts (newest first). Staff cannot view shift history. */
+export async function listClosedShifts(
+  role: Role,
+  branchId?: BranchId,
+  limit = 30,
+): Promise<ShiftRecord[]> {
+  if (role !== 'admin') throw new OrderError('FORBIDDEN', 403);
+  await initOrders();
+  const sql = branchId
+    ? `SELECT * FROM cashier_shifts WHERE status='closed' AND branch_id=? ORDER BY closed_at DESC, id DESC LIMIT ?`
+    : `SELECT * FROM cashier_shifts WHERE status='closed' ORDER BY closed_at DESC, id DESC LIMIT ?`;
+  const args = branchId ? [branchId, limit] : [limit];
+  const rows = (await db.execute({ sql, args })).rows;
+  return rows.map(rowToShift);
+}
+
+/** Admin-only: read one closed shift report by ID. Staff get 403. */
+export async function getClosedShift(role: Role, shiftId: string): Promise<ShiftRecord> {
+  if (role !== 'admin') throw new OrderError('FORBIDDEN', 403);
+  await initOrders();
+  const row = (await db.execute({
+    sql: `SELECT * FROM cashier_shifts WHERE id=? AND status='closed'`,
+    args: [shiftId],
+  })).rows[0];
+  if (!row) throw new OrderError('NOT_FOUND', 404);
+  return rowToShift(row);
+}
