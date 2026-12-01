@@ -438,22 +438,22 @@ test('print claim and confirm change no non-print order field', async () => {
   assert.deepEqual(changedOrderColumns(before, claimed), ['print_claim_id', 'print_claimed_at']);
   await printing.confirmPrint(admin, order.id, claim.claimId, ctx);
   const confirmed = await row(order.id);
-  assert.deepEqual(changedOrderColumns(claimed, confirmed).filter((key) => !['print_claim_id', 'print_claimed_at', 'print_count', 'printed_at'].includes(key)), []);
+  assert.deepEqual(changedOrderColumns(claimed, confirmed).filter((key) => !['print_claim_id', 'print_claimed_at', 'print_count', 'printed_at', 'last_printed_at'].includes(key)), []);
   assert.equal(confirmed.status, claimed.status);
   assert.equal(confirmed.updated_at, claimed.updated_at);
   assert.equal(confirmed.created_at, claimed.created_at);
   assert.equal(confirmed.snapshot, claimed.snapshot);
 });
 
-test('expired auto claim is never auto-printed again but can be printed manually', async () => {
+test('expired auto claim re-enters the auto-print queue once stale', async () => {
   const order = await place();
   await accept(order.id);
   const at = new Date('2026-10-23T18:00:00Z');
   await printing.claimPrint(admin, order.id, 'auto', at);
+  await rejected(printing.claimPrint(admin, order.id, 'auto', new Date(at.getTime() + 60 * 1000)), 'PRINT_IN_PROGRESS');
   const later = new Date(at.getTime() + 3 * 60 * 1000);
-  await rejected(printing.claimPrint(admin, order.id, 'auto', later), 'ALREADY_PRINTED');
-  const manual = await printing.claimPrint(admin, order.id, 'manual', later);
-  assert.ok(manual.claimId);
+  const reclaimed = await printing.claimPrint(admin, order.id, 'auto', later);
+  assert.ok(reclaimed.claimId);
 });
 
 test('ticket lines and total match the order snapshot after the menu price changes', async () => {

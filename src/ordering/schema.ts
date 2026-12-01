@@ -190,3 +190,8 @@ export const PAYMENT_EVENTS_SQL = [
   `CREATE INDEX IF NOT EXISTS payment_events_order ON payment_events(order_id, recorded_at)`,
   `CREATE INDEX IF NOT EXISTS payment_attempts_order ON payment_attempts(order_id)`,
 ];
+
+/** Keep identical to db/migrations/0016_amended_print.sql. */
+export const AMENDED_PRINT_SQL = [
+  `ALTER TABLE orders ADD COLUMN last_printed_at TEXT`,
+];

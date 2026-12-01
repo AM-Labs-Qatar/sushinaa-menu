@@ -11,6 +11,7 @@ import { StatusBadge } from './StatusBadge';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 import { createOrderPoller } from './order-poller';
+import { createOrderSoundController, type OrderSoundController } from './order-sound';
 import { printTicket } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { formatQatarDateTime } from '@/lib/datetime';
@@ -19,40 +20,41 @@ import { qatarDate } from '@/ordering/operations-calendar';
 import type { OrderIntent } from './Dashboard';
 import { HISTORY_DISPLAY_DAYS, historyEarliestDate, historyLatestDate, historyRangeAllowed } from '@/ordering/history-window';
 
-type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[]};
+type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;amendedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[];amendedAutoPrint?:OrderSummary[];amendedPendingCount?:number};
+type PrintJob={id:string;mode:'auto'|'amended';key:string};
 const AUTO_PRINT='sushinaa-auto-print';
 type Props={active:boolean;onUnread:(n:number)=>void;role:Role;menu:MenuData;branch?:string;view?:'active'|'history'|'voided';intent?:OrderIntent&{key?:number};approvalToken?:string};
 export function Orders({active,onUnread,role,menu,branch='',view='active',intent={},approvalToken}:Props){
   const router=useRouter();const {lang}=useLocale();const text=(en:string,ar:string)=>lang==='ar'?ar:en;
-  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(false),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null);
-  const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),unread=useRef(0),audio=useRef<HTMLAudioElement|null>(null),arrivedAudio=useRef<HTMLAudioElement|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
-  const autoRef=useRef(false),seen=useRef(new Set<string>()),queue=useRef<string[]>([]),draining=useRef(false),pendingAuto=useRef<OrderSummary[]>([]),drainRef=useRef<()=>void>(()=>{});
+  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(false),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
+  const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
+  const autoRef=useRef(false),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
   useEffect(()=>{soundRef.current=sound;},[sound]);
   useEffect(()=>{autoRef.current=autoPrint;},[autoPrint]);
   useEffect(()=>{viewRef.current=view;},[view]);
   useEffect(()=>{
-    const chime=new Audio('/order-chime.wav');chime.preload='auto';audio.current=chime;
-    const arrived=new Audio('/arrived-chime.wav');arrived.preload='auto';arrivedAudio.current=arrived;
+    const chime=new Audio('/order-chime.wav');chime.preload='auto';
+    const arrived=new Audio('/arrived-chime.wav');arrived.preload='auto';
+    const amended=new Audio('/order-amended-ringtone.wav');amended.preload='auto';
+    const controller=createOrderSoundController({newOrder:chime,arrived,amended});
+    soundCtrl.current=controller;
     const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)==='true');}catch{/* Optional preference. */}},0);
     const unlock=()=>{
       if(!soundRef.current)return;
-      for(const clip of [chime,arrived]){
-        if(!clip.paused)continue;
-        clip.muted=true;void clip.play().then(()=>{clip.pause();clip.currentTime=0;clip.muted=false;}).catch(()=>{clip.muted=false;});
-      }
+      controller.unlock();
       document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);
     };
     document.addEventListener('pointerdown',unlock,true);document.addEventListener('keydown',unlock,true);
-    return()=>{clearTimeout(timer);chime.pause();arrived.pause();document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);};
+    return()=>{clearTimeout(timer);controller.dispose();soundCtrl.current=null;document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);};
   },[]);
   const refresh=useCallback(()=>setRevision(v=>v+1),[]);
-  const enqueue=useCallback((rows:OrderSummary[])=>{
-    pendingAuto.current=rows;
+  const enqueue=useCallback((jobs:PrintJob[])=>{
+    pendingAuto.current=jobs;
     if(!autoRef.current)return;
-    for(const row of rows){
-      if(seen.current.has(row.id)||queue.current.includes(row.id))continue;
-      queue.current.push(row.id);
+    for(const job of jobs){
+      if(seen.current.has(job.key)||queue.current.some(item=>item.key===job.key))continue;
+      queue.current.push(job);
     }
     drainRef.current();
   },[]);
@@ -62,18 +64,18 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     let printed=0;
     try{
       while(autoRef.current&&queue.current.length){
-        const id=queue.current.shift()!;
+        const job=queue.current.shift()!;
         let claim:Response;
-        try{claim=await fetch(`/api/staff/orders/${id}/print`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'auto'})});}
+        try{claim=await fetch(`/api/staff/orders/${job.id}/print`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:job.mode})});}
         catch{continue;}
-        if(claim.ok||claim.status===404||claim.status===409)seen.current.add(id);
+        if(claim.status===404||claim.status===409)seen.current.add(job.key);
         if(!claim.ok)continue;
         const {claimId}=await claim.json() as {claimId:string};
         try{
-          await printTicket(id);
-          const done=await fetch(`/api/staff/orders/${id}/print/done`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claimId})});
-          if(done.ok)printed+=1;
-        }catch{/* A timed-out print leaves the claim to expire. */}
+          await printTicket(job.id);
+          const done=await fetch(`/api/staff/orders/${job.id}/print/done`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claimId})});
+          if(done.ok){seen.current.add(job.key);printed+=1;}
+        }catch{/* A timed-out print leaves the claim to expire so a later poll can retry it. */}
       }
     }finally{draining.current=false;}
     if(printed)refresh();
@@ -81,23 +83,33 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   useEffect(()=>{drainRef.current=()=>{void drain();};},[drain]);
   useEffect(()=>{if(autoPrint)enqueue(pendingAuto.current);},[autoPrint,enqueue]);
   useEffect(()=>{let live=true,initial=true;const controller=new AbortController();
-    // Keep polling while this tab is open but unfocused so arrival/new-order chimes still fire.
+    // Keep polling while this tab is open but unfocused so arrival/new-order/edit alerts still fire.
     const poller=createOrderPoller({hidden:()=>false,onUnauthorized:()=>router.push('/admin/login'),poll:async()=>{
     try{
       const params=new URLSearchParams(latest.current?{since:latest.current}:{limit:'1'});
       if(arrivedCursor.current)params.set('arrivedSince',arrivedCursor.current);
+      if(amendedCursor.current)params.set('amendedSince',amendedCursor.current);
       const r=await fetch(`/api/admin/orders?${params}`,{cache:'no-store',signal:controller.signal});if(r.status===401)return 'unauthorized';const body:List=await r.json();if(!r.ok)throw Error('Unavailable');if(!live)return 'ok';setPaused(false);setLastOk(new Date().toISOString());
+      setAmendedPending(body.amendedPendingCount??0);
       const arrived=initial?0:(body.arrivedCount??0);
+      const amended=initial?0:(body.amendedCount??0);
       let newOrders=0;
       if(body.rows.length){newOrders=initial?0:latest.current?body.newCount:body.rows.length;latest.current=body.rows[0].id;if(newOrders&&!activeRef.current){unread.current+=newOrders;onUnread(unread.current);}}
       if(soundRef.current){
-        if(arrived)void arrivedAudio.current?.play().catch(()=>{});
-        else if(newOrders)void audio.current?.play().catch(()=>{});
+        if(amended)soundCtrl.current?.playAmended();
+        else if(arrived)soundCtrl.current?.playArrived();
+        else if(newOrders)soundCtrl.current?.playNewOrder();
       }
       if(!initial&&activeRef.current&&viewRef.current==='active')setRevision(v=>v+1);
-      arrivedCursor.current=new Date().toISOString();
+      const nowIso=new Date().toISOString();
+      arrivedCursor.current=nowIso;
+      amendedCursor.current=nowIso;
       initial=false;
-      enqueue(body.autoPrint??[]);
+      const jobs:PrintJob[]=[
+        ...(body.autoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'auto',key:`auto:${row.id}`})),
+        ...(body.amendedAutoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'amended',key:`amended:${row.id}:${row.amendedAt??''}`})),
+      ];
+      enqueue(jobs);
       return 'ok';
     }catch{if(live)setPaused(true);return 'fail';}
   }});void poller.start();
@@ -106,7 +118,8 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
     {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}
-    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} approvalToken={approvalToken} sound={sound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)void audio.current?.play().catch(()=>{});}}/>
+    {view==='active'&&amendedPending>0&&<div className="ops-order-tools"><div className="ops-connection is-paused ops-amended-alert" role="alert"><span className="ops-live-dot"/>{amendedPending===1?text('1 amended order waiting to print','طلب معدّل واحد بانتظار الطباعة'):text(`${amendedPending} amended orders waiting to print`,`${amendedPending} طلبات معدّلة بانتظار الطباعة`)}</div></div>}
+    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} approvalToken={approvalToken} sound={sound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)soundCtrl.current?.playNewOrder();}}/>
   </section>;
 }
 function historyDate(offset=0){return qatarDate(new Date(Date.now()+offset*86400000));}

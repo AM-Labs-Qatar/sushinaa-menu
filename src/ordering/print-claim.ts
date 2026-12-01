@@ -16,8 +16,30 @@ export function autoClaimSetSql() {
   return `print_claim_id=?, print_claimed_at=?`;
 }
 
+/**
+ * Initial auto-print predicate: unprinted, printable, inside the auto-print
+ * window, and either unclaimed or holding a stale claim from a tab that died
+ * mid-print. Parameters: [staleIso, windowCutoffIso].
+ */
 export function autoClaimPredicate(printableSql: string) {
-  return `${NOT_VOIDED} AND print_count=0 AND print_claimed_at IS NULL AND ${printableSql} AND COALESCE(paid_at, created_at)>=?`;
+  return `${NOT_VOIDED} AND print_count=0 AND (print_claimed_at IS NULL OR print_claimed_at<=?) AND ${printableSql} AND COALESCE(paid_at, created_at)>=?`;
+}
+
+/**
+ * Amended-order waiting predicate: already printed, edited since its last
+ * confirmed print, still active and printable (before collected or cancelled),
+ * and amended inside the auto-print window. Parameter: [windowCutoffIso].
+ */
+export function amendedWaitingPredicate(activePrintableSql: string) {
+  return `${NOT_VOIDED} AND print_count>0 AND amended_at IS NOT NULL AND amended_at>COALESCE(last_printed_at, printed_at, '') AND ${activePrintableSql} AND amended_at>=?`;
+}
+
+/**
+ * Amended auto-print claim predicate: waiting for amended reprint and either
+ * unclaimed or holding a stale claim. Parameters: [staleIso, windowCutoffIso].
+ */
+export function amendedAutoClaimPredicate(activePrintableSql: string) {
+  return `${NOT_VOIDED} AND print_count>0 AND amended_at IS NOT NULL AND amended_at>COALESCE(last_printed_at, printed_at, '') AND (print_claimed_at IS NULL OR print_claimed_at<=?) AND ${activePrintableSql} AND amended_at>=?`;
 }
 
 export function manualClaimPredicate(printableSql: string) {
@@ -28,8 +50,14 @@ export function reprintClaimPredicate(printableSql: string) {
   return `${NOT_VOIDED} AND printed_at IS NOT NULL AND ${printableSql} AND (print_claimed_at IS NULL OR print_claimed_at<=?)`;
 }
 
+/**
+ * Confirm a claimed print. Setting last_printed_at to the claim timestamp
+ * ensures any edit arriving while the ticket was printing still triggers a
+ * follow-up amended reprint, while rapid edits before the claim coalesce.
+ * Parameters: [confirmedAtIso, confirmedAtIso].
+ */
 export function confirmPrintSetSql() {
-  return `printed_at=COALESCE(printed_at, ?), print_count=print_count+1, print_claim_id=NULL, print_claimed_at=NULL`;
+  return `printed_at=COALESCE(printed_at, ?), last_printed_at=COALESCE(print_claimed_at, ?), print_count=print_count+1, print_claim_id=NULL, print_claimed_at=NULL`;
 }
 
 export function claimStillLive(claimedAtMs: number, nowMs: number, claimMs: number) {
