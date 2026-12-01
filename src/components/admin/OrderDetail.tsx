@@ -24,7 +24,7 @@ import type { Dish } from '@/catalog/types';
 import { printTicket } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
-import { cancellationReasons, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
+import { cancellationReasons, voidNeedsRefundAttestation, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 
@@ -96,10 +96,11 @@ function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, bu
   const typedPercent = side === 'cash' ? shares?.cashPercent : shares?.cardPercent;
   const restPercent = side === 'cash' ? shares?.cardPercent : shares?.cashPercent;
   const restMinor = parse?.ok ? (side === 'cash' ? parse.cardMinor : parse.cashMinor) : totalMinor;
+  const halfMajor = totalMinor >= 2 ? (Math.floor(totalMinor / 2) / 100).toFixed(2) : '';
   return (
     <div className="staff-tender-split">
       <div className="staff-tender-split-by">
-        <span>{text('Split by', 'التقسيم حسب')}</span>
+        <span>{text('Enter amount for', 'أدخل المبلغ لـ')}</span>
         <div className="staff-tender-modes" role="group" aria-label={text('Split by', 'التقسيم حسب')}>
           <button type="button" className="is-cash" disabled={busy} aria-pressed={side === 'cash'} onClick={() => onSideChange('cash')}>{text('Cash', 'نقد')}</button>
           <button type="button" className="is-card" disabled={busy} aria-pressed={side === 'card'} onClick={() => onSideChange('card')}>{text('Card', 'بطاقة')}</button>
@@ -117,16 +118,32 @@ function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, bu
             aria-describedby={hint ? `${idPrefix}-hint` : `${idPrefix}-card`}
             onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
           />
+          {halfMajor && (
+            <button type="button" className="staff-tender-split-half" disabled={busy} onClick={() => onChange(halfMajor)}>
+              50 / 50
+            </button>
+          )}
           {shares && <span className="staff-tender-split-pct" dir="ltr">({typedPercent})</span>}
         </span>
       </label>
-      {hint
-        ? <p id={`${idPrefix}-hint`} className="staff-tender-split-error" role="alert">{hint}</p>
-        : <p id={`${idPrefix}-card`} className="staff-tender-split-card">
-            {side === 'cash' ? text('Card', 'بطاقة') : text('Cash', 'نقد')}{' '}
-            <bdi dir="ltr">{formatMinor(restMinor, lang)}</bdi>
-            {shares && <>{' '}<bdi dir="ltr">({restPercent})</bdi></>}
-          </p>}
+      {hint ? (
+        <p id={`${idPrefix}-hint`} className="staff-tender-split-error" role="alert">{hint}</p>
+      ) : parse?.ok && shares ? (
+        <div id={`${idPrefix}-card`} className="staff-tender-split-summary">
+          <span className="ops-pay-badge is-cash">
+            {text('Cash', 'نقد')} <bdi dir="ltr">{formatMinor(parse.cashMinor, lang)} ({shares.cashPercent})</bdi>
+          </span>
+          <span className="ops-pay-badge is-card">
+            {text('Card', 'بطاقة')} <bdi dir="ltr">{formatMinor(parse.cardMinor, lang)} ({shares.cardPercent})</bdi>
+          </span>
+        </div>
+      ) : (
+        <p id={`${idPrefix}-card`} className="staff-tender-split-card">
+          {side === 'cash' ? text('Remaining on Card:', 'المتبقي على البطاقة:') : text('Remaining in Cash:', 'المتبقي نقداً:')}{' '}
+          <bdi dir="ltr">{formatMinor(restMinor, lang)}</bdi>
+          {shares && <>{' '}<bdi dir="ltr">({restPercent})</bdi></>}
+        </p>
+      )}
     </div>
   );
 }
@@ -346,7 +363,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   async function voidInvoice() {
     if (!data || busy) return;
     if (voidReason === 'other' && !voidNote.trim()) { setError('UPDATE_FAILED'); return; }
-    const needsRefundAttestation = data.paymentMethod === 'sadad' && Boolean(data.paidAt) && data.status !== 'refunded';
+    const needsRefundAttestation = voidNeedsRefundAttestation(data);
     if (needsRefundAttestation && !voidRefundHandled) { setError('REFUND_REQUIRED'); return; }
     setBusy(true); setError('');
     try {
@@ -392,7 +409,18 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
         </div>
         <p className="ops-detail-sub">{[branchName,timingLine].filter(Boolean).join(' · ')}</p>
         {data.arrivedAt && <p className="ops-arrived-banner" role="status">{text('Customer has arrived for pickup', 'وصل العميل للاستلام')}</p>}
-        {data.voidedAt && <p className="staff-void-banner" role="status">{text('Voided', 'ملغاة')}{` · ${voidReasons[data.voidReason as keyof typeof voidReasons] || data.voidReason || ''}`}{data.voidNote ? ` · ${data.voidNote}` : ''}{` · ${formatQatarDateTime(data.voidedAt)}`}</p>}
+        {data.voidedAt && (
+          <div className="staff-void-banner" role="status">
+            <div className="staff-void-banner-head">
+              <span>{text('Voided invoice', 'فاتورة ملغاة')}</span>
+            </div>
+            <p className="staff-void-banner-meta">
+              <span><strong>{text('Reason:', 'السبب:')}</strong> {voidReasons[data.voidReason as keyof typeof voidReasons] || data.voidReason || ''}</span>
+              {data.voidNote && <span><strong>{text('Note:', 'ملاحظة:')}</strong> {data.voidNote}</span>}
+              <span><strong>{text('Date:', 'التاريخ:')}</strong> {formatQatarDateTime(data.voidedAt)}</span>
+            </p>
+          </div>
+        )}
       </header>
       <section className="kitchen-actions-band ops-detail-actions-top" aria-label={text('Actions', 'إجراءات')}>
         <div className="staff-action-bar">
@@ -422,7 +450,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                 </div>
                 {data.totalMinor === 0 ? (
                   <div className="staff-tender-modes">
-                    <button type="button" className="staff-tender-pay" disabled={busy} onClick={() => void collectWithTender([])}>{text('Collect · nothing due', 'تحصيل · لا مستحق')}</button>
+                    <button type="button" className="staff-tender-pay" disabled={busy} onClick={() => void collectWithTender([])}>{text('Collect (nothing due)', 'تحصيل (لا مستحق)')}</button>
                     <button type="button" disabled={busy} onClick={() => setTenderOpen(false)}>{text('Back', 'رجوع')}</button>
                   </div>
                 ) : (
@@ -467,15 +495,19 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                     {(tenderMode === 'card' || tenderMode === 'split') && (
                       <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={cardLast4} disabled={busy} onChange={setCardLast4} />
                     )}
-                    <p className="staff-tender-confirm-line">
-                      <span dir="ltr">#{formatOrderNumber(data.orderNumber)}</span>{' · '}
-                      <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>{' · '}
-                      {tenderMode === 'cash' ? text('Cash', 'نقد') : tenderMode === 'card' ? text('Card', 'بطاقة') : text('Split', 'تقسيم')}
-                      {tenderMode === 'split' && splitParse?.ok && <>
-                        {' · '}{text('Cash', 'نقد')}{' '}<span dir="ltr">{formatMinor(splitParse.cashMinor, lang)}</span>
-                        {' · '}{text('Card', 'بطاقة')}{' '}<span dir="ltr">{formatMinor(splitParse.cardMinor, lang)}</span>
-                      </>}
-                    </p>
+                    <div className="staff-tender-confirm-line">
+                      <span dir="ltr">#{formatOrderNumber(data.orderNumber)}</span>
+                      <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
+                      <span className={`ops-pay-badge ${tenderMode === 'cash' ? 'is-cash' : tenderMode === 'card' ? 'is-card' : 'is-split'}`}>
+                        {tenderMode === 'cash' ? text('Cash', 'نقد') : tenderMode === 'card' ? text('Card', 'بطاقة') : text('Split', 'تقسيم')}
+                      </span>
+                      {tenderMode === 'split' && splitParse?.ok && splitShares && (
+                        <>
+                          <span>{text('Cash', 'نقد')} <bdi dir="ltr">{formatMinor(splitParse.cashMinor, lang)} ({splitShares.cashPercent})</bdi></span>
+                          <span>{text('Card', 'بطاقة')} <bdi dir="ltr">{formatMinor(splitParse.cardMinor, lang)} ({splitShares.cardPercent})</bdi></span>
+                        </>
+                      )}
+                    </div>
                     <div className="staff-tender-modes">
                       <button type="button" className="staff-tender-pay" disabled={busy || !tendersForCollect()} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
                       <button type="button" disabled={busy} onClick={() => setTenderOpen(false)}>{text('Back', 'رجوع')}</button>
@@ -608,8 +640,8 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
             <label className="staff-tender-reason">{text('Note', 'ملاحظة')}
               <input value={voidNote} maxLength={200} disabled={busy} placeholder={text('Why is this invoice being voided?', 'لماذا يتم إلغاء هذه الفاتورة؟')} onChange={(e) => setVoidNote(e.target.value)} />
             </label>
-            {data.paymentMethod === 'sadad' && data.paidAt && data.status !== 'refunded' && <label className="staff-tender-reason"><input type="checkbox" checked={voidRefundHandled} disabled={busy} onChange={(e) => setVoidRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
-            <div className="admin-actions"><button className="danger" disabled={busy || (voidReason === 'other' && !voidNote.trim()) || (data.paymentMethod === 'sadad' && Boolean(data.paidAt) && data.status !== 'refunded' && !voidRefundHandled)} type="submit">{text('Confirm void', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setVoiding(false)}>{t.close}</button></div>
+            {voidNeedsRefundAttestation(data) && <label className="staff-tender-reason"><input type="checkbox" checked={voidRefundHandled} disabled={busy} onChange={(e) => setVoidRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
+            <div className="admin-actions"><button className="danger" disabled={busy || (voidReason === 'other' && !voidNote.trim()) || (voidNeedsRefundAttestation(data) && !voidRefundHandled)} type="submit">{text('Confirm void', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setVoiding(false)}>{t.close}</button></div>
           </form>}
           <details className="staff-history"><summary>{text('Order history', 'سجل الطلب')}</summary><ol>{data.history.map((h,i) => <li key={i}><time>{formatQatarDateTime(h.at)}</time> · {staffLabels[staffStatus(h.to)][lang]}{h.reason && ` · ${reasons[h.reason as keyof typeof reasons] || h.reason}`}</li>)}</ol></details>
         </section>

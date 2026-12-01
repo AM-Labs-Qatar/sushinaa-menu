@@ -67,7 +67,7 @@ test('a 100% discount at collection brings the amount due to 0 and collects with
   await panel.getByRole('button', { name: 'Apply discount' }).click();
   await expect(due).toHaveText(/0\.00/);
 
-  await panel.getByRole('button', { name: /Collect · nothing due/ }).click();
+  await panel.getByRole('button', { name: /Collect \(nothing due\)/ }).click();
   await expect(panel).toBeHidden({ timeout: 25000 });
   await expect(page.locator(`[data-order-id="${order.id}"]`)).toBeHidden({ timeout: 25000 });
 });

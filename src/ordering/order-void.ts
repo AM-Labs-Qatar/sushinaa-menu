@@ -5,7 +5,7 @@ import type { Role } from "@/cms/permissions";
 import { OrderError } from "./http";
 import { initOrders } from "./checkout/repository";
 import type { VoidOrderInput, VoidReasonCode } from "./contracts";
-import { voidReasonCodes } from "./contracts";
+import { voidNeedsRefundAttestation, voidReasonCodes } from "./contracts";
 import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
 import { afterChange } from "./write";
@@ -85,7 +85,7 @@ export async function voidOrder(
   if (String(current.status) === "cancelled") throw new OrderError("INVALID", 409);
   const paidAt = typeof current.paid_at === "string" ? current.paid_at : null;
   const refundHandled = input.refundHandled === true;
-  if (String(current.payment_method) === "sadad" && paidAt && String(current.status) !== "refunded" && !refundHandled) {
+  if (voidNeedsRefundAttestation({ paymentMethod: String(current.payment_method), paidAt, status: String(current.status) }) && !refundHandled) {
     throw new OrderError("REFUND_REQUIRED", 409);
   }
   const result = await db.batch(

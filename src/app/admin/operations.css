@@ -413,10 +413,13 @@
 
 /* Cashier shifts (open / close of day) */
 .ops-shifts { display: grid; gap: var(--space-18); }
-.ops-shift-toolbar { display: flex; align-items: center; gap: var(--space-12); }
+.ops-shift-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); }
 .ops-shift-branch-pick { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-13); }
+.ops-shift-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.ops-shift-head-row h2 { margin: 0; }
 .ops-shift-form { display: grid; gap: var(--space-14); }
 .ops-shift-meta { margin: 0; font-size: var(--text-12); color: var(--admin-c-a1998d); }
+.ops-shift-meta-row { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); margin: 0; font-size: var(--text-12); color: var(--admin-c-a1998d); }
 .ops-shift-actions { display: flex; gap: var(--space-8); flex-wrap: wrap; }
 .ops-shift-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-12); margin: 0; }
 .ops-shift-grid dt { font-size: var(--text-11); color: var(--admin-c-a1998d); margin-bottom: var(--space-3); }
@@ -425,7 +428,12 @@
 .ops-shift-report-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-12); flex-wrap: wrap; }
 .ops-shift-section { display: grid; gap: var(--space-10); padding-top: var(--space-12); border-top: 1px solid var(--admin-c-e8e1d7); }
 .ops-shift-section h3 { margin: 0; font-size: var(--text-14); }
+.ops-shift-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .ops-shift-table { width: 100%; border-collapse: collapse; font-size: var(--text-12); }
-.ops-shift-table th, .ops-shift-table td { text-align: start; padding: var(--space-8); border-bottom: 1px solid var(--admin-c-e8e1d7); }
+.ops-shift-table th, .ops-shift-table td { text-align: start; padding: var(--space-8); border-bottom: 1px solid var(--admin-c-e8e1d7); white-space: nowrap; }
 .ops-shift-just-closed { display: grid; gap: var(--space-10); }
 .ops-shift-note { margin: 0; font-size: var(--text-12); }
+@media (max-width: 520px) {
+  .ops-shift-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-10); }
+  .ops-shift-actions button { flex: 1; min-height: 44px; }
+}

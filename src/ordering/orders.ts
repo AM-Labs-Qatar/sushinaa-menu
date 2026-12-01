@@ -70,6 +70,7 @@ const activePrintableSql = statusInSql(activePrintableStatuses);
 /** Last kitchen status change; falls back to paid/created for rows without audit. */
 const STATUS_AT_SQL = `COALESCE((SELECT MAX(at) FROM audit WHERE entity_type='order' AND entity_id=orders.id AND action='order.status'),paid_at,created_at)`;
 const LIVE_SORT_SQL = 'COALESCE(paid_at, created_at)';
+const SUMMARY_COLUMNS = 'id,branch_id,status,payment_method,paid_at,total_minor,created_at,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,amended_at,customer_arrived_at,order_surface,created_by';
 
 export function summary(row: DbRow): OrderSummary {
   const name = typeof row.customer_name === 'string' && row.customer_name ? String(row.customer_name) : '—';
@@ -161,7 +162,7 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   // Live + history both newest-first. Live uses kitchen arrival (paid/created); history uses last status change; voided uses void time.
   const orderBy = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : LIVE_SORT_SQL;
   const rows = await db.execute({
-    sql: `SELECT id,branch_id,status,payment_method,paid_at,total_minor,created_at,updated_at,snapshot,instructions,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,amended_at,customer_arrived_at,order_surface,created_by,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
+    sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
     args: [...branch.args, ...args, query.limit + 1, (page - 1) * query.limit],
   });
   const count = followCursor ? Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM orders WHERE ${branch.sql} AND ${predicate}`, args: [...branch.args, ...args] })).rows[0].n) : 0;
@@ -181,13 +182,13 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   const stale = new Date(nowMs - PRINT_CLAIM_MS).toISOString();
   const cutoff = new Date(nowMs - AUTO_PRINT_WINDOW_MS).toISOString();
   const autoPrint = (await db.execute({
-    sql: `SELECT id,branch_id,status,payment_method,paid_at,total_minor,created_at,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,amended_at,customer_arrived_at,order_surface,created_by
+    sql: `SELECT ${SUMMARY_COLUMNS}
       FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${autoClaimPredicate(printableSql)}
       ORDER BY ${LIVE_SORT_SQL}, id`,
     args: [...branch.args, stale, cutoff],
   })).rows.map(row => summary(row));
   const amendedAutoPrint = (await db.execute({
-    sql: `SELECT id,branch_id,status,payment_method,paid_at,total_minor,created_at,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,amended_at,customer_arrived_at,order_surface,created_by
+    sql: `SELECT ${SUMMARY_COLUMNS}
       FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedAutoClaimPredicate(activePrintableSql)}
       ORDER BY amended_at, id`,
     args: [...branch.args, stale, cutoff],

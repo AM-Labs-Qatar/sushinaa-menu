@@ -32,6 +32,7 @@ export type TicketLine = {
 export type TicketGroup = { name: string; lines: TicketLine[] };
 export type TicketModel = {
   branchName: string;
+  branchPhone: string | null;
   orderNumber: string;
   id: string;
   placed: string;
@@ -201,6 +202,7 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
       : nationalPhone(String(row.customer_phone ?? ''));
   return {
     branchName: snapshot.branchName || 'Sushinaa',
+    branchPhone: receiptBranchPhone(String(row.branch_id)),
     orderNumber: formatOrderNumber(row.order_number == null ? '' : Number(row.order_number)),
     id: String(row.id),
     placed: qatarTime(String(row.created_at)),
