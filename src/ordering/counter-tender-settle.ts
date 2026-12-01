@@ -24,11 +24,13 @@ export function counterTenderSettlementStatements(
       sql: `UPDATE orders SET paid_at=COALESCE(paid_at, ?), payment_method=? WHERE id=? AND payment_method=? AND changes()=1`,
       args: [at, method, orderId, COUNTER_PENDING],
     },
-    ...tenders.map((line) => ({
-      sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, created_at)
+    ...tenders
+      .filter((line) => line.kind === "cash" || line.kind === "card")
+      .map((line) => ({
+        sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, created_at)
         SELECT ?,?,?,?,?,? WHERE changes()=1`,
-      args: [randomUUID(), orderId, line.kind, line.amountMinor, line.cardLast4 ?? null, at] as (string | number | null)[],
-    })),
+        args: [randomUUID(), orderId, line.kind, line.amountMinor, line.cardLast4 ?? null, at] as (string | number | null)[],
+      })),
     { sql: "INSERT OR IGNORE INTO order_outbox (id,order_id,event,created_at) SELECT ?,?,'order.paid',? WHERE changes()=1", args: [randomUUID(), orderId, at] },
     { sql: "INSERT OR IGNORE INTO order_events (id,order_id,provider_event,type,created_at) SELECT ?,?,?,?,? WHERE changes()=1", args: [randomUUID(), orderId, `counter:${orderId}`, "counter.paid", at] },
     markAttemptPaidStatement(orderId, at),

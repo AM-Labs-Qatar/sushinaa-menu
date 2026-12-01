@@ -227,9 +227,13 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
   const { storedEdits } = await import('./order-edits');
   const projected = applyEdits(linesFromSnapshot(snapshot.lines ?? []), await storedEdits(id));
   const meta = await orderEditMeta(id);
-  const tenders = await orderTenders(id);
+  const rawTenders = await orderTenders(id);
   const paymentMethod = String(row.payment_method);
   const paidAt = nullable(row.paid_at);
+  const totalMinor = Number(row.total_minor);
+  const tenders = paymentMethod === 'sadad_app' && paidAt && rawTenders.length === 0 && totalMinor > 0
+    ? [{ kind: 'sadad_app' as const, amountMinor: totalMinor }]
+    : rawTenders;
   return { ...summary(row), brandId, contactRevealed: true, snapshot, amendedAt: nullable(row.amended_at), originalTotalMinor: Number(snapshot.totalMinor ?? row.total_minor), currentLines: projected.lines, discounts: projected.discounts, edits: meta.edits, owedBackMinor: meta.owedBackMinor,
     adjustments: meta.adjustments, tenders, tendersRequired: tendersRequiredForCollect(paymentMethod, paidAt),
     customer: { name: text(row.customer_name), phone: text(row.customer_phone),

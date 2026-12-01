@@ -289,3 +289,30 @@ test('correction with a card line missing the last 4 digits returns 400', async 
   assert.deepEqual(await response.json(), { code: 'INVALID_TENDER' });
   assert.deepEqual(await tenderRows(placed.id), [{ kind: 'cash', amountMinor: unit }]);
 });
+
+test('admin corrects cash to sadad_app and back to card atomically', async () => {
+  const placed = await place('CORR9');
+  await collectCash(placed.id);
+  const toSadad = await correct(placed.id, {
+    tenders: [{ kind: 'sadad_app', amountMinor: unit }],
+    reason: 'Customer paid on Sadad POS',
+  });
+  assert.equal(toSadad.status, 200, JSON.stringify(await toSadad.json()));
+  assert.equal(String((await orderRow(placed.id)).payment_method), 'sadad_app');
+  assert.deepEqual(await tenderRows(placed.id), []);
+
+  // No-op sadad_app -> sadad_app is rejected
+  const noop = await correct(placed.id, {
+    tenders: [{ kind: 'sadad_app', amountMinor: unit }],
+    reason: 'same method',
+  });
+  assert.equal(noop.status, 400);
+
+  const toCard = await correct(placed.id, {
+    tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '4242' }],
+    reason: 'Actually tapped card machine',
+  });
+  assert.equal(toCard.status, 200, JSON.stringify(await toCard.json()));
+  assert.equal(String((await orderRow(placed.id)).payment_method), 'card');
+  assert.deepEqual(await tenderRows(placed.id), [{ kind: 'card', amountMinor: unit, cardLast4: '4242' }]);
+});

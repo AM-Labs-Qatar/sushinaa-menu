@@ -1313,9 +1313,11 @@
 .admin .staff-tender-modes button.is-cash { border-color: var(--admin-c-9fc5aa); background: var(--admin-c-e7f2ec); color: var(--admin-c-1f6b3a); }
 .admin .staff-tender-modes button.is-card { border-color: var(--admin-c-c5ced8); background: var(--admin-c-e6eefc); color: var(--admin-c-245895); }
 .admin .staff-tender-modes button.is-split { border-color: var(--admin-c-d6c5af); background: var(--admin-c-f3eee7); color: var(--admin-c-795136); }
+.admin .staff-tender-modes button.is-sadad-app { border-color: var(--admin-c-e0d2bc); background: var(--admin-c-fbf0dc); color: var(--admin-c-9c751e); }
 .admin .staff-tender-modes button[aria-pressed="true"].is-cash { border-color: var(--admin-c-1f6b3a); background: var(--admin-c-1f6b3a); color: var(--color-white); }
 .admin .staff-tender-modes button[aria-pressed="true"].is-card { border-color: var(--admin-c-245895); background: var(--admin-c-245895); color: var(--color-white); }
 .admin .staff-tender-modes button[aria-pressed="true"].is-split { border-color: var(--admin-c-795136); background: var(--admin-c-795136); color: var(--color-white); }
+.admin .staff-tender-modes button[aria-pressed="true"].is-sadad-app { border-color: var(--admin-c-9c751e); background: var(--admin-c-9c751e); color: var(--color-white); }
 .staff-tender-reason { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
 .staff-tender-confirm-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin: 0; font-size: var(--text-13); font-weight: 650; color: var(--color-c-6b6258); }
 .staff-void-banner-head { display: flex; align-items: center; gap: var(--space-8); margin-bottom: var(--space-4); }

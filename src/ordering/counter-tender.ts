@@ -1,23 +1,23 @@
 import { OrderError } from "./errors";
 
-export const TENDER_KINDS = ["cash", "card"] as const;
+export const TENDER_KINDS = ["cash", "card", "sadad_app"] as const;
 export type TenderKind = (typeof TENDER_KINDS)[number];
 
 export type TenderLine = { kind: TenderKind; amountMinor: number; cardLast4?: string };
 
-/** Last 4 digits of the card, exactly 4 digits. Cash lines never carry one. */
+/** Last 4 digits of the card, exactly 4 digits. Cash and Sadad lines carry none. */
 export function isCardLast4(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}$/.test(value);
 }
 
 /** Settled counter payment_method summary derived from tender lines. */
-export type CounterPaymentMethod = "cash" | "card" | "split";
+export type CounterPaymentMethod = "cash" | "card" | "split" | "sadad_app";
 
 /** Unsettled staff POS method — kitchen-visible before Collected. */
 export const COUNTER_PENDING = "counter" as const;
 
 export function isTenderKind(value: unknown): value is TenderKind {
-  return value === "cash" || value === "card";
+  return value === "cash" || value === "card" || value === "sadad_app";
 }
 
 /** True when completing this unpaid counter order requires tender lines. */
@@ -57,6 +57,9 @@ export function validateTenders(tenders: TenderLine[], totalMinor: number): Tend
     sum += line.amountMinor;
     normalized.push(line.kind === "card" ? { kind: line.kind, amountMinor: line.amountMinor, cardLast4: line.cardLast4 } : { kind: line.kind, amountMinor: line.amountMinor });
   }
+  if (tenders.some((line) => line?.kind === "sadad_app") && tenders.length > 1) {
+    throw new OrderError("INVALID_TENDER", 400);
+  }
   if (sum !== totalMinor) throw new OrderError("INVALID_TENDER", 400);
   return normalized;
 }
@@ -68,7 +71,7 @@ export function paymentMethodFromTenders(tenders: TenderLine[]): CounterPaymentM
   return "split";
 }
 
-/** All-cash / all-card shortcuts for UI — still validated on settle. */
+/** All-cash / all-card / Sadad shortcuts for UI — still validated on settle. */
 export function singleTender(kind: TenderKind, totalMinor: number, cardLast4?: string): TenderLine[] {
   if (totalMinor === 0) return validateTenders([], 0);
   return validateTenders(
@@ -90,6 +93,7 @@ export function tendersForMode(
   splitSide: SplitSide = "cash",
 ): TenderLine[] | null {
   if (mode === "cash") return singleTender("cash", totalMinor);
+  if (mode === "sadad_app") return singleTender("sadad_app", totalMinor);
   if (mode === "card") {
     if (!isCardLast4(cardLast4)) return null;
     return singleTender("card", totalMinor, cardLast4);
@@ -116,6 +120,7 @@ export function ordersExportPaymentLabel(row: {
     if (row.paymentMethod === "cash") return "Cash";
     if (row.paymentMethod === "card") return "Card";
     if (row.paymentMethod === "split") return "Split";
+    if (row.paymentMethod === "sadad_app") return "Sadad Payment";
     return "Paid";
   }
   if (row.paymentMethod === COUNTER_PENDING) return "Pay at counter";

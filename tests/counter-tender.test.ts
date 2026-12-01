@@ -141,3 +141,18 @@ test('tendersForMode with the card side typed builds the same lines with cash as
   assert.equal(tendersForMode('split', '126.00', '4242', 12600, 'card'), null);
   assert.equal(tendersForMode('split', '76.00', '', 12600, 'card'), null);
 });
+
+test('sadad_app settles as a single tender without last 4 digits and cannot split', () => {
+  assert.deepEqual(singleTender('sadad_app', 2500), [{ kind: 'sadad_app', amountMinor: 2500 }]);
+  assert.deepEqual(tendersForMode('sadad_app', '', '', 2500), [{ kind: 'sadad_app', amountMinor: 2500 }]);
+  assert.equal(paymentMethodFromTenders([{ kind: 'sadad_app', amountMinor: 2500 }]), 'sadad_app');
+  assert.equal(ordersExportPaymentLabel({ paidAt: '2026-01-01T00:00:00Z', paymentMethod: 'sadad_app' }), 'Sadad Payment');
+  assert.throws(
+    () => validateTenders([{ kind: 'sadad_app', amountMinor: 2500, cardLast4: '1234' }], 2500),
+    (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER',
+  );
+  assert.throws(
+    () => validateTenders([{ kind: 'cash', amountMinor: 1000 }, { kind: 'sadad_app', amountMinor: 1500 }], 2500),
+    (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER',
+  );
+});
