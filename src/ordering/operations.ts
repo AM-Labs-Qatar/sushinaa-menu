@@ -2,9 +2,9 @@ import type { DbRow, SqlStatement } from '@/cms/sql';
 import { db } from '@/cms/db';
 import { initOrders } from './checkout/repository';
 import { branchClause, type BranchScope } from './scope';
-import { CMS_KITCHEN } from './visibility';
+import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import type { BranchId } from '@/branches/branches';
-import type { OperationsData, OperationsQuery } from './operations-contracts';
+import type { OperationsCountsData, OperationsData, OperationsQuery } from './operations-contracts';
 import { activeStatuses, staffGroups, statusInSql } from './status';
 import { operationRange, operationScope, qatarDate } from './operations-calendar';
 
@@ -14,13 +14,45 @@ const DAY = 86400000;
 const n=(row:DbRow|undefined,key:string)=>Number(row?.[key]??0);
 const minutes=(row:DbRow|undefined,key:string)=>row?.[key]==null?null:Math.round(Number(row[key])*10)/10;
 const active=statusInSql(activeStatuses);
-const valid="status NOT IN ('cancelled','refunded')";
+const valid=NOT_CANCELLED;
 const paid=`paid_at IS NOT NULL AND ${valid}`;
+/** Shared live-queue count columns: one owner for admin dashboard and staff counts-only endpoint. */
+const LIVE_COUNTS_SQL=`SUM(${statusInSql(staffGroups.received)}) received, SUM(${statusInSql(staffGroups.preparing)}) preparing, SUM(status='ready') ready, SUM(${active}) active, SUM(print_count=0 AND ${active}) unprinted`;
+
+export async function operationsCounts(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now = new Date(),
+): Promise<OperationsCountsData> {
+  await initOrders();
+  const selected = operationScope(scope, query.branch);
+  const branch = branchClause(selected);
+  const range = operationRange(query, now);
+  const live = `${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED}`;
+  const liveRows = await db.execute({
+    sql: `SELECT ${LIVE_COUNTS_SQL} FROM orders WHERE ${live}`,
+    args: branch.args,
+  });
+  const row = liveRows.rows[0];
+  return {
+    generatedAt: now.toISOString(),
+    range: { from: range.from, to: range.to },
+    counts: {
+      received: n(row, 'received'),
+      preparing: n(row, 'preparing'),
+      ready: n(row, 'ready'),
+      active: n(row, 'active'),
+      unprinted: n(row, 'unprinted'),
+    },
+  };
+}
 
 export async function operations(scope:BranchScope,query:OperationsQuery,now=new Date()):Promise<OperationsData>{
   await initOrders();
   const selected=operationScope(scope,query.branch),branch=branchClause(selected),range=operationRange(query,now);
-  const live=`${CMS_KITCHEN} AND ${branch.sql}`;
+  // Voided orders are out of net sales, live counts, series, branch sales
+  // and popular items; they live in the admin voided view instead.
+  const live=`${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED}`;
   const where=`${live} AND created_at>=? AND created_at<?`;
   const args=[...branch.args,range.start,range.end];
   const bucket=range.hourly?"strftime('%H',datetime(created_at,'+3 hours'))":"strftime('%Y-%m-%d',datetime(created_at,'+3 hours'))";
@@ -29,9 +61,7 @@ export async function operations(scope:BranchScope,query:OperationsQuery,now=new
       SUM(CASE WHEN ${paid} THEN total_minor ELSE 0 END) sales,
       SUM(CASE WHEN ${valid} AND paid_at IS NULL THEN total_minor ELSE 0 END) unpaid,
       AVG(CASE WHEN ${valid} THEN total_minor END) average FROM orders WHERE ${where}`,args},
-    {sql:`SELECT branch_id, SUM(${statusInSql(staffGroups.received)}) received, SUM(${statusInSql(staffGroups.preparing)}) preparing,
-      SUM(status='ready') ready, SUM(${active}) active,
-      SUM(print_count=0 AND ${active}) unprinted,
+    {sql:`SELECT branch_id, ${LIVE_COUNTS_SQL},
       MIN(CASE WHEN ${statusInSql(staffGroups.received)} THEN COALESCE(paid_at,created_at) END) oldest_received,
       MIN(CASE WHEN status='ready' THEN COALESCE((SELECT MAX(at) FROM audit WHERE entity_type='order' AND entity_id=orders.id AND action='order.status' AND json_extract(diff,'$.status.to')='ready'),updated_at) END) oldest_ready FROM orders WHERE ${live} GROUP BY branch_id`,args:branch.args},
     {sql:`SELECT ${bucket} bucket,COUNT(*) orders,SUM(CASE WHEN ${paid} THEN total_minor ELSE 0 END) sales FROM orders WHERE ${where} GROUP BY bucket ORDER BY bucket`,args},

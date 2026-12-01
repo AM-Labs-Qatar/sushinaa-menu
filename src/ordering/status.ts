@@ -36,8 +36,12 @@ export const staffLabels: Record<StaffStatus, { en: string; ar: string }> = {
   cancelled: { en: 'Cancelled', ar: 'ملغي' },
 };
 export const printableStatuses = ['paid', 'accepted', 'preparing', 'ready', 'completed'] as const;
+/** Active printable kitchen statuses: eligible for amended auto-reprints (before collected or cancelled). */
+export const activePrintableStatuses = ['paid', 'accepted', 'preparing', 'ready'] as const;
 /** Live kitchen queue: still being worked, not yet terminal. */
 export const activeStatuses = ['placed', 'paid', 'accepted', 'preparing', 'ready'] as const;
+/** Accepted by the kitchen or later: the order is approved, so staff edits need a supervisor PIN. */
+export const approvedStatuses = ['accepted', 'preparing', 'ready'] as const;
 /** Finished collection outcomes. */
 export const terminalStatuses = ['completed', 'cancelled', 'refunded'] as const;
 export function isPrintable(status: string) {

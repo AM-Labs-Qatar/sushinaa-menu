@@ -11,6 +11,7 @@ import {
   markAttemptPaidStatement,
 } from './payment-attempt';
 import type { VerifiedPaymentFact } from './payment-gateway/types';
+import { NOT_VOIDED } from './visibility';
 
 export type ProviderEvent = { provider: string; reference: string; type: string };
 
@@ -61,7 +62,7 @@ export async function settlePayment(
   const result = await db.batch([
     {
       sql: `UPDATE orders SET status='paid', paid_at=?, updated_at=?
-        WHERE id=? ${sessionClause} AND payment_method=? AND status='placed' AND paid_at IS NULL`,
+        WHERE id=? ${sessionClause} AND payment_method=? AND status='placed' AND paid_at IS NULL AND ${NOT_VOIDED}`,
       args,
     },
     afterChange(auditInsert(

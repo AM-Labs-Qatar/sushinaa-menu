@@ -117,6 +117,41 @@ export const STAFF_POS_SQL = [
   `CREATE INDEX IF NOT EXISTS order_tenders_order ON order_tenders(order_id)`,
 ];
 
+/** Keep identical to db/migrations/0013_tender_card_last4.sql. */
+export const TENDER_CARD_LAST4_SQL = [
+  `ALTER TABLE order_tenders ADD COLUMN card_last4 TEXT CHECK (card_last4 IS NULL OR card_last4 GLOB '[0-9][0-9][0-9][0-9]')`,
+];
+
+/** Keep identical to db/migrations/0014_order_void.sql. */
+export const ORDER_VOID_SQL = [
+  `ALTER TABLE orders ADD COLUMN voided_at TEXT`,
+  `ALTER TABLE orders ADD COLUMN void_reason TEXT`,
+  `ALTER TABLE orders ADD COLUMN void_note TEXT`,
+];
+
+/** Keep identical to db/migrations/0015_supervisor_pin.sql. */
+export const SUPERVISOR_PIN_SQL = [
+  `CREATE TABLE IF NOT EXISTS supervisor_pins (
+  branch_id TEXT PRIMARY KEY,
+  pin_hash TEXT NOT NULL,
+  set_by TEXT NOT NULL,
+  set_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS supervisor_approvals (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  staff_username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  order_id TEXT,
+  branch_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS supervisor_approvals_token ON supervisor_approvals(token_hash)`,
+];
+
 /** Keep identical to db/migrations/0009_coupons.sql. */
 export const COUPONS_SQL = [
   `CREATE TABLE IF NOT EXISTS coupons (
@@ -154,4 +189,34 @@ export const PAYMENT_EVENTS_SQL = [
 )`,
   `CREATE INDEX IF NOT EXISTS payment_events_order ON payment_events(order_id, recorded_at)`,
   `CREATE INDEX IF NOT EXISTS payment_attempts_order ON payment_attempts(order_id)`,
+];
+
+/** Keep identical to db/migrations/0016_amended_print.sql. */
+export const AMENDED_PRINT_SQL = [
+  `ALTER TABLE orders ADD COLUMN last_printed_at TEXT`,
+];
+
+/** Keep identical to db/migrations/0017_cashier_shifts.sql. */
+export const CASHIER_SHIFTS_SQL = [
+  `CREATE TABLE IF NOT EXISTS cashier_shifts (
+  id TEXT PRIMARY KEY,
+  branch_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+  opened_at TEXT NOT NULL,
+  opened_by TEXT NOT NULL,
+  opening_float_minor INTEGER NOT NULL CHECK (opening_float_minor >= 0),
+  closed_at TEXT,
+  closed_by TEXT,
+  counted_cash_minor INTEGER CHECK (counted_cash_minor IS NULL OR counted_cash_minor >= 0),
+  close_note TEXT,
+  summary_json TEXT
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS cashier_shifts_one_open_per_branch ON cashier_shifts(branch_id) WHERE status = 'open'`,
+  `CREATE INDEX IF NOT EXISTS cashier_shifts_branch_opened ON cashier_shifts(branch_id, opened_at DESC)`,
+];
+
+/** Keep identical to db/migrations/0018_shift_business_date.sql. */
+export const SHIFT_BUSINESS_DATE_SQL = [
+  `ALTER TABLE cashier_shifts ADD COLUMN business_date TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS cashier_shifts_one_per_branch_day ON cashier_shifts(branch_id, business_date) WHERE business_date IS NOT NULL`,
 ];

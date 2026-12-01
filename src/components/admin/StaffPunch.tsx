@@ -10,6 +10,7 @@ import { choiceGroups, chosen, withChoice } from '@/ordering/choice-groups';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelection, unitPrice } from '@/ordering/price';
 import { formatMinor } from '@/lib/money';
+import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
 
 type PunchLine = {
   key: string;
@@ -46,6 +47,7 @@ export function StaffPunch({ menu, branchId }: Props) {
   const branches = configuredBranches(menu.branches).filter((b) => menuHasOrderingMode(menu.branches, b.slug, 'staff'));
   const [branch, setBranch] = useState(() => branchId && branches.some((b) => b.slug === branchId) ? branchId : branches[0]?.slug ?? '');
   const [plate, setPlate] = useState('');
+  const [phone, setPhone] = useState('');
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [lines, setLines] = useState<PunchLine[]>([]);
@@ -56,6 +58,10 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<PlacedCue | null>(null);
+  const [couponDraft, setCouponDraft] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponMessage, setCouponMessage] = useState('');
   /** One key per punch attempt — renew only after success or when the cart body changes. */
   const attempt = useRef<PunchAttempt | null>(null);
 
@@ -137,6 +143,40 @@ export function StaffPunch({ menu, branchId }: Props) {
     });
     setLines((prev) => [...prev, ...merged.values()]);
     setPick(null);
+    clearAppliedCoupon();
+  }
+
+  /** A coupon quotes the cart as it stands; a changed cart needs a fresh quote. */
+  function clearAppliedCoupon() {
+    setAppliedCoupon(null);
+    setCouponMessage('');
+  }
+
+  /** Preview a POS coupon against the cart subtotal, through the staff preview route. */
+  async function applyCoupon() {
+    const code = couponDraft.trim();
+    if (!code || couponBusy || !totalMinor) return;
+    setCouponBusy(true);
+    setCouponMessage('');
+    try {
+      const response = await fetch('/api/admin/orders/coupon-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotalMinor: totalMinor }),
+      });
+      const data = await response.json() as { code?: unknown; discountMinor?: unknown; totalMinor?: unknown };
+      const quote = readCouponQuote(data, totalMinor);
+      if (!response.ok || !quote) {
+        setCouponMessage(knownCouponMessage(typeof data.code === 'string' ? data.code : '', text) ?? text('Could not apply that code.', 'تعذّر تطبيق هذا الرمز.'));
+        return;
+      }
+      setAppliedCoupon(quote);
+      setCouponMessage('');
+    } catch {
+      setCouponMessage(text('Could not apply that code.', 'تعذّر تطبيق هذا الرمز.'));
+    } finally {
+      setCouponBusy(false);
+    }
   }
 
   async function place() {
@@ -154,13 +194,20 @@ export function StaffPunch({ menu, branchId }: Props) {
       setError(text('Add at least one item.', 'أضف صنفاً واحداً على الأقل.'));
       return;
     }
+    // Phone is optional; when given it must be a Qatar mobile (8 digits, starts 3/5/6/7).
+    if (phone && !/^[3567]\d{7}$/.test(phone)) {
+      setError(text('Enter a valid 8-digit Qatar mobile number, or leave the phone blank.', 'أدخل رقم جوال قطري صحيح من ٨ أرقام، أو اترك الجوال فارغاً.'));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       const payload = {
         branchId: branch,
         plate: plateValue,
+        phone: phone ? `974${phone}` : '',
         instructions: '',
+        couponCode: appliedCoupon?.code ?? '',
         lines: lines.map((line) => ({
           dishId: line.dish.id,
           selection: line.selection,
@@ -191,12 +238,17 @@ export function StaffPunch({ menu, branchId }: Props) {
             ? text('Staff ordering is off for this branch.', 'طلب الموظفين غير مفعّل لهذا الفرع.')
             : body.code === 'CONFLICT'
               ? text('This punch already changed. Check Live orders, then try again.', 'تغيّر هذا الطلب مسبقاً. راجع الطلبات المباشرة ثم أعد المحاولة.')
-              : text('Could not place the order.', 'تعذّر إرسال الطلب.'));
+              : knownCouponMessage(body.code ?? '', text)
+                ?? text('Could not place the order.', 'تعذّر إرسال الطلب.'));
         return;
       }
       attempt.current = null;
       setLines([]);
       setPlate('');
+      setPhone('');
+      setCouponDraft('');
+      setAppliedCoupon(null);
+      setCouponMessage('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
     } catch {
@@ -278,16 +330,30 @@ export function StaffPunch({ menu, branchId }: Props) {
               </div>
               <div className="staff-punch-line-actions">
                 <span dir="ltr">{formatMinor(line.unitMinor * line.quantity, lang)}</span>
-                <button type="button" disabled={busy} onClick={() => setLines((prev) => prev.filter((row) => row.key !== line.key))}>{text('Remove', 'حذف')}</button>
+                <button type="button" disabled={busy} onClick={() => { setLines((prev) => prev.filter((row) => row.key !== line.key)); clearAppliedCoupon(); }}>{text('Remove', 'حذف')}</button>
               </div>
             </li>;
           })}
           {!lines.length && !placed && <li className="staff-punch-empty">{text('Tap items to add them.', 'اضغط على الأصناف لإضافتها.')}</li>}
           {!lines.length && placed && <li className="staff-punch-empty">{text('Ready for the next car.', 'جاهز للسيارة التالية.')}</li>}
         </ul>
-        <div className="staff-punch-total">
-          <span>{text('Total', 'الإجمالي')}</span>
-          <strong dir="ltr">{formatMinor(totalMinor, lang)}</strong>
+        <div className="staff-punch-totals">
+          {appliedCoupon && (
+            <>
+              <div className="staff-punch-subtotal">
+                <span>{text('Subtotal', 'المجموع الفرعي')}</span>
+                <span dir="ltr">{formatMinor(totalMinor, lang)}</span>
+              </div>
+              <div className="staff-punch-discount">
+                <span>{text(`Coupon (${appliedCoupon.code})`, `قسيمة (${appliedCoupon.code})`)}</span>
+                <span dir="ltr">−{formatMinor(appliedCoupon.discountMinor, lang)}</span>
+              </div>
+            </>
+          )}
+          <div className="staff-punch-total">
+            <span>{text('Total', 'الإجمالي')}</span>
+            <strong dir="ltr">{formatMinor(appliedCoupon ? appliedCoupon.totalMinor : totalMinor, lang)}</strong>
+          </div>
         </div>
         <label className={`staff-punch-plate${lines.length > 0 && !plate.trim() ? ' is-needed' : ''}`}>{text('Plate', 'اللوحة')}
           <input
@@ -301,6 +367,51 @@ export function StaffPunch({ menu, branchId }: Props) {
             onChange={(e) => { setPlaced(null); setPlate(e.target.value); }}
           />
         </label>
+        <label className="staff-punch-phone">{text('Phone (optional, +974)', 'الجوال (اختياري، +974)')}
+          <input
+            value={phone}
+            disabled={busy || Boolean(placed)}
+            type="tel"
+            inputMode="numeric"
+            dir="ltr"
+            maxLength={8}
+            autoComplete="off"
+            placeholder={text('5X XXX XXX', '5X XXX XXX')}
+            aria-label={text('Customer phone, optional', 'جوال العميل، اختياري')}
+            onChange={(e) => { setPlaced(null); setPhone(e.target.value.replace(/\D/g, '').replace(/^974/, '').slice(0, 8)); }}
+          />
+        </label>
+        {appliedCoupon ? (
+          <div className="staff-punch-coupon is-applied" role="status">
+            <label>{text('Coupon code (optional)', 'رمز القسيمة (اختياري)')}
+              <div className="staff-punch-coupon-applied-box">
+                <span><bdi dir="ltr">{appliedCoupon.code}</bdi> (<span dir="ltr">−{formatMinor(appliedCoupon.discountMinor, lang)}</span>)</span>
+                <button type="button" disabled={busy || Boolean(placed)} onClick={() => { setCouponDraft(appliedCoupon.code); setAppliedCoupon(null); setCouponMessage(''); }}>{text('Remove', 'إزالة')}</button>
+              </div>
+            </label>
+          </div>
+        ) : (
+          <div className="staff-punch-coupon">
+            <label>{text('Coupon code (optional)', 'رمز القسيمة (اختياري)')}
+              <span className="staff-punch-coupon-entry">
+                <input
+                  value={couponDraft}
+                  disabled={busy || couponBusy || Boolean(placed)}
+                  maxLength={32}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  placeholder={text('Coupon code', 'رمز القسيمة')}
+                  aria-invalid={Boolean(couponMessage)}
+                  aria-describedby={couponMessage ? 'staff-punch-coupon-error' : undefined}
+                  onChange={(e) => { setCouponDraft(e.target.value); setCouponMessage(''); }}
+                />
+                <button type="button" disabled={busy || couponBusy || Boolean(placed) || !couponDraft.trim() || !totalMinor} onClick={() => void applyCoupon()}>{couponBusy ? text('Checking…', 'جارٍ التحقق…') : text('Apply', 'تطبيق')}</button>
+              </span>
+            </label>
+            {couponMessage && <p id="staff-punch-coupon-error" role="alert" className="staff-error">{couponMessage}</p>}
+          </div>
+        )}
         {error && !pick && <p role="alert" className="staff-error">{error}</p>}
         {lines.length > 0 && !plate.trim() && !error && (
           <p className="staff-punch-need" role="status">{text('Enter a plate to place the order.', 'أدخل رقم اللوحة لإرسال الطلب.')}</p>
@@ -308,7 +419,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         {placed ? (
           <p className="staff-punch-place is-sent" role="status" aria-live="assertive">
             <strong>{text('Sent to kitchen', 'أُرسل للمطبخ')}</strong>
-            <span dir="ltr">#{formatOrderNumber(placed.orderNumber)} · {placed.plate}</span>
+            <span dir="ltr">#{formatOrderNumber(placed.orderNumber)} - {placed.plate}</span>
           </p>
         ) : (
           <button type="button" className="primary staff-punch-place" disabled={busy || !lines.length || !plate.trim()} onClick={() => void place()}>

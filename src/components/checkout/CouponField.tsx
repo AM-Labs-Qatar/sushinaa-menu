@@ -24,7 +24,8 @@ export function knownCouponMessage(code: string, text: (en: string, ar: string) 
   return pair ? text(pair[0], pair[1]) : null;
 }
 
-function readQuote(data: { code?: unknown; discountMinor?: unknown; totalMinor?: unknown }, subtotalMinor: number): AppliedCoupon | null {
+/** Validate a coupon preview response against the quoted subtotal: the discount plus the new total must equal it. */
+export function readCouponQuote(data: { code?: unknown; discountMinor?: unknown; totalMinor?: unknown }, subtotalMinor: number): AppliedCoupon | null {
   const { code, discountMinor, totalMinor } = data;
   if (typeof code !== 'string' || code.length < 1 || code.length > 32) return null;
   if (typeof discountMinor !== 'number' || typeof totalMinor !== 'number') return null;
@@ -80,7 +81,7 @@ export function CouponField({
         body: JSON.stringify({ code, subtotalMinor: quotedSubtotal }),
       });
       const data = await response.json() as { code?: unknown; discountMinor?: unknown; totalMinor?: unknown };
-      const quote = readQuote(data, quotedSubtotal);
+      const quote = readCouponQuote(data, quotedSubtotal);
       if (!response.ok || !quote) {
         setMessage(failureCopy(typeof data.code === 'string' ? data.code : undefined));
         return;

@@ -1,3 +1,5 @@
+import { fitTicketScript, thermalDocumentCss } from '@/components/order/ThermalPaper';
+
 const PRINT_TIMEOUT_MS = 60_000;
 
 /** The ticket route is a full Next.js page. Its client boots inside `about:srcdoc` and throws, and Safari then prints the admin tab. Keep the ticket markup and its fit script only. */
@@ -12,7 +14,18 @@ function ticketDocument(html: string) {
   return `<!doctype html>${doc.documentElement.outerHTML}`;
 }
 
-export function printTicket(id: string, timeoutMs = PRINT_TIMEOUT_MS) {
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function standaloneThermalDocument(sheetHtml: string, title: string): string {
+  const links = Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))
+    .map((el) => el.outerHTML)
+    .join('\n');
+  return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title>${links}<style>:root{--color-white:#fff;--color-black:#000;}${thermalDocumentCss}</style></head><body>${sheetHtml}<script>${fitTicketScript}</script></body></html>`;
+}
+
+function printFrameDocument(srcdoc: string, timeoutMs: number): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
@@ -20,46 +33,49 @@ export function printTicket(id: string, timeoutMs = PRINT_TIMEOUT_MS) {
     // A real size, off-screen. Safari prints the parent tab when this frame is 0×0.
     frame.style.cssText = 'position:fixed;left:-120mm;top:0;width:80mm;height:100vh;border:0';
     document.body.appendChild(frame);
-    fetch(`/cms/orders/${id}/ticket`, { cache: 'no-store' })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('ticket');
-        const html = await response.text();
-        frame.onload = async () => {
-          const win = frame.contentWindow;
-          if (!win) {
-            frame.remove();
-            reject(new Error('frame'));
-            return;
-          }
-          let finished = false;
-          const timer = win.setTimeout(() => {
-            if (finished) return;
-            finished = true;
-            frame.remove();
-            reject(new Error('timeout'));
-          }, timeoutMs);
-          const finish = () => {
-            if (finished) return;
-            finished = true;
-            win.clearTimeout(timer);
-            frame.remove();
-            resolve();
-          };
-          win.addEventListener('afterprint', finish, { once: true });
-          try { win.focus(); } catch { /* print still targets this frame */ }
-          // Do not race the logo or Arabic font against the print dialog.
-          try {
-            await Promise.all([win.document.fonts.ready, ...Array.from(win.document.images).map(img => img.decode())]);
-            if (!finished) win.print();
-          } catch {
-            if (!finished) { finished = true; win.clearTimeout(timer); frame.remove(); reject(new Error('print-assets')); }
-          }
-        };
-        frame.srcdoc = ticketDocument(html);
-      })
-      .catch((error: unknown) => {
+    frame.onload = async () => {
+      const win = frame.contentWindow;
+      if (!win) {
         frame.remove();
-        reject(error);
-      });
+        reject(new Error('frame'));
+        return;
+      }
+      let finished = false;
+      const timer = win.setTimeout(() => {
+        if (finished) return;
+        finished = true;
+        frame.remove();
+        reject(new Error('timeout'));
+      }, timeoutMs);
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        win.clearTimeout(timer);
+        frame.remove();
+        resolve();
+      };
+      win.addEventListener('afterprint', finish, { once: true });
+      try { win.focus(); } catch { /* print still targets this frame */ }
+      // Do not race the logo or Arabic font against the print dialog.
+      try {
+        await Promise.all([win.document.fonts.ready, ...Array.from(win.document.images).map(img => img.decode())]);
+        if (!finished) win.print();
+      } catch {
+        if (!finished) { finished = true; win.clearTimeout(timer); frame.remove(); reject(new Error('print-assets')); }
+      }
+    };
+    frame.srcdoc = srcdoc;
   });
+}
+
+export async function printTicket(id: string, timeoutMs = PRINT_TIMEOUT_MS): Promise<void> {
+  const response = await fetch(`/cms/orders/${id}/ticket`, { cache: 'no-store' });
+  if (!response.ok) throw new Error('ticket');
+  const html = await response.text();
+  await printFrameDocument(ticketDocument(html), timeoutMs);
+}
+
+/** Print a single 80mm thermal element (e.g., an embedded Cashier-Out Report) in an isolated iframe. */
+export async function printThermalHtml(sheetHtml: string, title: string, timeoutMs = PRINT_TIMEOUT_MS): Promise<void> {
+  await printFrameDocument(standaloneThermalDocument(sheetHtml, title), timeoutMs);
 }

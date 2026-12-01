@@ -5,9 +5,10 @@ import { BRANCHES } from '@/branches/branches';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { minorAmount, formatQar } from '@/lib/money';
 import { selectionLabel } from '@/ordering/price';
-import { nationalPhone } from '@/ordering/checkout/validation';
+import { nationalPhone, displayPhone } from '@/ordering/checkout/validation';
 import type { Selection } from '@/catalog/types';
 import { applyEdits, linesFromSnapshot, type ResolvedEdit } from '@/ordering/edits';
+import { describeTicketChanges } from '@/ordering/ticket-changes';
 import {
   isOrderSurface,
   kitchenChannelLabel,
@@ -31,6 +32,7 @@ export type TicketLine = {
 export type TicketGroup = { name: string; lines: TicketLine[] };
 export type TicketModel = {
   branchName: string;
+  branchPhone: string | null;
   orderNumber: string;
   id: string;
   placed: string;
@@ -46,6 +48,7 @@ export type TicketModel = {
   payment: string;
   reprint: string | null;
   amended: boolean;
+  changes: string[];
   reference: string;
   amountDue: string;
   subtotal: string;
@@ -86,6 +89,12 @@ export function receiptReference(iso: string, branchId: string, number: string) 
   return `${date}${branch}${number.padStart(6, '0')}`;
 }
 
+/** The stored branch phone number for an invoice, formatted for display. Null when the branch is unknown. */
+export function receiptBranchPhone(branchId: string): string | null {
+  const branch = BRANCHES.find(b => b.slug === branchId);
+  return branch ? displayPhone(branch.phone) : null;
+}
+
 function price(minor: number) {
   return formatQar(minor / 100, 'en', money);
 }
@@ -117,7 +126,9 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     coupon?: { code?: unknown; discountMinor?: unknown };
   };
   const removed = row.customer_name == null && row.customer_phone == null;
-  const projected = applyEdits(linesFromSnapshot(snapshot.lines ?? []), edits);
+  const baseLines = linesFromSnapshot(snapshot.lines ?? []);
+  const projected = applyEdits(baseLines, edits);
+  const changes = describeTicketChanges(baseLines, edits);
   const groups = new Map<string, { order: number; lines: TicketLine[] }>();
   for (const line of projected.lines) {
     const name = snapshot.version === 1 || !line.categoryName ? 'Items' : line.categoryName;
@@ -177,19 +188,21 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     ? ''
     : [row.car_colour, row.car_model].filter((part) => typeof part === 'string' && part).join(' · ');
   const printCount = Number(row.print_count ?? 0);
-  // Staff punches store empty name/phone — not a GDPR purge (null/null → "removed").
+  // Staff punches store empty name — not a GDPR purge (null/null → "removed").
+  // Phone is optional on staff punches; show it on the ticket when given.
   const customer = staff
     ? ''
     : removed
       ? 'removed'
       : (typeof row.customer_name === 'string' && row.customer_name ? row.customer_name : 'removed');
   const phone = staff
-    ? ''
+    ? (typeof row.customer_phone === 'string' && row.customer_phone ? nationalPhone(row.customer_phone) : '')
     : removed
       ? 'removed'
       : nationalPhone(String(row.customer_phone ?? ''));
   return {
     branchName: snapshot.branchName || 'Sushinaa',
+    branchPhone: receiptBranchPhone(String(row.branch_id)),
     orderNumber: formatOrderNumber(row.order_number == null ? '' : Number(row.order_number)),
     id: String(row.id),
     placed: qatarTime(String(row.created_at)),
@@ -207,6 +220,7 @@ export function ticketModel(row: DbRow, edits: ResolvedEdit[] = []): TicketModel
     payment: `${row.paid_at ? 'Paid' : 'Unpaid'} · ${String(row.payment_method)}`,
     reprint: row.printed_at ? `Reprint ${printCount}` : null,
     amended: row.amended_at != null && row.amended_at !== '',
+    changes,
     reference: receiptReference(String(row.created_at), String(row.branch_id), row.order_number == null ? '0' : String(row.order_number)),
     amountDue: minorAmount(Number(row.total_minor)),
     subtotal: minorAmount(projected.lines.filter(line => !line.voided).reduce((n, line) => n + line.unitMinor * line.quantity, 0)),

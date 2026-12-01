@@ -9,13 +9,14 @@ import { validCheckoutSelection } from './checkout/validation';
 import { unitPrice } from './price';
 import { OrderError } from './http';
 import { branchClause, type BranchScope } from './scope';
-import { statusInSql, type OrderStatus } from './status';
+import { approvedStatuses, statusInSql, type OrderStatus } from './status';
 import { afterChange } from './write';
+import { consumeSupervisorApproval } from './supervisor-approval';
 import {
   applyEdits, cancelReasonFor, discountFrom, editableStatuses, linesFromSnapshot, parseEditBody,
   type EditBody, type ResolvedEdit, type WorkingLine,
 } from './edits';
-import { CMS_KITCHEN } from './visibility';
+import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
 
 const editableSql = statusInSql(editableStatuses);
 
@@ -59,7 +60,7 @@ async function resolveEdit(body: EditBody, lines: WorkingLine[]): Promise<Resolv
   return { kind: 'compliment', lineId: body.lineId };
 }
 
-export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknown, ctx: AuditContext, role: Role, now = new Date()) {
+export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknown, ctx: AuditContext, role: Role, now = new Date(), approvalToken?: string) {
   await initOrders();
   const body = parseEditBody(raw);
   if (body.kind === 'compliment' && role !== 'admin') throw new OrderError('FORBIDDEN', 403);
@@ -71,6 +72,24 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   if (!row) throw new OrderError('NOT_FOUND', 404);
   const status = String(row.status);
   if (!editableStatuses.includes(status as typeof editableStatuses[number])) throw new OrderError('NOT_EDITABLE', 409);
+  // Supervisor PIN, staff only (admin is the supervisor). A discount always
+  // needs approval; any other edit needs it once the order is approved
+  // (accepted or later) or paid, since that is an adjustment after payment.
+  // Authorization runs before validation: an unauthorised edit is refused
+  // without revealing whether the edit itself would be valid.
+  if (role !== 'admin') {
+    const isDiscount = body.kind === 'order_discount' || body.kind === 'line_discount';
+    const isApproved = (approvedStatuses as readonly string[]).includes(status);
+    if (isDiscount || isApproved || row.paid_at) {
+      await consumeSupervisorApproval({
+        token: approvalToken,
+        action: isDiscount ? 'discount' : 'edit_order',
+        orderId: id,
+        branchId: scope.kind === 'branch' ? scope.branchId : '',
+        actor: ctx.actor ?? '',
+      });
+    }
+  }
   const snapshot = JSON.parse(String(row.snapshot)) as { lines?: Parameters<typeof linesFromSnapshot>[0] };
   const base = linesFromSnapshot(snapshot.lines ?? []);
   const prior = await storedEdits(id);
@@ -96,7 +115,7 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   const result = await db.batch([
     {
       sql: `UPDATE orders SET total_minor=?, amended_at=?, updated_at=?
-        WHERE id=? AND ${branch.sql} AND ${editableSql} AND ${CMS_KITCHEN}
+        WHERE id=? AND ${branch.sql} AND ${editableSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
         AND total_minor=? AND (paid_at IS NULL OR ?<=total_minor)`,
       args: [after, at, at, id, ...branch.args, before, after],
     },
@@ -107,7 +126,7 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
     },
     afterChange(auditInsert(ctx, {
       action: 'order.edited', entityType: 'order', entityId: id, label: body.reasonCode,
-      diff: { total: { from: before, to: after }, reason: body.reasonCode, note },
+      diff: { total: { from: before, to: after }, reason: body.reasonCode, ...(note ? { note } : {}) },
     })),
     {
       sql: `INSERT INTO order_adjustments (id,order_id,edit_id,amount_minor,created_at,settled_at)
@@ -128,7 +147,10 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   const cancelled = resolved.kind === 'void' && projected.activeCount === 0;
   if (cancelled) {
     const { transitionOrder } = await import('./orders');
-    await transitionOrder(scope, id, { expected: status as OrderStatus, to: 'cancelled', reason: cancelReasonFor[body.reasonCode] }, ctx, now, role);
+    // The cancellation is a consequence of the supervisor-approved edit, not
+    // a separate staff cancel, so it runs with the edit's authority. The
+    // audit row still names the staff member who made the edit.
+    await transitionOrder(scope, id, { expected: status as OrderStatus, to: 'cancelled', reason: cancelReasonFor[body.reasonCode] }, ctx, now, 'admin');
   }
   return { totalMinor: after, lines: projected.lines, discounts: projected.discounts, cancelled };
 }

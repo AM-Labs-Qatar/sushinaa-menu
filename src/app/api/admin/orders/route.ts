@@ -3,6 +3,7 @@ import { readMenu } from '@/cms/repository';
 import { orderQuery } from '@/ordering/contracts';
 import { listOrders } from '@/ordering/orders';
 import { createStaffOrder, staffCreateBody } from '@/ordering/staff-create';
+import { widenedBranchScope } from '@/ordering/supervisor-approval';
 import { requireStaff, reply, failure, jsonBody, writeAccess, OrderError } from '@/ordering/http';
 import { rateAllowed } from '@/ordering/rate-limit';
 
@@ -11,8 +12,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     const staff = await requireStaff(undefined, 'orders');
+    const scope = await widenedBranchScope(staff.role, staff.branchScope, staff.username, request.headers.get('x-supervisor-approval'));
     const query = orderQuery.parse(Object.fromEntries(new URL(request.url).searchParams));
-    return reply(await listOrders(staff.branchScope, query, query.mine === '1' ? staff.username : undefined));
+    return reply(await listOrders(scope, query, query.mine === '1' ? staff.username : undefined));
   }
   catch (error) { return failure(error); }
 }

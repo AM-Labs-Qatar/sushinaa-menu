@@ -2,7 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { carBrandName } from '@/ordering/car-brands';
 import { getMenu } from '@/cms/repository';
 import { nationalPhone } from '@/ordering/checkout/validation';
-import { receiptReference } from '@/ordering/ticket';
+import { receiptReference, receiptBranchPhone } from '@/ordering/ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { currentStaff } from '@/cms/auth';
 import { Receipt, type CustomerReceipt, type ReceiptAdjustment } from '@/components/order/Receipt';
@@ -44,6 +44,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     const orderNumber = formatOrderNumber(row.order_number == null ? '' : Number(row.order_number));
     model = {
       branchName: snapshot.branchName || 'Sushinaa',
+      branchPhone: receiptBranchPhone(String(row.branch_id)),
       orderLabel: orderNumber ? `Order ${orderNumber}` : `Order ${orderShortCode(String(row.id))}`,
       car: row.car_plate ? String(row.car_plate) : '',
       brand: carBrandName(snapshot.customer?.brand),

@@ -90,7 +90,9 @@ test('retry after lost response: same staff idempotency key twice gives one orde
   const input = {
     branchId: 'down-town' as const,
     plate: 'Q88888',
+    phone: '',
     instructions: '',
+    couponCode: '',
     idempotencyKey: key,
     lines: [{
       dishId: dish.id,
@@ -126,7 +128,9 @@ test('same key after the ticket leaves preparing still returns the original orde
   const input = {
     branchId: 'down-town' as const,
     plate: 'Q66666',
+    phone: '',
     instructions: '',
+    couponCode: '',
     idempotencyKey: key,
     lines: [{ dishId: dish.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
   };
@@ -150,7 +154,9 @@ test('same staff key with a different plate is rejected and keeps the one kitche
   const input = {
     branchId: 'down-town' as const,
     plate: 'Q77777',
+    phone: '',
     instructions: '',
+    couponCode: '',
     idempotencyKey: key,
     lines: [{ dishId: dish.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
   };
@@ -187,6 +193,7 @@ test('replaying a staff punch over HTTP returns the original ticket with 200', a
     branchId: 'down-town',
     plate: 'HTTP1',
     instructions: '',
+    couponCode: '',
     idempotencyKey: key,
     lines: [{ dishId: dish.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
   };
@@ -218,7 +225,9 @@ test('cross-branch staff punch is refused', async () => {
     createStaffOrder({
       branchId: 'down-town',
       plate: 'Q11111',
+      phone: '',
       instructions: '',
+      couponCode: '',
       idempotencyKey: key,
       lines: [{ dishId: dish.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
     }, menu, 1, scoped, ctx, 'other-staff', at),

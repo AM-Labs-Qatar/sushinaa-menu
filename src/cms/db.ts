@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { AUDIT_SCHEMA } from "./audit";
 import type { DbClient } from "./sql";
 export type { DbClient, DbRow, SqlStatement } from "./sql";
-import { ARRIVED_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA } from "@/ordering/schema";
+import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, SHIFT_BUSINESS_DATE_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL } from "@/ordering/schema";
 
 import { orderDatabaseAllowed } from "@/ordering/guard";
 // Capture configuration once, but create no connection or files during route imports.
@@ -74,17 +74,30 @@ export function startupStatements(url: string) {
 
 let ready: Promise<unknown> | undefined;
 
-async function ensureOrderColumns() {
-  const info = await db.execute("PRAGMA table_info(orders)");
+/** Apply the ADD COLUMN statements a table is still missing. One owner for the orders and order_tenders alters. */
+async function applyMissingColumnAlters(table: string, statements: string[]) {
+  const info = await db.execute(`PRAGMA table_info(${table})`);
   const have = new Set(info.rows.map((row) => String(row.name)));
-  const alters = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL].filter((sql) => {
+  const alters = statements.filter((sql) => {
     const column = /ADD COLUMN (\w+)/.exec(sql)?.[1];
     return column ? !have.has(column) : false;
   });
   if (alters.length) await db.batch(alters, "write");
-  const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL].filter((sql) => sql.startsWith("CREATE"));
+}
+
+async function ensureOrderColumns() {
+  await applyMissingColumnAlters("orders", [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...ORDER_VOID_SQL, ...AMENDED_PRINT_SQL]);
+  const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...SUPERVISOR_PIN_SQL, ...CASHIER_SHIFTS_SQL].filter((sql) => sql.startsWith("CREATE"));
 
   if (creates.length) await db.batch(creates, "write");
+  // order_tenders gains columns only after its CREATE TABLE has run (see 0013).
+  await applyMissingColumnAlters("order_tenders", TENDER_CARD_LAST4_SQL);
+  // cashier_shifts gains business_date + unique index after CREATE TABLE has run (see 0018).
+  await applyMissingColumnAlters("cashier_shifts", SHIFT_BUSINESS_DATE_SQL);
+  await db.batch(
+    SHIFT_BUSINESS_DATE_SQL.filter((sql) => sql.startsWith("CREATE")),
+    "write",
+  );
   // XXYYABC repeats on the same day next month, so the guest number cannot stay unique forever.
   await db.batch([
     "DROP INDEX IF EXISTS orders_branch_number",

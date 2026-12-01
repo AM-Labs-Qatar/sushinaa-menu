@@ -16,6 +16,7 @@ try {
   ).all();
   for (const trigger of triggers) db.exec(`DROP TRIGGER IF EXISTS "${trigger.name}"`);
   for (const table of [
+    "cashier_shifts",
     "login_attempts",
     "order_tenders",
     "order_adjustments",
@@ -25,6 +26,7 @@ try {
     "payment_events",
     "payment_attempts",
     "coupon_redemptions",
+    "coupons",
   ]) {
     try { db.exec(`DELETE FROM ${table}`); } catch { /* Table is created on first use. */ }
   }

@@ -4,7 +4,7 @@ import { claimPrint } from '@/ordering/printing';
 import { requireStaff, reply, failure, jsonBody } from '@/ordering/http';
 
 export const dynamic = 'force-dynamic';
-const body = z.object({ mode: z.enum(['auto', 'manual', 'reprint']) }).strict();
+const body = z.object({ mode: z.enum(['auto', 'manual', 'reprint', 'amended']) }).strict();
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {

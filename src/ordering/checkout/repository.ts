@@ -8,6 +8,7 @@ import { db, initDb, databaseUrl } from '@/cms/db';
 import { assertOrderDatabaseAllowed } from '@/ordering/guard';
 import type { PaymentMethod } from '@/ordering/status';
 import { OrderError } from '@/ordering/http';
+import { NOT_VOIDED } from '../visibility';
 import { shouldResumeCustomerReceipt } from '@/ordering/customer-tracking';
 import {
   cancelOpenAttemptsStatement,
@@ -132,7 +133,7 @@ export async function persistPendingOrder(
     // Customer edited the basket after Continue to payment: cancel the unpaid online
     // row for this session so pay/begin cannot charge the stale total, and free any held coupon.
     const stale = (await tx.execute({
-      sql: `SELECT id FROM orders WHERE session_hash=? AND paid_at IS NULL AND status='placed' AND payment_method IN ('sadad','mock')`,
+      sql: `SELECT id FROM orders WHERE session_hash=? AND paid_at IS NULL AND status='placed' AND ${NOT_VOIDED} AND payment_method IN ('sadad','mock')`,
       args: [sessionHash],
     })).rows;
     if (stale.length) {

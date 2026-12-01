@@ -4,7 +4,9 @@ import type { DbRow } from '@/cms/sql';
 import { db } from '@/cms/db';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { initOrders, hash, customerOrder } from './checkout/repository';
-import { activeStatuses, isPrintable, isTransitionEdge, printableStatuses, staffGroups, statusInSql, terminalStatuses, type OrderStatus, type StaffStatus } from './status';
+import { activePrintableStatuses, activeStatuses, isPrintable, isTransitionEdge, printableStatuses, staffGroups, statusInSql, terminalStatuses, type OrderStatus, type StaffStatus } from './status';
+import { amendedAutoClaimPredicate, amendedWaitingPredicate, autoClaimPredicate } from './print-claim';
+import { PRINT_CLAIM_MS } from './printing';
 import type { Role } from '@/cms/permissions';
 import type { OrderQuery, StatusInput, OrderSummary, OrderDetailData } from './contracts';
 import { OrderError } from './http';
@@ -15,9 +17,10 @@ import { counterSettlementStatements, mockProvider, settlePayment } from './paym
 import { tendersRequiredForCollect, validateTenders } from './counter-tender';
 import { counterTenderSettlementStatements } from './counter-tender-settle';
 import { releaseCouponStatement } from './coupons/repository';
+import { consumeSupervisorApproval } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS } from './config';
 import { afterChange } from './write';
-import { CMS_KITCHEN } from './visibility';
+import { CMS_KITCHEN, IS_VOIDED, NOT_VOIDED } from './visibility';
 import { isOrderSurface, ORDER_SURFACE_PICKUP } from './surface';
 import { clampHistoryFrom, historyLatestDate } from './history-window';
 import { isProductionDeployment } from '@/lib/deploy-env';
@@ -52,19 +55,22 @@ export async function orderEditMeta(orderId: string) {
   return { edits, owedBackMinor: Number(owed?.n ?? 0), adjustments };
 }
 
-async function orderTenders(orderId: string) {
+export async function orderTenders(orderId: string) {
   return (await db.execute({
-    sql: 'SELECT kind, amount_minor FROM order_tenders WHERE order_id=? ORDER BY created_at, id',
+    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY created_at, id',
     args: [orderId],
   })).rows.map((row) => ({
     kind: String(row.kind) as 'cash' | 'card',
     amountMinor: Number(row.amount_minor),
+    ...(typeof row.card_last4 === 'string' && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
   }));
 }
 const printableSql = statusInSql(printableStatuses);
+const activePrintableSql = statusInSql(activePrintableStatuses);
 /** Last kitchen status change; falls back to paid/created for rows without audit. */
 const STATUS_AT_SQL = `COALESCE((SELECT MAX(at) FROM audit WHERE entity_type='order' AND entity_id=orders.id AND action='order.status'),paid_at,created_at)`;
 const LIVE_SORT_SQL = 'COALESCE(paid_at, created_at)';
+const SUMMARY_COLUMNS = 'id,branch_id,status,payment_method,paid_at,total_minor,created_at,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,amended_at,customer_arrived_at,order_surface,created_by';
 
 export function summary(row: DbRow): OrderSummary {
   const name = typeof row.customer_name === 'string' && row.customer_name ? String(row.customer_name) : '—';
@@ -79,15 +85,17 @@ export function summary(row: DbRow): OrderSummary {
     name, phone, plate,
     printCount: Number(row.print_count ?? 0), printedAt: nullable(row.printed_at),
     arrivedAt: nullable(row.customer_arrived_at),
+    amendedAt: nullable(row.amended_at),
     orderSurface,
     createdBy: nullable(row.created_by),
+    voidedAt: nullable(row.voided_at), voidReason: nullable(row.void_reason), voidNote: nullable(row.void_note),
   };
 }
 
 async function unprintedCount(scope: BranchScope) {
   const branch = branchClause(scope);
   const row = (await db.execute({
-    sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND print_count=0 AND ${printableSql}`,
+    sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND print_count=0 AND ${printableSql}`,
     args: branch.args,
   })).rows[0];
   return Number(row.n);
@@ -99,7 +107,12 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   const selectedScope = operationScope(scope, scope.kind === 'all' ? query.branch : undefined);
   const branch = branchClause(selectedScope);
   const where = [CMS_KITCHEN, branch.sql];
-  if (query.view) where.push(query.view === 'active' ? statusInSql(activeStatuses) : statusInSql(terminalStatuses));
+  // Voided orders are hidden from the live and history lists by default;
+  // the voided view shows only them.
+  if (query.view === 'voided') where.push(IS_VOIDED);
+  else where.push(NOT_VOIDED);
+  if (query.view === 'active') where.push(statusInSql(activeStatuses));
+  if (query.view === 'history') where.push(statusInSql(terminalStatuses));
   const args: (string | number)[] = [...branch.args];
   if (query.surface === 'pickup') where.push(`(COALESCE(order_surface, 'pickup') = 'pickup')`);
   if (query.surface === 'staff') where.push(`(order_surface = 'staff')`);
@@ -114,10 +127,11 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
     where.push(`status IN (${states.map(() => '?').join(',')})`);
     args.push(...states);
   }
-  const dateColumn = query.view === 'history' ? STATUS_AT_SQL : 'created_at';
+  const dateColumn = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : 'created_at';
   // History is a floor-ops window only; older closed rows stay in DB for audit.
-  const historyFrom = query.view === 'history' ? clampHistoryFrom(query.from) : query.from;
-  const historyTo = query.view === 'history' ? (query.to && query.to <= historyLatestDate() ? query.to : historyLatestDate()) : query.to;
+  // The voided view is an audit view too, so it uses the same 31-day window.
+  const historyFrom = query.view === 'history' || query.view === 'voided' ? clampHistoryFrom(query.from) : query.from;
+  const historyTo = query.view === 'history' || query.view === 'voided' ? (query.to && query.to <= historyLatestDate() ? query.to : historyLatestDate()) : query.to;
   if (historyFrom) { where.push(`${dateColumn}>=?`); args.push(new Date(`${historyFrom}T00:00:00+03:00`).toISOString()); }
   if (historyTo) { where.push(`${dateColumn}<?`); args.push(new Date(Date.parse(`${historyTo}T00:00:00+03:00`) + 86400000).toISOString()); }
   if (query.q) {
@@ -145,26 +159,44 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
     }
   }
   const predicate = where.join(' AND ');
-  // Live + history both newest-first. Live uses kitchen arrival (paid/created); history uses last status change.
-  const orderBy = query.view === 'history' ? STATUS_AT_SQL : LIVE_SORT_SQL;
+  // Live + history both newest-first. Live uses kitchen arrival (paid/created); history uses last status change; voided uses void time.
+  const orderBy = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : LIVE_SORT_SQL;
   const rows = await db.execute({
-    sql: `SELECT id,branch_id,status,payment_method,paid_at,total_minor,created_at,updated_at,snapshot,instructions,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,customer_arrived_at,order_surface,created_by, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
+    sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
     args: [...branch.args, ...args, query.limit + 1, (page - 1) * query.limit],
   });
   const count = followCursor ? Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM orders WHERE ${branch.sql} AND ${predicate}`, args: [...branch.args, ...args] })).rows[0].n) : 0;
   const arrivedCount = query.arrivedSince
     ? Number((await db.execute({
-      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND customer_arrived_at>?`,
+      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND customer_arrived_at>?`,
       args: [...branch.args, query.arrivedSince],
     })).rows[0].n)
     : 0;
-  const cutoff = new Date(Date.now() - AUTO_PRINT_WINDOW_MS).toISOString();
+  const amendedCount = query.amendedSince
+    ? Number((await db.execute({
+      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND ${statusInSql(activeStatuses)} AND amended_at>?`,
+      args: [...branch.args, query.amendedSince],
+    })).rows[0].n)
+    : 0;
+  const nowMs = Date.now();
+  const stale = new Date(nowMs - PRINT_CLAIM_MS).toISOString();
+  const cutoff = new Date(nowMs - AUTO_PRINT_WINDOW_MS).toISOString();
   const autoPrint = (await db.execute({
-    sql: `SELECT id,branch_id,status,payment_method,paid_at,total_minor,created_at,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,customer_arrived_at,order_surface,created_by
-      FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND print_count=0 AND print_claimed_at IS NULL AND ${printableSql}
-      AND ${LIVE_SORT_SQL}>=? ORDER BY ${LIVE_SORT_SQL}, id`,
-    args: [...branch.args, cutoff],
+    sql: `SELECT ${SUMMARY_COLUMNS}
+      FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${autoClaimPredicate(printableSql)}
+      ORDER BY ${LIVE_SORT_SQL}, id`,
+    args: [...branch.args, stale, cutoff],
   })).rows.map(row => summary(row));
+  const amendedAutoPrint = (await db.execute({
+    sql: `SELECT ${SUMMARY_COLUMNS}
+      FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedAutoClaimPredicate(activePrintableSql)}
+      ORDER BY amended_at, id`,
+    args: [...branch.args, stale, cutoff],
+  })).rows.map(row => summary(row));
+  const amendedPendingCount = Number((await db.execute({
+    sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedWaitingPredicate(activePrintableSql)}`,
+    args: [...branch.args, cutoff],
+  })).rows[0].n);
   const visible = rows.rows.slice(0, query.limit);
   const edits = new Map<string, ResolvedEdit[]>();
   if (visible.length) {
@@ -178,7 +210,7 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
       items:lines.slice(0,3).map(line=>({dishId:line.dishId,name:line.name,nameAr:line.nameAr,quantity:line.quantity,selection:line.selection})),
       itemCount:lines.reduce((sum,line)=>sum+line.quantity,0),hasNotes:lines.some(line=>Boolean(line.note))||Boolean(row.instructions)};
   });
-  return { rows: summaries, more: rows.rows.length > query.limit, page, newCount: count, arrivedCount, unprintedCount: backlog, autoPrint };
+  return { rows: summaries, more: rows.rows.length > query.limit, page, newCount: count, arrivedCount, amendedCount, unprintedCount: backlog, autoPrint, amendedAutoPrint, amendedPendingCount };
 }
 
 export async function detailOrder(scope: BranchScope, id: string): Promise<OrderDetailData> {
@@ -206,7 +238,7 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
   };
 }
 
-export async function transitionOrder(scope: BranchScope, id: string, input: StatusInput, ctx: AuditContext, now = new Date(), role: Role = 'branch_staff') {
+export async function transitionOrder(scope: BranchScope, id: string, input: StatusInput, ctx: AuditContext, now = new Date(), role: Role = 'branch_staff', approvalToken?: string) {
   await initOrders();
   const branch = branchClause(scope);
   if (input.to === 'refunded' && role !== 'admin') throw new OrderError('FORBIDDEN', 403);
@@ -218,6 +250,17 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     args: [id, ...branch.args],
   })).rows[0];
   if (!current) throw new OrderError('NOT_FOUND', 404);
+  // Staff cancellations need a supervisor approval for this order (admins cancel directly).
+  // Authorization runs before validation, as in applyOrderEdit.
+  if (role !== 'admin' && input.to === 'cancelled') {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: 'cancel',
+      orderId: id,
+      branchId: scope.kind === 'branch' ? scope.branchId : '',
+      actor: ctx.actor ?? '',
+    });
+  }
   const totalMinor = Number(current.total_minor);
   const completed = input.to === 'completed';
   const needsTender = completed && tendersRequiredForCollect(String(current.payment_method), nullable(current.paid_at));
@@ -231,7 +274,7 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
   const result = await db.batch([
     { sql: `UPDATE orders SET status=?, updated_at=?,
         purge_after=CASE WHEN ? IN ('completed','cancelled') THEN ? ELSE purge_after END
-        WHERE id=? AND ${branch.sql} AND status=? AND ${CMS_KITCHEN}
+        WHERE id=? AND ${branch.sql} AND status=? AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
         AND total_minor=?
         AND (?!='refunded' OR paid_at IS NOT NULL)
         AND (?!='completed' OR paid_at IS NOT NULL OR ?=1)`,
