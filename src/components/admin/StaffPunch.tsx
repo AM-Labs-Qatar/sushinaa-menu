@@ -339,38 +339,8 @@ export function StaffPunch({ menu, branchId }: Props) {
         </ul>
         <div className="staff-punch-total">
           <span>{text('Total', 'الإجمالي')}</span>
-          <strong dir="ltr">{formatMinor(totalMinor, lang)}</strong>
+          <strong dir="ltr">{formatMinor(appliedCoupon ? appliedCoupon.totalMinor : totalMinor, lang)}</strong>
         </div>
-        {lines.length > 0 && !placed && (
-          appliedCoupon ? (
-            <div className="staff-punch-coupon is-applied" role="status">
-              <span>{text('Coupon', 'القسيمة')} <bdi dir="ltr">{appliedCoupon.code}</bdi> · <span dir="ltr">−{formatMinor(appliedCoupon.discountMinor, lang)}</span></span>
-              <span>{text('To pay', 'المبلغ المستحق')} <strong dir="ltr">{formatMinor(appliedCoupon.totalMinor, lang)}</strong></span>
-              <button type="button" disabled={busy} onClick={() => { setCouponDraft(appliedCoupon.code); setAppliedCoupon(null); setCouponMessage(''); }}>{text('Remove', 'إزالة')}</button>
-            </div>
-          ) : (
-            <div className="staff-punch-coupon">
-              <label>{text('Coupon code', 'رمز القسيمة')}
-                <span className="staff-punch-coupon-entry">
-                  <input
-                    value={couponDraft}
-                    disabled={busy || couponBusy}
-                    maxLength={32}
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    placeholder={text('Coupon code', 'رمز القسيمة')}
-                    aria-invalid={Boolean(couponMessage)}
-                    aria-describedby={couponMessage ? 'staff-punch-coupon-error' : undefined}
-                    onChange={(e) => { setCouponDraft(e.target.value); setCouponMessage(''); }}
-                  />
-                  <button type="button" disabled={busy || couponBusy || !couponDraft.trim() || !totalMinor} onClick={() => void applyCoupon()}>{couponBusy ? text('Checking…', 'جارٍ التحقق…') : text('Apply', 'تطبيق')}</button>
-                </span>
-              </label>
-              {couponMessage && <p id="staff-punch-coupon-error" role="alert" className="staff-error">{couponMessage}</p>}
-            </div>
-          )
-        )}
         <label className={`staff-punch-plate${lines.length > 0 && !plate.trim() ? ' is-needed' : ''}`}>{text('Plate', 'اللوحة')}
           <input
             value={plate}
@@ -383,7 +353,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             onChange={(e) => { setPlaced(null); setPlate(e.target.value); }}
           />
         </label>
-        <label className="staff-punch-phone">{text('Phone (optional) · +974', 'الجوال (اختياري) · +974')}
+        <label className="staff-punch-phone">{text('Phone (optional, +974)', 'الجوال (اختياري، +974)')}
           <input
             value={phone}
             disabled={busy || Boolean(placed)}
@@ -397,6 +367,38 @@ export function StaffPunch({ menu, branchId }: Props) {
             onChange={(e) => { setPlaced(null); setPhone(e.target.value.replace(/\D/g, '').replace(/^974/, '').slice(0, 8)); }}
           />
         </label>
+        {appliedCoupon ? (
+          <div className="staff-punch-coupon is-applied" role="status">
+            <label>{text('Coupon code (optional)', 'رمز القسيمة (اختياري)')}
+              <div className="staff-punch-coupon-applied-box">
+                <span><bdi dir="ltr">{appliedCoupon.code}</bdi> (<span dir="ltr">−{formatMinor(appliedCoupon.discountMinor, lang)}</span>)</span>
+                <button type="button" disabled={busy || Boolean(placed)} onClick={() => { setCouponDraft(appliedCoupon.code); setAppliedCoupon(null); setCouponMessage(''); }}>{text('Remove', 'إزالة')}</button>
+              </div>
+            </label>
+            <p className="staff-punch-coupon-total">{text('Total after coupon:', 'الإجمالي بعد القسيمة:')} <strong dir="ltr">{formatMinor(appliedCoupon.totalMinor, lang)}</strong></p>
+          </div>
+        ) : (
+          <div className="staff-punch-coupon">
+            <label>{text('Coupon code (optional)', 'رمز القسيمة (اختياري)')}
+              <span className="staff-punch-coupon-entry">
+                <input
+                  value={couponDraft}
+                  disabled={busy || couponBusy || Boolean(placed)}
+                  maxLength={32}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  placeholder={text('Coupon code', 'رمز القسيمة')}
+                  aria-invalid={Boolean(couponMessage)}
+                  aria-describedby={couponMessage ? 'staff-punch-coupon-error' : undefined}
+                  onChange={(e) => { setCouponDraft(e.target.value); setCouponMessage(''); }}
+                />
+                <button type="button" disabled={busy || couponBusy || Boolean(placed) || !couponDraft.trim() || !totalMinor} onClick={() => void applyCoupon()}>{couponBusy ? text('Checking…', 'جارٍ التحقق…') : text('Apply', 'تطبيق')}</button>
+              </span>
+            </label>
+            {couponMessage && <p id="staff-punch-coupon-error" role="alert" className="staff-error">{couponMessage}</p>}
+          </div>
+        )}
         {error && !pick && <p role="alert" className="staff-error">{error}</p>}
         {lines.length > 0 && !plate.trim() && !error && (
           <p className="staff-punch-need" role="status">{text('Enter a plate to place the order.', 'أدخل رقم اللوحة لإرسال الطلب.')}</p>
@@ -404,7 +406,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         {placed ? (
           <p className="staff-punch-place is-sent" role="status" aria-live="assertive">
             <strong>{text('Sent to kitchen', 'أُرسل للمطبخ')}</strong>
-            <span dir="ltr">#{formatOrderNumber(placed.orderNumber)} · {placed.plate}</span>
+            <span dir="ltr">#{formatOrderNumber(placed.orderNumber)} - {placed.plate}</span>
           </p>
         ) : (
           <button type="button" className="primary staff-punch-place" disabled={busy || !lines.length || !plate.trim()} onClick={() => void place()}>

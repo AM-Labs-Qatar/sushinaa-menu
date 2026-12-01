@@ -248,7 +248,6 @@
 .ops-pay-badge.is-paid { background:var(--admin-c-e6f2e9); color:var(--admin-c-427958); }
 .ops-pay-badge.is-cash { background:var(--admin-c-e7f2ec); color:var(--admin-c-1f6b3a); border:1px solid var(--admin-c-9fc5aa); }
 .ops-pay-badge.is-card { background:var(--admin-c-e6eefc); color:var(--admin-c-245895); border:1px solid var(--admin-c-c5ced8); }
-.ops-pay-badge.is-card::before { content:""; width:0.55rem; height:0.55rem; border-radius:2px; background:currentColor; box-shadow:0.2rem 0 0 currentColor; opacity:.85; flex:none; }
 .ops-pay-badge.is-split { background:var(--admin-c-f3eee7); color:var(--admin-c-795136); border:1px solid var(--admin-c-d6c5af); }
 .ops-pay-badge.is-pickup { background:var(--admin-c-fbf0dc); color:var(--admin-c-9c751e); border:1px solid var(--admin-c-e0d2bc); }
 .ops-pay-badge.is-voided { background:var(--admin-c-f6e8e6); color:var(--admin-c-a01725); border:1px solid var(--admin-c-a01725); }

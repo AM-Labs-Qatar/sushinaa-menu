@@ -26,6 +26,7 @@ try {
     "payment_events",
     "payment_attempts",
     "coupon_redemptions",
+    "coupons",
   ]) {
     try { db.exec(`DELETE FROM ${table}`); } catch { /* Table is created on first use. */ }
   }
