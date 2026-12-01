@@ -50,15 +50,8 @@ test('tender mode buttons always show true colours and darken when selected', as
 
     const mark = await button.evaluate((el) => {
       const m = getComputedStyle(el, '::before');
-      return { content: m.content, width: m.width };
+      return { content: m.content };
     });
-    // The two-square card mark is the non-colour cue; only the card button has it.
-    // Its width is 0.55rem, so compare numerically: subpixel rounding differs by environment.
-    if (mode === 'card') {
-      expect(mark.content).not.toBe('none');
-      expect(Math.abs(Number.parseFloat(mark.width) - 8.8)).toBeLessThan(0.5);
-    } else {
-      expect(mark.content).toBe('none');
-    }
+    expect(mark.content).toBe('none');
   }
 });

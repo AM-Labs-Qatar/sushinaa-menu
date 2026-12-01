@@ -93,7 +93,6 @@ function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, bu
   text: (en: string, ar?: string) => string;
   lang: 'en' | 'ar';
 }) {
-  const typedPercent = side === 'cash' ? shares?.cashPercent : shares?.cardPercent;
   const restPercent = side === 'cash' ? shares?.cardPercent : shares?.cashPercent;
   const restMinor = parse?.ok ? (side === 'cash' ? parse.cardMinor : parse.cashMinor) : totalMinor;
   const halfMajor = totalMinor >= 2 ? (Math.floor(totalMinor / 2) / 100).toFixed(2) : '';
@@ -123,7 +122,6 @@ function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, bu
               50 / 50
             </button>
           )}
-          {shares && <span className="staff-tender-split-pct" dir="ltr">({typedPercent})</span>}
         </span>
       </label>
       {hint ? (
@@ -501,12 +499,6 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       <span className={`ops-pay-badge ${tenderMode === 'cash' ? 'is-cash' : tenderMode === 'card' ? 'is-card' : 'is-split'}`}>
                         {tenderMode === 'cash' ? text('Cash', 'نقد') : tenderMode === 'card' ? text('Card', 'بطاقة') : text('Split', 'تقسيم')}
                       </span>
-                      {tenderMode === 'split' && splitParse?.ok && splitShares && (
-                        <>
-                          <span>{text('Cash', 'نقد')} <bdi dir="ltr">{formatMinor(splitParse.cashMinor, lang)} ({splitShares.cashPercent})</bdi></span>
-                          <span>{text('Card', 'بطاقة')} <bdi dir="ltr">{formatMinor(splitParse.cardMinor, lang)} ({splitShares.cardPercent})</bdi></span>
-                        </>
-                      )}
                     </div>
                     <div className="staff-tender-modes">
                       <button type="button" className="staff-tender-pay" disabled={busy || !tendersForCollect()} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
