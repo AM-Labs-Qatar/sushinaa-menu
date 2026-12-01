@@ -153,8 +153,8 @@ export function ShiftsPanel({
 
   return (
     <section className="ops-shifts" dir={ar ? 'rtl' : 'ltr'} aria-busy={busy}>
-      {role === 'admin' && (
-        <div className="ops-shift-toolbar">
+      <div className="ops-shift-toolbar">
+        {role === 'admin' && (
           <label className="ops-shift-branch-pick">
             <span>{text('Branch', 'الفرع')}</span>
             <select
@@ -167,8 +167,15 @@ export function ShiftsPanel({
               ))}
             </select>
           </label>
-        </div>
-      )}
+        )}
+        {data && (
+          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : 'is-split'}`}>
+            {data.openShift
+              ? text('Shift open', 'الوردية مفتوحة')
+              : text('Shift closed - ready to open', 'الوردية مغلقة - جاهز للفتح')}
+          </span>
+        )}
+      </div>
 
       {error && (
         <p role="alert" className="staff-error">
@@ -199,7 +206,10 @@ export function ShiftsPanel({
 
       {data && !data.openShift && (
         <form className="ops-panel ops-shift-form" onSubmit={handleOpenShift}>
-          <h2>{text('Open day / shift', 'فتح اليوم / الوردية')} · {branchLabel(activeBranch)}</h2>
+          <div className="ops-shift-head-row">
+            <h2>{text('Open day / shift', 'فتح اليوم / الوردية')}</h2>
+            <span className="ops-pay-badge is-split">{branchLabel(activeBranch)}</span>
+          </div>
           <p className="ops-shift-meta">
             {data.previousClosingCashMinor != null
               ? text(
@@ -227,11 +237,14 @@ export function ShiftsPanel({
 
       {data?.openShift && (
         <form className="ops-panel ops-shift-form" onSubmit={handleCloseShift}>
-          <h2>{text('Close day / shift', 'إغلاق اليوم / الوردية')} · {branchLabel(activeBranch)}</h2>
-          <p className="ops-shift-meta">
-            {text('Opened', 'الفتح')}: {formatQatarDateTime(data.openShift.openedAt)} ({data.openShift.openedBy}) ·{' '}
-            {text('Opening float', 'الرصيد الافتتاحي')}: <strong dir="ltr">{formatMinor(data.openShift.openingFloatMinor, lang)}</strong>
-          </p>
+          <div className="ops-shift-head-row">
+            <h2>{text('Close day / shift', 'إغلاق اليوم / الوردية')}</h2>
+            <span className="ops-pay-badge is-cash">{branchLabel(activeBranch)}</span>
+          </div>
+          <div className="ops-shift-meta-row">
+            <span>{text('Opened:', 'الفتح:')} {formatQatarDateTime(data.openShift.openedAt)} ({data.openShift.openedBy})</span>
+            <span>{text('Opening float:', 'الرصيد الافتتاحي:')} <strong dir="ltr">{formatMinor(data.openShift.openingFloatMinor, lang)}</strong></span>
+          </div>
 
           {data.preview && (
             <dl className="ops-shift-grid">
@@ -249,7 +262,7 @@ export function ShiftsPanel({
               </div>
               <div>
                 <dt>{text('Website (Sadad)', 'الموقع (سداد)')}</dt>
-                <dd dir="ltr">{data.preview.sadadOrderCount} · {formatMinor(data.preview.sadadMinor, lang)}</dd>
+                <dd dir="ltr">{data.preview.sadadOrderCount} ({formatMinor(data.preview.sadadMinor, lang)})</dd>
               </div>
               <div>
                 <dt>{text('Expected cash', 'النقد المتوقع')}</dt>
@@ -292,41 +305,43 @@ export function ShiftsPanel({
           {data.history.length === 0 ? (
             <p className="ops-inline-message">{text('No closed shifts yet for this branch.', 'لا توجد ورديات مغلقة بعد لهذا الفرع.')}</p>
           ) : (
-            <table className="ops-shift-table">
-              <thead>
-                <tr>
-                  <th>{text('Opened', 'الفتح')}</th>
-                  <th>{text('Closed', 'الإغلاق')}</th>
-                  <th>{text('Orders', 'الطلبات')}</th>
-                  <th>{text('Cash', 'نقد')}</th>
-                  <th>{text('Card', 'بطاقة')}</th>
-                  <th>{text('Sadad', 'سداد')}</th>
-                  <th>{text('Over / Short', 'الفرق')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {data.history.map((row) => (
-                  <tr key={row.id}>
-                    <td>{formatQatarDateTime(row.openedAt)}</td>
-                    <td>{row.closedAt ? formatQatarDateTime(row.closedAt) : '—'}</td>
-                    <td dir="ltr">{row.summary?.orderCount ?? 0}</td>
-                    <td dir="ltr">{formatMinor(row.summary?.cashMinor ?? 0, lang)}</td>
-                    <td dir="ltr">{formatMinor(row.summary?.cardMinor ?? 0, lang)}</td>
-                    <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
-                    <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '—'}</td>
-                    <td>
-                      <button type="button" className="ops-quiet-button" onClick={() => setSelectedHistory(row)}>
-                        {text('View', 'عرض')}
-                      </button>{' '}
-                      <a className="ops-quiet-button" href={`/cms/shifts/${row.id}`} target="_blank" rel="noreferrer">
-                        {text('Print', 'طباعة')}
-                      </a>
-                    </td>
+            <div className="ops-shift-table-wrap">
+              <table className="ops-shift-table">
+                <thead>
+                  <tr>
+                    <th>{text('Opened', 'الفتح')}</th>
+                    <th>{text('Closed', 'الإغلاق')}</th>
+                    <th>{text('Orders', 'الطلبات')}</th>
+                    <th>{text('Cash', 'نقد')}</th>
+                    <th>{text('Card', 'بطاقة')}</th>
+                    <th>{text('Sadad', 'سداد')}</th>
+                    <th>{text('Over / Short', 'الفرق')}</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {data.history.map((row) => (
+                    <tr key={row.id}>
+                      <td>{formatQatarDateTime(row.openedAt)}</td>
+                      <td>{row.closedAt ? formatQatarDateTime(row.closedAt) : '-'}</td>
+                      <td dir="ltr">{row.summary?.orderCount ?? 0}</td>
+                      <td dir="ltr">{formatMinor(row.summary?.cashMinor ?? 0, lang)}</td>
+                      <td dir="ltr">{formatMinor(row.summary?.cardMinor ?? 0, lang)}</td>
+                      <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
+                      <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '-'}</td>
+                      <td>
+                        <button type="button" className="ops-quiet-button" onClick={() => setSelectedHistory(row)}>
+                          {text('View', 'عرض')}
+                        </button>{' '}
+                        <a className="ops-quiet-button" href={`/cms/shifts/${row.id}`} target="_blank" rel="noreferrer">
+                          {text('Print', 'طباعة')}
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {selectedHistory && (
             <div className="ops-shift-just-closed">

@@ -32,13 +32,16 @@ export function ShiftReportView({
     <article className="ops-panel ops-shift-report" dir={ar ? 'rtl' : 'ltr'}>
       <header className="ops-shift-report-head">
         <div>
-          <h2>{text('Close-of-day report', 'تقرير إغلاق اليوم')} · {branchName}</h2>
-          <p className="ops-shift-meta">
-            <span>{text('Opened', 'الفتح')}: {formatQatarDateTime(shift.openedAt)} ({shift.openedBy})</span>
+          <div className="ops-shift-head-row">
+            <h2>{text('Close-of-day report', 'تقرير إغلاق اليوم')}</h2>
+            <span className="ops-pay-badge is-cash">{branchName}</span>
+          </div>
+          <div className="ops-shift-meta-row">
+            <span>{text('Opened:', 'الفتح:')} {formatQatarDateTime(shift.openedAt)} ({shift.openedBy})</span>
             {shift.closedAt && (
-              <span> · {text('Closed', 'الإغلاق')}: {formatQatarDateTime(shift.closedAt)} ({shift.closedBy})</span>
+              <span>{text('Closed:', 'الإغلاق:')} {formatQatarDateTime(shift.closedAt)} ({shift.closedBy})</span>
             )}
-          </p>
+          </div>
         </div>
         {onPrint && (
           <button type="button" className="ops-quiet-button" onClick={onPrint}>
@@ -89,7 +92,7 @@ export function ShiftReportView({
           </div>
           <div>
             <dt>{text('Counted cash', 'النقد المعدود')}</dt>
-            <dd dir="ltr">{summary.countedCashMinor != null ? formatMinor(summary.countedCashMinor, lang) : '—'}</dd>
+            <dd dir="ltr">{summary.countedCashMinor != null ? formatMinor(summary.countedCashMinor, lang) : '-'}</dd>
           </div>
           <div>
             <dt>{text('Over / Short', 'الفرق')}</dt>
@@ -101,30 +104,33 @@ export function ShiftReportView({
 
       <section className="ops-shift-section">
         <h3>{text('Website orders (Sadad)', 'طلبات الموقع (سداد)')}</h3>
-        <p className="ops-shift-meta">
-          {summary.sadadOrderCount} {text('order(s)', 'طلب')} · <strong dir="ltr">{formatMinor(summary.sadadMinor, lang)}</strong>
-        </p>
+        <div className="ops-shift-meta-row">
+          <span>{text('Orders:', 'الطلبات:')} <strong>{summary.sadadOrderCount}</strong></span>
+          <span>{text('Total:', 'الإجمالي:')} <strong dir="ltr">{formatMinor(summary.sadadMinor, lang)}</strong></span>
+        </div>
         {summary.sadadOrders.length > 0 ? (
-          <table className="ops-shift-table">
-            <thead>
-              <tr>
-                <th>{text('Order', 'الطلب')}</th>
-                <th>{text('Paid at', 'وقت الدفع')}</th>
-                <th>{text('Sadad ref', 'مرجع سداد')}</th>
-                <th>{text('Total', 'الإجمالي')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.sadadOrders.map((item) => (
-                <tr key={item.orderId}>
-                  <td dir="ltr">#{formatOrderNumber(item.orderNumber)}</td>
-                  <td>{formatQatarDateTime(item.paidAt)}</td>
-                  <td dir="ltr">{item.reference ?? '—'}</td>
-                  <td dir="ltr">{formatMinor(item.totalMinor, lang)}</td>
+          <div className="ops-shift-table-wrap">
+            <table className="ops-shift-table">
+              <thead>
+                <tr>
+                  <th>{text('Order', 'الطلب')}</th>
+                  <th>{text('Paid at', 'وقت الدفع')}</th>
+                  <th>{text('Sadad ref', 'مرجع سداد')}</th>
+                  <th>{text('Total', 'الإجمالي')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {summary.sadadOrders.map((item) => (
+                  <tr key={item.orderId}>
+                    <td dir="ltr">#{formatOrderNumber(item.orderNumber)}</td>
+                    <td>{formatQatarDateTime(item.paidAt)}</td>
+                    <td dir="ltr">{item.reference ?? '-'}</td>
+                    <td dir="ltr">{formatMinor(item.totalMinor, lang)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <p className="ops-inline-message">{text('No Sadad website orders in this shift.', 'لا توجد طلبات موقع (سداد) في هذه الوردية.')}</p>
         )}

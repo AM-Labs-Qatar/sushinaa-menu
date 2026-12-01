@@ -79,19 +79,20 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const staffPunchAvailable = role === 'admin'
     ? snapshot.menu.branches.some((row) => hasOrderingMode(row, 'staff'))
     : Boolean(branchId && menuHasOrderingMode(snapshot.menu.branches, branchId, 'staff'));
-  // A filtered menu link (?category=&show=&q=) opens straight on the Menu.
+  // Bounded-context navigation (DDD): Overview, Counter & Kitchen, Cashier & Finance, Catalog, Administration.
   // Dashboard is admin-only: staff never see it in navigation or render.
   const navGroups = role === "admin"
     ? [
-        { id: "dashboard", label: ["Dashboard", "لوحة التحكم"] as const, items: ["Dashboard"] },
-        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "Shifts", "History", "Voided", "Payments"] : ["Orders", "Shifts", "History", "Voided", "Payments"] },
-        { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
-        { id: "admin", label: ["Admin", "الإدارة"] as const, items: ["Branches", "Users", "SupervisorPin", "Coupons", "Settings", "Activity"] },
+        { id: "overview", label: ["Overview", "نظرة عامة"] as const, items: ["Dashboard"] },
+        { id: "counter", label: ["Counter & Kitchen", "المطبخ والطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History"] : ["Orders", "History"] },
+        { id: "cashier", label: ["Cashier & Finance", "الصندوق والمالية"] as const, items: ["Shifts", "Payments", "Voided", "Coupons"] },
+        { id: "catalog", label: ["Catalog", "القائمة"] as const, items: ["Menu", "Categories"] },
+        { id: "admin", label: ["Administration", "الإدارة"] as const, items: ["Branches", "Users", "SupervisorPin", "Settings", "Activity"] },
       ]
     : [
-        { id: "orders", label: ["Orders", "الطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "Shifts", "History"] : ["Orders", "Shifts", "History"] },
-        { id: "menu", label: ["Menu", "القائمة"] as const, items: ["Menu", "Categories"] },
-        { id: "coupons", label: ["Coupons", "القسائم"] as const, items: ["Coupons"] },
+        { id: "counter", label: ["Counter & Kitchen", "المطبخ والطلبات"] as const, items: staffPunchAvailable ? ["NewOrder", "Orders", "History"] : ["Orders", "History"] },
+        { id: "cashier", label: ["Cashier", "الصندوق"] as const, items: ["Shifts", "Coupons"] },
+        { id: "catalog", label: ["Catalog", "القائمة"] as const, items: ["Menu", "Categories"] },
       ];
   const [section, setSection] = useState(() =>
     role !== "admin" ? "Orders" : ["category", "show", "q"].some((k) => params.has(k)) ? "Menu" : "Dashboard",
