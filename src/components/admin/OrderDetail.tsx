@@ -24,7 +24,7 @@ import type { Dish } from '@/catalog/types';
 import { printTicket } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
-import { cancellationReasons, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
+import { cancellationReasons, voidNeedsRefundAttestation, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 
@@ -346,7 +346,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   async function voidInvoice() {
     if (!data || busy) return;
     if (voidReason === 'other' && !voidNote.trim()) { setError('UPDATE_FAILED'); return; }
-    const needsRefundAttestation = data.paymentMethod === 'sadad' && Boolean(data.paidAt) && data.status !== 'refunded';
+    const needsRefundAttestation = voidNeedsRefundAttestation(data);
     if (needsRefundAttestation && !voidRefundHandled) { setError('REFUND_REQUIRED'); return; }
     setBusy(true); setError('');
     try {
@@ -608,8 +608,8 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
             <label className="staff-tender-reason">{text('Note', 'ملاحظة')}
               <input value={voidNote} maxLength={200} disabled={busy} placeholder={text('Why is this invoice being voided?', 'لماذا يتم إلغاء هذه الفاتورة؟')} onChange={(e) => setVoidNote(e.target.value)} />
             </label>
-            {data.paymentMethod === 'sadad' && data.paidAt && data.status !== 'refunded' && <label className="staff-tender-reason"><input type="checkbox" checked={voidRefundHandled} disabled={busy} onChange={(e) => setVoidRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
-            <div className="admin-actions"><button className="danger" disabled={busy || (voidReason === 'other' && !voidNote.trim()) || (data.paymentMethod === 'sadad' && Boolean(data.paidAt) && data.status !== 'refunded' && !voidRefundHandled)} type="submit">{text('Confirm void', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setVoiding(false)}>{t.close}</button></div>
+            {voidNeedsRefundAttestation(data) && <label className="staff-tender-reason"><input type="checkbox" checked={voidRefundHandled} disabled={busy} onChange={(e) => setVoidRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
+            <div className="admin-actions"><button className="danger" disabled={busy || (voidReason === 'other' && !voidNote.trim()) || (voidNeedsRefundAttestation(data) && !voidRefundHandled)} type="submit">{text('Confirm void', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setVoiding(false)}>{t.close}</button></div>
           </form>}
           <details className="staff-history"><summary>{text('Order history', 'سجل الطلب')}</summary><ol>{data.history.map((h,i) => <li key={i}><time>{formatQatarDateTime(h.at)}</time> · {staffLabels[staffStatus(h.to)][lang]}{h.reason && ` · ${reasons[h.reason as keyof typeof reasons] || h.reason}`}</li>)}</ol></details>
         </section>

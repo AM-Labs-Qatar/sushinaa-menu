@@ -63,6 +63,15 @@ export const voidOrderBody = z.object({
 }).strict().refine(v => v.reason !== 'other' || Boolean(v.note?.trim()), { message: 'A note is required when the reason is Other' });
 export type VoidOrderInput = z.infer<typeof voidOrderBody>;
 
+/** One owner for the Sadad refund attestation gate shared by API and UI. */
+export function voidNeedsRefundAttestation(order: {
+  paymentMethod: string;
+  paidAt: string | null;
+  status: string;
+}): boolean {
+  return order.paymentMethod === 'sadad' && Boolean(order.paidAt) && order.status !== 'refunded';
+}
+
 // Supervisor PIN. One PIN per branch, set by an admin, approving sensitive
 // staff actions. The PIN itself is exactly 4 digits and is never returned;
 // verify issues a short-lived single-action approval token instead.
