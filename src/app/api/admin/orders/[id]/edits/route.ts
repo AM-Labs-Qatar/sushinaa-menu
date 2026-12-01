@@ -11,6 +11,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const staff = await requireStaff(request, 'orders');
     const ctx = auditContext(request, staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT', 429);
-    return reply(await applyOrderEdit(staff.branchScope, orderId.parse((await params).id), await jsonBody(request), ctx, staff.role));
+    const raw = await jsonBody(request) as Record<string, unknown> | null;
+    const { approvalToken, ...edit } = raw ?? {};
+    return reply(await applyOrderEdit(
+      staff.branchScope, orderId.parse((await params).id), edit, ctx, staff.role, new Date(),
+      typeof approvalToken === 'string' ? approvalToken : undefined,
+    ));
   } catch (error) { return failure(error); }
 }

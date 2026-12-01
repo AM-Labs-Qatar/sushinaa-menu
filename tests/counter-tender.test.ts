@@ -5,6 +5,7 @@ import {
   isCardLast4,
   ordersExportPaymentLabel,
   parseSplitCashMajor,
+  parseSplitPortionMajor,
   paymentMethodFromTenders,
   sanitizeCardLast4Input,
   sanitizeCashMajorInput,
@@ -73,6 +74,14 @@ test('parseSplitCashMajor rejects empty, junk, zero, and full total', () => {
   assert.deepEqual(parseSplitCashMajor('200', 12600), { ok: false, reason: 'too_large' });
 });
 
+test('parseSplitPortionMajor with the card side typed leaves cash as the rest', () => {
+  assert.deepEqual(parseSplitPortionMajor('76.00', 12600, 'card'), { ok: true, cashMinor: 5000, cardMinor: 7600 });
+  assert.deepEqual(parseSplitPortionMajor('0.01', 12600, 'card'), { ok: true, cashMinor: 12599, cardMinor: 1 });
+  assert.deepEqual(parseSplitPortionMajor('', 12600, 'card'), { ok: false, reason: 'empty' });
+  assert.deepEqual(parseSplitPortionMajor('126', 12600, 'card'), { ok: false, reason: 'too_large' });
+  assert.deepEqual(parseSplitPortionMajor('50.00', 12600, 'cash'), parseSplitCashMajor('50.00', 12600));
+});
+
 test('sanitizeCashMajorInput keeps digits and two decimals', () => {
   assert.equal(sanitizeCashMajorInput('12.345a'), '12.34');
   assert.equal(sanitizeCashMajorInput('1.2.3'), '1.23');
@@ -122,4 +131,13 @@ test('tendersForMode builds the same lines for collect and correction', () => {
   ]);
   assert.equal(tendersForMode('split', '50.00', '', 12600), null);
   assert.equal(tendersForMode('split', '', '4242', 12600), null);
+});
+
+test('tendersForMode with the card side typed builds the same lines with cash as the rest', () => {
+  assert.deepEqual(tendersForMode('split', '76.00', '4242', 12600, 'card'), [
+    { kind: 'cash', amountMinor: 5000 },
+    { kind: 'card', amountMinor: 7600, cardLast4: '4242' },
+  ]);
+  assert.equal(tendersForMode('split', '126.00', '4242', 12600, 'card'), null);
+  assert.equal(tendersForMode('split', '76.00', '', 12600, 'card'), null);
 });

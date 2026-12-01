@@ -281,7 +281,7 @@ describe('one-time coupons at checkout', { concurrency: false }, () => {
   test('cancelling the order releases the hold', async () => {
     await addAmount('CANCEL1', 100);
     const placed = await place('CANCEL1', 'pay_at_pickup');
-    await orders.transitionOrder(admin, placed.order.id, { expected: 'placed', to: 'cancelled', reason: 'customer_request' }, ctx, openAt);
+    await orders.transitionOrder(admin, placed.order.id, { expected: 'placed', to: 'cancelled', reason: 'customer_request' }, ctx, openAt, 'admin');
     const coupon = await couponOf('CANCEL1');
     assert.equal(coupon.status, 'available');
     assert.equal(coupon.held_order_id, null);

@@ -235,14 +235,17 @@ export function CouponsPanel({
   );
 }
 
-function CreateCouponDialog({
+export function CreateCouponDialog({
   text,
   onClose,
   onCreated,
+  approvalToken,
 }: {
   text: (en: string, ar: string) => string;
   onClose: () => void;
   onCreated: () => Promise<void>;
+  /** A supervisor approval for a staff creation; sent as a header, never in the body. */
+  approvalToken?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -251,6 +254,7 @@ function CreateCouponDialog({
   const [value, setValue] = useState('');
   const [expires, setExpires] = useState<ExpiryParts>(() => endOfDay(7));
   const expiresIso = isoFromParts(expires);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(approvalToken ? { 'x-supervisor-approval': approvalToken } : {}) };
 
   async function generate() {
     if (busy) return;
@@ -259,7 +263,7 @@ function CreateCouponDialog({
     try {
       const response = await fetch('/api/admin/coupons', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ generate: true }),
       });
       if (!response.ok) { setError(await failureCode(response)); return; }
@@ -283,7 +287,7 @@ function CreateCouponDialog({
     try {
       const response = await fetch('/api/admin/coupons', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ code, kind, value, expiresAt }),
       });
       if (!response.ok) { setError(await failureCode(response)); return; }

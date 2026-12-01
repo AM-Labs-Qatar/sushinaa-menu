@@ -15,6 +15,7 @@ import { counterSettlementStatements, mockProvider, settlePayment } from './paym
 import { tendersRequiredForCollect, validateTenders } from './counter-tender';
 import { counterTenderSettlementStatements } from './counter-tender-settle';
 import { releaseCouponStatement } from './coupons/repository';
+import { consumeSupervisorApproval } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS } from './config';
 import { afterChange } from './write';
 import { CMS_KITCHEN, IS_VOIDED, NOT_VOIDED } from './visibility';
@@ -214,7 +215,7 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
   };
 }
 
-export async function transitionOrder(scope: BranchScope, id: string, input: StatusInput, ctx: AuditContext, now = new Date(), role: Role = 'branch_staff') {
+export async function transitionOrder(scope: BranchScope, id: string, input: StatusInput, ctx: AuditContext, now = new Date(), role: Role = 'branch_staff', approvalToken?: string) {
   await initOrders();
   const branch = branchClause(scope);
   if (input.to === 'refunded' && role !== 'admin') throw new OrderError('FORBIDDEN', 403);
@@ -226,6 +227,17 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     args: [id, ...branch.args],
   })).rows[0];
   if (!current) throw new OrderError('NOT_FOUND', 404);
+  // Staff cancellations need a supervisor approval for this order (admins cancel directly).
+  // Authorization runs before validation, as in applyOrderEdit.
+  if (role !== 'admin' && input.to === 'cancelled') {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: 'cancel',
+      orderId: id,
+      branchId: scope.kind === 'branch' ? scope.branchId : '',
+      actor: ctx.actor ?? '',
+    });
+  }
   const totalMinor = Number(current.total_minor);
   const completed = input.to === 'completed';
   const needsTender = completed && tendersRequiredForCollect(String(current.payment_method), nullable(current.paid_at));

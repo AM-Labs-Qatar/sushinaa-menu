@@ -129,6 +129,29 @@ export const ORDER_VOID_SQL = [
   `ALTER TABLE orders ADD COLUMN void_note TEXT`,
 ];
 
+/** Keep identical to db/migrations/0015_supervisor_pin.sql. */
+export const SUPERVISOR_PIN_SQL = [
+  `CREATE TABLE IF NOT EXISTS supervisor_pins (
+  branch_id TEXT PRIMARY KEY,
+  pin_hash TEXT NOT NULL,
+  set_by TEXT NOT NULL,
+  set_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS supervisor_approvals (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  staff_username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  order_id TEXT,
+  branch_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS supervisor_approvals_token ON supervisor_approvals(token_hash)`,
+];
+
 /** Keep identical to db/migrations/0009_coupons.sql. */
 export const COUPONS_SQL = [
   `CREATE TABLE IF NOT EXISTS coupons (
