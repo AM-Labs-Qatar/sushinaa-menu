@@ -11,6 +11,7 @@ export type ShiftSummary = {
   posOrderCount: number;
   cashMinor: number;
   cardMinor: number;
+  sadadPosMinor: number;
   payAtPickupCount: number;
   payAtPickupMinor: number;
   sadadOrderCount: number;
@@ -66,6 +67,7 @@ export function computeShiftSummary(input: {
   }
 
   let posOrderCount = 0;
+  let sadadPosMinor = 0;
   let payAtPickupCount = 0;
   let payAtPickupMinor = 0;
   let sadadOrderCount = 0;
@@ -75,6 +77,9 @@ export function computeShiftSummary(input: {
   for (const order of input.orders) {
     if (order.paymentMethod === 'cash' || order.paymentMethod === 'card' || order.paymentMethod === 'split') {
       posOrderCount += 1;
+    } else if (order.paymentMethod === 'sadad_app') {
+      posOrderCount += 1;
+      sadadPosMinor += order.totalMinor;
     } else if (order.paymentMethod === 'pay_at_pickup') {
       payAtPickupCount += 1;
       payAtPickupMinor += order.totalMinor;
@@ -91,7 +96,7 @@ export function computeShiftSummary(input: {
     }
   }
 
-  const totalSalesMinor = cashMinor + cardMinor + payAtPickupMinor + sadadMinor;
+  const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
   const expectedCashMinor = input.openingFloatMinor + cashMinor;
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
 
@@ -100,6 +105,7 @@ export function computeShiftSummary(input: {
     posOrderCount,
     cashMinor,
     cardMinor,
+    sadadPosMinor,
     payAtPickupCount,
     payAtPickupMinor,
     sadadOrderCount,

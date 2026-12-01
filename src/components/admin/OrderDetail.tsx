@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { formatSplitShares, isCardLast4, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, isCardLast4, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -37,6 +37,31 @@ function lineChoices(line: OrderDetailData['currentLines'][number], menu: MenuDa
   const dish = stored.kind ? stored : menu.dishes.find((item) => item.id === line.dishId);
   if (!dish?.kind) return [];
   return selectionLabel({ kind: dish.kind, freeDips: dish.freeDips, extras: dish.extras }, line.selection, lang, t).split(' · ').map((part) => part.trim()).filter(Boolean);
+}
+
+const MODE_BADGE_CLASS: Record<CounterPaymentMethod, string> = {
+  cash: 'is-cash',
+  card: 'is-card',
+  split: 'is-split',
+  sadad_app: 'is-sadad-app',
+};
+
+/** Shared 4-mode tender picker for Collect payment and Correct payment method. */
+function TenderModePicker({ ariaLabel, mode, busy, onSelect, text }: {
+  ariaLabel: string;
+  mode: CounterPaymentMethod;
+  busy: boolean;
+  onSelect: (mode: CounterPaymentMethod) => void;
+  text: (en: string, ar?: string) => string;
+}) {
+  return (
+    <div className="staff-tender-modes" role="group" aria-label={ariaLabel}>
+      <button type="button" className="is-cash" disabled={busy} aria-pressed={mode === 'cash'} onClick={() => onSelect('cash')}>{text('Cash', 'نقد')}</button>
+      <button type="button" className="is-card" disabled={busy} aria-pressed={mode === 'card'} onClick={() => onSelect('card')}>{text('Card', 'بطاقة')}</button>
+      <button type="button" className="is-split" disabled={busy} aria-pressed={mode === 'split'} onClick={() => onSelect('split')}>{text('Split', 'تقسيم')}</button>
+      <button type="button" className="is-sadad-app" disabled={busy} aria-pressed={mode === 'sadad_app'} onClick={() => onSelect('sadad_app')}>{text('Sadad Payment', 'دفع سداد')}</button>
+    </div>
+  );
 }
 
 /** Last 4 digits of the card, shared by the collect and correction panels. */
@@ -166,7 +191,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [voidNote, setVoidNote] = useState('');
   const [voidRefundHandled, setVoidRefundHandled] = useState(false);
   const [tenderOpen, setTenderOpen] = useState(false);
-  const [tenderMode, setTenderMode] = useState<'cash' | 'card' | 'split'>('cash');
+  const [tenderMode, setTenderMode] = useState<CounterPaymentMethod>('cash');
   const [cashMajor, setCashMajor] = useState('');
   const [splitBy, setSplitBy] = useState<SplitSide>('cash');
   const [cardLast4, setCardLast4] = useState('');
@@ -177,7 +202,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [discountNote, setDiscountNote] = useState('');
   const [pinForDiscount, setPinForDiscount] = useState(false);
   const [pinForCancel, setPinForCancel] = useState(false);
-  const [correctMode, setCorrectMode] = useState<'cash' | 'card' | 'split'>('cash');
+  const [correctMode, setCorrectMode] = useState<CounterPaymentMethod>('cash');
   const [correctCashMajor, setCorrectCashMajor] = useState('');
   const [correctSplitBy, setCorrectSplitBy] = useState<SplitSide>('cash');
   const [correctReason, setCorrectReason] = useState('');
@@ -337,9 +362,15 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     return data?.tenders.find((t) => t.kind === 'card')?.cardLast4 ?? '';
   }
 
-  function tenderLabel(t: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }) {
-    const kind = t.kind === 'cash' ? text('Cash', 'نقد') : text('Card', 'بطاقة');
-    return `${kind} ${formatMinor(t.amountMinor, lang)}${t.cardLast4 ? ` ····${t.cardLast4}` : ''}`;
+  function tenderKindLabel(kind: CounterPaymentMethod) {
+    if (kind === 'cash') return text('Cash', 'نقد');
+    if (kind === 'card') return text('Card', 'بطاقة');
+    if (kind === 'split') return text('Split', 'تقسيم');
+    return text('Sadad Payment', 'دفع سداد');
+  }
+
+  function tenderLabel(t: TenderLine) {
+    return `${tenderKindLabel(t.kind)} ${formatMinor(t.amountMinor, lang)}${t.cardLast4 ? ` ····${t.cardLast4}` : ''}`;
   }
 
   async function correctPayment() {
@@ -482,11 +513,16 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       </div>
                     ) : (
                       <>
-                    <div className="staff-tender-modes" role="group" aria-label={text('Payment method', 'طريقة الدفع')}>
-                      <button type="button" className="is-cash" disabled={busy} aria-pressed={tenderMode === 'cash'} onClick={() => setTenderMode('cash')}>{text('Cash', 'نقد')}</button>
-                      <button type="button" className="is-card" disabled={busy} aria-pressed={tenderMode === 'card'} onClick={() => setTenderMode('card')}>{text('Card', 'بطاقة')}</button>
-                      <button type="button" className="is-split" disabled={busy} aria-pressed={tenderMode === 'split'} onClick={() => { setTenderMode('split'); setCashMajor(''); }}>{text('Split', 'تقسيم')}</button>
-                    </div>
+                    <TenderModePicker
+                      ariaLabel={text('Payment method', 'طريقة الدفع')}
+                      mode={tenderMode}
+                      busy={busy}
+                      onSelect={(nextMode) => {
+                        setTenderMode(nextMode);
+                        if (nextMode === 'split') setCashMajor('');
+                      }}
+                      text={text}
+                    />
                     {tenderMode === 'split' && (
                       <SplitPortionField totalMinor={data.totalMinor} side={splitBy} onSideChange={(side) => { setSplitBy(side); setCashMajor(''); }} value={cashMajor} onChange={setCashMajor} busy={busy} parse={splitParse} shares={splitShares} hint={splitHint} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} />
                     )}
@@ -496,8 +532,8 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                     <div className="staff-tender-confirm-line">
                       <span dir="ltr">#{formatOrderNumber(data.orderNumber)}</span>
                       <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
-                      <span className={`ops-pay-badge ${tenderMode === 'cash' ? 'is-cash' : tenderMode === 'card' ? 'is-card' : 'is-split'}`}>
-                        {tenderMode === 'cash' ? text('Cash', 'نقد') : tenderMode === 'card' ? text('Card', 'بطاقة') : text('Split', 'تقسيم')}
+                      <span className={`ops-pay-badge ${MODE_BADGE_CLASS[tenderMode]}`}>
+                        {tenderKindLabel(tenderMode)}
                       </span>
                     </div>
                     <div className="staff-tender-modes">
@@ -528,15 +564,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
             <div><dt>{text('Plate', 'اللوحة')}</dt><dd dir="ltr">{data.customer.plate}</dd></div>
             <div><dt>{text('Payment', 'الدفع')}</dt><dd><span className={`ops-pay-badge ${
               !data.paidAt ? 'is-pickup'
-                : data.paymentMethod === 'cash' ? 'is-cash'
-                : data.paymentMethod === 'card' ? 'is-card'
-                : data.paymentMethod === 'split' ? 'is-split'
+                : data.paymentMethod in MODE_BADGE_CLASS ? MODE_BADGE_CLASS[data.paymentMethod as CounterPaymentMethod]
                 : 'is-paid'
             }`}>{
               data.paidAt
                 ? data.paymentMethod === 'cash' ? text('Cash collected', 'تم نقداً')
                   : data.paymentMethod === 'card' ? text('Card collected', 'تم بالبطاقة')
                   : data.paymentMethod === 'split' ? text('Split collected', 'تم مقسّماً')
+                  : data.paymentMethod === 'sadad_app' ? text('Sadad Payment', 'دفع سداد')
                   : text('Paid', 'مدفوع')
                 : data.tendersRequired ? text('Pay at counter', 'الدفع عند الكاونتر')
                 : data.paymentMethod === 'pay_at_pickup' ? text('Pay at pickup', 'الدفع عند الاستلام')
@@ -586,18 +621,26 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               onClose={() => setPinForDiscount(false)}
             />
           )}
-          {role === 'admin' && !data.voidedAt && data.paidAt && ['cash', 'card', 'split'].includes(data.paymentMethod) && data.totalMinor > 0 && (
+          {role === 'admin' && !data.voidedAt && data.paidAt && ['cash', 'card', 'split', 'sadad_app'].includes(data.paymentMethod) && data.totalMinor > 0 && (
             <details className="order-edit-fold"><summary>{text('Correct payment method', 'تصحيح طريقة الدفع')}</summary>
               <div className="staff-tender-panel" role="group" aria-label={text('Correct payment method', 'تصحيح طريقة الدفع')}>
                 <div className="staff-tender-due">
                   <span>{text('Currently', 'الحالي')}</span>
                   <strong dir="ltr">{data.tenders.map(tenderLabel).join(' · ') || text('Cash', 'نقد')}</strong>
                 </div>
-                <div className="staff-tender-modes" role="group" aria-label={text('New payment method', 'طريقة الدفع الجديدة')}>
-                  <button type="button" className="is-cash" disabled={busy} aria-pressed={correctMode === 'cash'} onClick={() => setCorrectMode('cash')}>{text('Cash', 'نقد')}</button>
-                  <button type="button" className="is-card" disabled={busy} aria-pressed={correctMode === 'card'} onClick={() => { setCorrectMode('card'); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Card', 'بطاقة')}</button>
-                  <button type="button" className="is-split" disabled={busy} aria-pressed={correctMode === 'split'} onClick={() => { setCorrectMode('split'); setCorrectCashMajor(''); if (!correctCardLast4) setCorrectCardLast4(currentCardLast4()); }}>{text('Split', 'تقسيم')}</button>
-                </div>
+                <TenderModePicker
+                  ariaLabel={text('New payment method', 'طريقة الدفع الجديدة')}
+                  mode={correctMode}
+                  busy={busy}
+                  onSelect={(nextMode) => {
+                    setCorrectMode(nextMode);
+                    if (nextMode === 'split') setCorrectCashMajor('');
+                    if ((nextMode === 'card' || nextMode === 'split') && !correctCardLast4) {
+                      setCorrectCardLast4(currentCardLast4());
+                    }
+                  }}
+                  text={text}
+                />
                 {correctMode === 'split' && (
                   <SplitPortionField totalMinor={data.totalMinor} side={correctSplitBy} onSideChange={(side) => { setCorrectSplitBy(side); setCorrectCashMajor(''); }} value={correctCashMajor} onChange={setCorrectCashMajor} busy={busy} parse={correctSplitParse} shares={correctSplitShares} hint={correctSplitHint} idPrefix="staff-correct-split" text={text} lang={lang} />
                 )}

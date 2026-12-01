@@ -4,6 +4,7 @@ export type PaymentMethod =
   | 'pay_at_pickup'
   | 'mock'
   | 'sadad'
+  | 'sadad_app'
   | 'counter'
   | 'cash'
   | 'card'

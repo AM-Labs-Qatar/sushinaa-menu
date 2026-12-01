@@ -59,6 +59,7 @@ export function CashierOutReport({
         value={summary.overShortMinor != null ? minorAmount(summary.overShortMinor) : '0.00'}
       />
       <Row label="- Cashier-Out (Card)" value={minorAmount(summary.cardMinor)} />
+      <Row label="- Cashier-Out (Sadad)" value={minorAmount(summary.sadadPosMinor ?? 0)} />
       {summary.payAtPickupCount > 0 && (
         <Row label={`- Pay at Pickup (${summary.payAtPickupCount})`} value={minorAmount(summary.payAtPickupMinor)} />
       )}

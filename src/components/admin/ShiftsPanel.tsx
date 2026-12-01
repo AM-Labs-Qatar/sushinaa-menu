@@ -341,6 +341,10 @@ export function ShiftsPanel({
                 <dd dir="ltr">{formatMinor(data.preview.cardMinor, lang)}</dd>
               </div>
               <div>
+                <dt>{text('Sadad Payment', 'دفع سداد')}</dt>
+                <dd dir="ltr">{formatMinor(data.preview.sadadPosMinor ?? 0, lang)}</dd>
+              </div>
+              <div>
                 <dt>{text('Website (Sadad)', 'الموقع (سداد)')}</dt>
                 <dd dir="ltr">{data.preview.sadadOrderCount} ({formatMinor(data.preview.sadadMinor, lang)})</dd>
               </div>
@@ -397,7 +401,8 @@ export function ShiftsPanel({
                     <th>{text('Orders', 'الطلبات')}</th>
                     <th>{text('Cash', 'نقد')}</th>
                     <th>{text('Card', 'بطاقة')}</th>
-                    <th>{text('Sadad', 'سداد')}</th>
+                    <th>{text('Sadad POS', 'سداد نقطة البيع')}</th>
+                    <th>{text('Website (Sadad)', 'الموقع (سداد)')}</th>
                     <th>{text('Over / Short', 'الفرق')}</th>
                     <th />
                   </tr>
@@ -410,6 +415,7 @@ export function ShiftsPanel({
                       <td dir="ltr">{row.summary?.orderCount ?? 0}</td>
                       <td dir="ltr">{formatMinor(row.summary?.cashMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.cardMinor ?? 0, lang)}</td>
+                      <td dir="ltr">{formatMinor(row.summary?.sadadPosMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
                       <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '-'}</td>
                       <td>
