@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeShiftSummary, parseShiftMoneyMinor } from '../src/ordering/shift-math';
+import { computeShiftSummary, parseShiftMoneyMinor, qatarBusinessDate } from '../src/ordering/shift-math';
 
 test('computeShiftSummary separates cash, card, split tenders, and Sadad website orders', () => {
   const summary = computeShiftSummary({
@@ -40,4 +40,12 @@ test('parseShiftMoneyMinor parses valid non-negative QAR strings and rejects inv
   assert.equal(parseShiftMoneyMinor('-5'), null);
   assert.equal(parseShiftMoneyMinor('abc'), null);
   assert.equal(parseShiftMoneyMinor('12.345'), null);
+});
+
+test('qatarBusinessDate rolls at 06:00 AM Qatar so late-night closes stay on the operating day', () => {
+  assert.equal(qatarBusinessDate('2026-10-23T12:00:00+03:00'), '2026-10-23');
+  assert.equal(qatarBusinessDate('2026-10-23T23:59:00+03:00'), '2026-10-23');
+  assert.equal(qatarBusinessDate('2026-10-24T02:30:00+03:00'), '2026-10-23');
+  assert.equal(qatarBusinessDate('2026-10-24T05:59:59+03:00'), '2026-10-23');
+  assert.equal(qatarBusinessDate('2026-10-24T06:00:00+03:00'), '2026-10-24');
 });

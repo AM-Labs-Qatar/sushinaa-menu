@@ -51,8 +51,11 @@ test('staff punch with a POS coupon shows the discounted total and places the or
     const discount = Math.floor((subtotal * 10 + 50) / 100);
     await cart.getByLabel('Coupon code').fill('E2E10');
     await cart.getByRole('button', { name: 'Apply' }).click();
-    await expect(cart.locator('.staff-punch-coupon.is-applied')).toBeVisible();
-    await expect(cart.locator('.staff-punch-coupon.is-applied')).toContainText(((subtotal - discount) / 100).toFixed(2));
+    await expect(cart.locator('.staff-punch-subtotal')).toContainText((subtotal / 100).toFixed(2));
+    await expect(cart.locator('.staff-punch-discount')).toContainText('E2E10');
+    await expect(cart.locator('.staff-punch-discount')).toContainText((discount / 100).toFixed(2));
+    await expect(cart.locator('.staff-punch-total')).toContainText(((subtotal - discount) / 100).toFixed(2));
+    await expect(cart.locator('.staff-punch-coupon.is-applied')).toContainText('E2E10');
     await page.locator('.staff-punch-plate input').fill('Q12345');
     const placed = page.waitForResponse(
       (r) => r.url().endsWith('/api/admin/orders') && r.request().method() === 'POST',

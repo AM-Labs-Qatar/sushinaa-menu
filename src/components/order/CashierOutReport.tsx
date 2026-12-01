@@ -21,9 +21,11 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 export function CashierOutReport({
   shift,
   logo,
+  embedded = false,
 }: {
   shift: ShiftRecord;
   logo?: string;
+  embedded?: boolean;
 }) {
   const summary = shift.summary;
   if (!summary) return null;
@@ -32,11 +34,12 @@ export function CashierOutReport({
   const branchPhone = receiptBranchPhone(shift.branchId) ?? undefined;
 
   return (
-    <ThermalPaper>
+    <ThermalPaper embedded={embedded}>
       <ThermalBrand branchName={branchName} branchPhone={branchPhone} logo={logo} />
       <p className="ticket-banner">Cashier-Out Report</p>
       <hr className="thermal-rule" />
       <Row label="Cashier:" value={shift.closedBy ?? shift.openedBy} />
+      <Row label="Business Date:" value={shift.businessDate} />
       <Row label="Open Time:" value={qatarTime(shift.openedAt)} />
       {shift.closedAt && <Row label="Close Time:" value={qatarTime(shift.closedAt)} />}
       <Row label="Orders:" value={String(summary.orderCount)} />

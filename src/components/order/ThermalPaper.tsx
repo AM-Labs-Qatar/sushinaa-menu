@@ -2,10 +2,17 @@ import type { ReactNode } from 'react';
 
 // 80mm roll with a 72mm printable area. Reset the app's full-height document:
 // otherwise print drivers can append a viewport (or an A4 page) of blank paper.
-const css = `
+const standalonePageCss = `
 @page { size: 80mm auto; margin: 0; }
 html:has(.ticket-sheet), body:has(.ticket-sheet) { width: 80mm; min-width: 0; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; color-scheme: light; background: var(--color-white) !important; color: var(--color-black); }
 body:has(.ticket-sheet) > .skip-link { display: none !important; }
+@media print {
+  html:has(.ticket-sheet), body:has(.ticket-sheet) { overflow: visible !important; }
+  .ticket-sheet { margin: 0 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+`;
+
+const sheetCss = `
 .ticket-sheet { box-sizing: border-box; width: 80mm; max-width: 80mm; margin: 0; padding: 4mm; color: var(--color-black); background: var(--color-white); font: 10.5pt/1.3 Arial, Helvetica, sans-serif; overflow-wrap: anywhere; text-align: left; }
 .ticket-sheet * { box-sizing: border-box; }
 .ticket-sheet p, .ticket-sheet h1, .ticket-sheet h2 { margin: 0; }
@@ -50,18 +57,19 @@ body:has(.ticket-sheet) > .skip-link { display: none !important; }
 .ticket-sheet .ticket-changes li { margin: 0.5mm 0; }
 .ticket-sheet .receipt-note { margin: .5mm 0 1mm; font-size: 9pt; }
 .ticket-sheet .receipt-void { text-decoration: line-through; }
-@media print {
-  html:has(.ticket-sheet), body:has(.ticket-sheet) { overflow: visible !important; }
-  .ticket-sheet { margin: 0 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-}
 `;
+
+export const thermalDocumentCss = `${standalonePageCss}\n${sheetCss}`;
 
 // Runs in the isolated print frame as well as the standalone receipt page.
 // Refit after fonts/images load, and again immediately before the print dialog.
 export const fitTicketScript = `function fitTicket(){var sheet=document.querySelector('.ticket-sheet');if(!sheet)return;var mm=Math.ceil(sheet.getBoundingClientRect().height*25.4/96)+2;var style=document.getElementById('ticket-page-size')||document.createElement('style');style.id='ticket-page-size';style.textContent='@page{size:80mm '+mm+'mm;margin:0}';document.head.appendChild(style);}function readyTicket(){Promise.all([document.fonts?document.fonts.ready:Promise.resolve()].concat(Array.from(document.images).map(function(img){return img.decode?img.decode().catch(function(){}):Promise.resolve();}))).then(fitTicket);}if(document.readyState==='complete')readyTicket();else window.addEventListener('load',readyTicket);window.addEventListener('beforeprint',fitTicket);`;
 
-export function ThermalPaper({ children, orderId }: { children: ReactNode; orderId?: string }) {
-  return <article className="ticket-sheet" dir="ltr" data-order-id={orderId}><style>{css}</style><script dangerouslySetInnerHTML={{ __html: fitTicketScript }} />{children}</article>;
+export function ThermalPaper({ children, orderId, embedded = false }: { children: ReactNode; orderId?: string; embedded?: boolean }) {
+  if (embedded) {
+    return <article className="ticket-sheet is-embedded" dir="ltr" data-order-id={orderId}><style>{sheetCss}</style>{children}</article>;
+  }
+  return <article className="ticket-sheet" dir="ltr" data-order-id={orderId}><style>{thermalDocumentCss}</style><script dangerouslySetInnerHTML={{ __html: fitTicketScript }} />{children}</article>;
 }
 export function ThermalBrand({ branchName, branchPhone, logo = '/brand/logo.svg' }: { branchName: string; branchPhone?: string; logo?: string }) {
   return <header className="thermal-brand">

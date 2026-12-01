@@ -1,20 +1,73 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BRANCHES, type BranchId } from '@/branches/branches';
+import { useMenu } from '@/cms/context';
 import type { Role } from '@/cms/permissions';
 import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { parseShiftMoneyMinor } from '@/ordering/shift-math';
 import type { ShiftRecord, ShiftState } from '@/ordering/shifts';
+import { CashierOutReport } from '@/components/order/CashierOutReport';
 import { useNotify } from './Notices';
-import { ShiftReportView } from './ShiftReportView';
+import { printThermalHtml } from './print-ticket';
 
 type ShiftApiResponse = ShiftState & { history?: ShiftRecord[] };
 
 function formatMajorInput(minor: number | null): string {
   if (minor == null) return '0.00';
   return (minor / 100).toFixed(2);
+}
+
+function ShiftReceiptStage({
+  shift,
+  logo,
+  closeLabel,
+  onClose,
+  onPrintError,
+  text,
+}: {
+  shift: ShiftRecord;
+  logo?: string;
+  closeLabel: string;
+  onClose: () => void;
+  onPrintError: () => void;
+  text: (en: string, ar: string) => string;
+}) {
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
+
+  async function handlePrint() {
+    const sheet = paperRef.current?.querySelector('.ticket-sheet');
+    if (!sheet || printing) return;
+    setPrinting(true);
+    try {
+      await printThermalHtml(sheet.outerHTML, 'Cashier-Out Report');
+    } catch {
+      onPrintError();
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  return (
+    <div className="ops-panel ops-shift-receipt-stage">
+      <div className="ops-shift-receipt-head">
+        <h2>{text('Close-of-day report', 'تقرير إغلاق اليوم')}</h2>
+        <div className="ops-shift-actions">
+          <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
+            {text('Print receipt', 'طباعة الإيصال')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {closeLabel}
+          </button>
+        </div>
+      </div>
+      <div className="ops-shift-receipt-paper" ref={paperRef}>
+        <CashierOutReport shift={shift} logo={logo} embedded />
+      </div>
+    </div>
+  );
 }
 
 export function ShiftsPanel({
@@ -24,6 +77,8 @@ export function ShiftsPanel({
   role: Role;
   branchId?: string;
 }) {
+  const menu = useMenu();
+  const logo = menu.settings.documentLogo || menu.settings.logo;
   const { lang } = useLocale();
   const ar = lang === 'ar';
   const text = (en: string, arabic: string) => (ar ? arabic : en);
@@ -169,10 +224,12 @@ export function ShiftsPanel({
           </label>
         )}
         {data && (
-          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : 'is-split'}`}>
+          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.todayClosed ? 'is-pickup' : 'is-split'}`}>
             {data.openShift
-              ? text('Shift open', 'الوردية مفتوحة')
-              : text('Shift closed - ready to open', 'الوردية مغلقة - جاهز للفتح')}
+              ? text('Day open', 'اليوم مفتوح')
+              : data.todayClosed
+                ? text('Day closed', 'اليوم مغلق')
+                : text('Ready to open', 'جاهز للفتح')}
           </span>
         )}
       </div>
@@ -185,18 +242,24 @@ export function ShiftsPanel({
               ? text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.')
               : error === 'SHIFT_ALREADY_OPEN'
                 ? text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.')
-                : text('Could not update shift. Please retry.', 'تعذّر تحديث الوردية. يرجى المحاولة مجدداً.')}
+                : error === 'SHIFT_ALREADY_CLOSED_TODAY'
+                  ? text("Today's shift has already been closed. Open again after 6:00 AM.", 'تم إغلاق وردية اليوم بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.')
+                  : error === 'PRINT_FAILED'
+                    ? text('Unable to print receipt. Please retry.', 'تعذّرت طباعة الإيصال. يرجى المحاولة مجدداً.')
+                    : text('Could not update shift. Please retry.', 'تعذّر تحديث الوردية. يرجى المحاولة مجدداً.')}
         </p>
       )}
 
       {justClosed && (
         <div className="ops-shift-just-closed">
-          <ShiftReportView shift={justClosed} lang={lang} onPrint={() => window.print()} />
-          <div className="ops-shift-actions">
-            <button type="button" onClick={() => setJustClosed(null)}>
-              {text('Done', 'تم')}
-            </button>
-          </div>
+          <ShiftReceiptStage
+            shift={justClosed}
+            logo={logo}
+            closeLabel={text('Done', 'تم')}
+            onClose={() => setJustClosed(null)}
+            onPrintError={() => setError('PRINT_FAILED')}
+            text={text}
+          />
         </div>
       )}
 
@@ -204,7 +267,24 @@ export function ShiftsPanel({
         <p className="ops-inline-message">{text('Loading shift status…', 'جارٍ تحميل حالة الوردية…')}</p>
       )}
 
-      {data && !data.openShift && (
+      {data && !data.openShift && data.todayClosed && (
+        <section className="ops-panel ops-shift-form">
+          <div className="ops-shift-head-row">
+            <h2>{text("Today's business day is closed", 'تم إغلاق يوم العمل لليوم')}</h2>
+            <span className="ops-pay-badge is-pickup">{branchLabel(activeBranch)}</span>
+          </div>
+          <div className="ops-shift-meta-row">
+            <span>{text('Business date:', 'تاريخ العمل:')} <strong dir="ltr">{data.todayClosed.businessDate}</strong></span>
+            <span>{text('Opened:', 'الفتح:')} {formatQatarDateTime(data.todayClosed.openedAt)} ({data.todayClosed.openedBy})</span>
+            <span>{text('Closed:', 'الإغلاق:')} {formatQatarDateTime(data.todayClosed.closedAt)} ({data.todayClosed.closedBy ?? data.todayClosed.openedBy})</span>
+          </div>
+          <p className="ops-shift-meta">
+            {text('Open and close happen once per business day. The next day opens after 6:00 AM.', 'يتم فتح وإغلاق اليوم مرة واحدة لكل يوم عمل. يُفتح اليوم التالي بعد الساعة ٦:٠٠ صباحاً.')}
+          </p>
+        </section>
+      )}
+
+      {data && !data.openShift && !data.todayClosed && (
         <form className="ops-panel ops-shift-form" onSubmit={handleOpenShift}>
           <div className="ops-shift-head-row">
             <h2>{text('Open day / shift', 'فتح اليوم / الوردية')}</h2>
@@ -296,6 +376,9 @@ export function ShiftsPanel({
               {text('Close shift', 'إغلاق الوردية')}
             </button>
           </div>
+          <p className="ops-shift-meta">
+            {text("Closing ends today's business day and generates the Cashier-Out Report receipt.", 'يُنهي الإغلاق يوم العمل الحالي ويُصدر إيصال تقرير إغلاق الصندوق.')}
+          </p>
         </form>
       )}
 
@@ -345,7 +428,14 @@ export function ShiftsPanel({
           )}
           {selectedHistory && (
             <div className="ops-shift-just-closed">
-              <ShiftReportView shift={selectedHistory} lang={lang} onPrint={() => window.print()} />
+              <ShiftReceiptStage
+                shift={selectedHistory}
+                logo={logo}
+                closeLabel={text('Close', 'إغلاق')}
+                onClose={() => setSelectedHistory(null)}
+                onPrintError={() => setError('PRINT_FAILED')}
+                text={text}
+              />
             </div>
           )}
         </section>
