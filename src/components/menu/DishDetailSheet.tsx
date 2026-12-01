@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import Image from "next/image";
 import type { DietFilter, Dish } from "@/catalog/menu";
-import type { Choice, Extra, PieceCount, Selection } from "@/catalog/types";
+import type { Choice, ChoiceGroup as CatalogChoiceGroup, ChoiceValue, Extra, PieceCount, Selection } from "@/catalog/types";
+import {
+  cloneSelection,
+  isOptionSelectedInValue,
+  selectedChoiceIds,
+  toggleChoiceGroup,
+} from "@/catalog/choice-group";
 import { useCart } from "@/ordering/cart";
 import { useLocale } from "@/i18n/locale";
 import { Button } from "@/components/ui/Button";
@@ -382,19 +388,17 @@ function Configurator({
             onChange={(id) => setSel({ ...sel, pieces: Number(id) as PieceCount })}
           />
           {kind.topping ? (
-            <ChoiceRow
-              label={pickName(kind.topping,lang)}
-              options={named(kind.topping.options)}
+            <ChoiceGroupControl
+              group={kind.topping}
               value={sel.topping}
-              onChange={(id) => setSel({ ...sel, topping: id })}
+              onChange={(topping) => setSel({ ...sel, topping })}
             />
           ) : null}
           {kind.style ? (
-            <ChoiceRow
-              label={pickName(kind.style,lang)}
-              options={named(kind.style.options)}
+            <ChoiceGroupControl
+              group={kind.style}
               value={sel.style}
-              onChange={(id) => setSel({ ...sel, style: id })}
+              onChange={(style) => setSel({ ...sel, style })}
             />
           ) : null}
         </>
@@ -430,11 +434,10 @@ function Configurator({
       {kind.type === "size-price" ? (
         <>
           {kind.flavors ? (
-            <ChoiceRow
-              label={pickName(kind.flavors,lang)}
-              options={named(kind.flavors.options)}
+            <ChoiceGroupControl
+              group={kind.flavors}
               value={sel.flavor}
-              onChange={(id) => setSel({ ...sel, flavor: id })}
+              onChange={(flavor) => setSel({ ...sel, flavor })}
             />
           ) : null}
           <ChoiceRow
@@ -464,17 +467,11 @@ function Configurator({
 
       {kind.type === "addons"
         ? kind.freeChoices?.map((g) => (
-            <ChoiceRow
+            <ChoiceGroupControl
               key={g.id}
-              label={pickName(g,lang)}
-              options={named(g.options)}
-              value={sel[g.id as "cut"|"style"|"topping"|"dip"]}
-              onChange={(id) => {
-                if (g.id === "cut") setSel({ ...sel, cut: id });
-                else if (g.id === "style") setSel({ ...sel, style: id });
-                else if(g.id === "dip") setSel({...sel,dip:id});
-                else setSel({ ...sel, topping: id });
-              }}
+              group={g}
+              value={sel[g.id]}
+              onChange={(val) => setSel({ ...sel, [g.id]: val })}
             />
           ))
         : null}
@@ -494,7 +491,7 @@ function Configurator({
         <ChoiceRow
           label={label("Dip")}
           options={named(dish.freeDips)}
-          value={sel.dip}
+          value={selectedChoiceIds(sel.dip)[0]}
           onChange={(id) => setSel({ ...sel, dip: id })}
         />
       ) : null}
@@ -516,13 +513,59 @@ function Configurator({
   );
 }
 
-function cloneSelection(sel: Selection): Selection {
-  return {
-    ...sel,
-    starters: sel.starters ? [...sel.starters] : undefined,
-    extras: sel.extras ? [...sel.extras] : undefined,
-    picks: sel.picks ? [...sel.picks] : undefined,
-  };
+function ChoiceGroupControl({
+  group,
+  value,
+  onChange,
+}: {
+  group: CatalogChoiceGroup;
+  value: ChoiceValue | undefined;
+  onChange: (next: ChoiceValue | undefined) => void;
+}) {
+  const { lang } = useLocale();
+  const label = pickName(group, lang);
+  if (!group.multiple) {
+    return (
+      <ChoiceRow
+        label={label}
+        options={group.options.map((opt) => ({
+          id: opt.id,
+          name: pickName(opt, lang),
+          spicy: opt.spicy,
+        }))}
+        value={selectedChoiceIds(value)[0]}
+        onChange={(id) => onChange(toggleChoiceGroup(group, value, id))}
+      />
+    );
+  }
+  return (
+    <div className="choice-block">
+      <div className="choice-head">
+        <p className="choice-label">{label}</p>
+      </div>
+      <p className="choice-note">
+        {lang === "ar" ? "يمكن اختيار أكثر من واحد" : "Select one or more"}
+      </p>
+      <div className="choice-row" role="group" aria-label={label}>
+        {group.options.map((opt) => {
+          const on = isOptionSelectedInValue(value, opt.id);
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="checkbox"
+              data-opt={opt.id}
+              aria-checked={on}
+              className={`opt ${on ? "opt-on" : ""} ${opt.spicy ? "opt-spicy" : ""}`}
+              onClick={() => onChange(toggleChoiceGroup(group, value, opt.id))}
+            >
+              <span>{pickName(opt, lang)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function pieceOptions(protein: { prices: Partial<Record<PieceCount, number>> }): PieceCount[] {

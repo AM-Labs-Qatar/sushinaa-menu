@@ -37,12 +37,16 @@ export const customerSchema = z.preprocess((value) => {
 }, customerFields);
 export type Customer = z.infer<typeof customerFields>;
 const option = z.string().min(1).max(100);
+const choiceValue = z.union([
+  option,
+  z.array(option).min(1).max(100).refine(a => new Set(a).size === a.length),
+]);
 export const selectionSchema = z.object({
   protein: option.optional(), pieces: z.union([z.literal(4), z.literal(6), z.literal(8), z.literal(12), z.literal(24)]).optional(),
-  sauce: option.optional(), spicy: z.boolean().optional(), size: option.optional(), flavor: option.optional(),
+  sauce: option.optional(), spicy: z.boolean().optional(), size: option.optional(), flavor: choiceValue.optional(),
   starter: option.optional(), sushi: option.optional(), starters: z.array(option).max(20).optional(),
   extras: z.array(option).max(100).refine(a => new Set(a).size === a.length).optional(),
-  picks: z.array(option).max(20).optional(), topping: option.optional(), style: option.optional(), cut: option.optional(), dip: option.optional(),
+  picks: z.array(option).max(20).optional(), topping: choiceValue.optional(), style: choiceValue.optional(), cut: choiceValue.optional(), dip: choiceValue.optional(),
 }).strict();
 export const checkoutSchema = z.object({
   branchId,
