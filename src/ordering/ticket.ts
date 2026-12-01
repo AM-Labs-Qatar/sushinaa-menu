@@ -1,7 +1,7 @@
 import type { DbRow } from '@/cms/sql';
 import type { Copy } from '@/i18n/copy';
 import { carBrandName } from './car-brands';
-import { BRANCHES } from '@/branches/branches';
+import { BRANCHES, configuredBranches } from '@/branches/branches';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { minorAmount, formatQar } from '@/lib/money';
 import { selectionLabel } from '@/ordering/price';
@@ -90,8 +90,8 @@ export function receiptReference(iso: string, branchId: string, number: string) 
 }
 
 /** The stored branch phone number for an invoice, formatted for display. Null when the branch is unknown. */
-export function receiptBranchPhone(branchId: string): string | null {
-  const branch = BRANCHES.find(b => b.slug === branchId);
+export function receiptBranchPhone(branchId: string, branches?: Parameters<typeof configuredBranches>[0]): string | null {
+  const branch = (branches ? configuredBranches(branches) : BRANCHES).find(b => b.slug === branchId);
   return branch ? displayPhone(branch.phone) : null;
 }
 

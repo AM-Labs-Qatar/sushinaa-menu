@@ -61,6 +61,10 @@ test('receipt branch phone uses the stored branch number and appears on kitchen 
   assert.equal(receiptBranchPhone('al-thumama'), '+974 55055424');
   assert.equal(receiptBranchPhone('al-khor'), '+974 71150001');
   assert.equal(receiptBranchPhone('no-such-branch'), null);
+  assert.equal(
+    receiptBranchPhone('west-bay', [{ slug: 'west-bay', name: 'Legtafiya', nameAr: 'لقطيفية', phone: '+97450001111', hours: [] }]),
+    '+974 50001111',
+  );
   assert.equal(ticketModel(staffRow({ branch_id: 'west-bay' })).branchPhone, '+974 39998918');
   assert.equal(ticketModel(staffRow({ branch_id: 'down-town' })).branchPhone, '+974 55075933');
 });

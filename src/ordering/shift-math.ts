@@ -40,8 +40,8 @@ export type ShiftTenderFact = {
 };
 
 /**
- * Pure shift-report calculation. One owner for both the live close-preview and
- * the frozen summary persisted at shift close.
+ * Pure shift-report calculation computed and persisted when a shift closes
+ * (never exposed before close so drawer counts stay blind).
  *
  * - Cash and card totals come from tender lines (`order_tenders`).
  * - `pay_at_pickup` (if any legacy/test orders exist) is its own line, excluded

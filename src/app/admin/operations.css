@@ -421,9 +421,6 @@
 .ops-shift-meta { margin: 0; font-size: var(--text-12); color: var(--admin-c-a1998d); }
 .ops-shift-meta-row { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); margin: 0; font-size: var(--text-12); color: var(--admin-c-a1998d); }
 .ops-shift-actions { display: flex; gap: var(--space-8); flex-wrap: wrap; }
-.ops-shift-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-12); margin: 0; }
-.ops-shift-grid dt { font-size: var(--text-11); color: var(--admin-c-a1998d); margin-bottom: var(--space-3); }
-.ops-shift-grid dd { margin: 0; font-size: var(--text-16); }
 .ops-shift-receipt-stage { display: grid; gap: var(--space-12); justify-items: start; }
 .ops-shift-receipt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-10); width: 100%; }
 .ops-shift-receipt-head h2 { margin: 0; }
@@ -433,6 +430,5 @@
 .ops-shift-table th, .ops-shift-table td { text-align: start; padding: var(--space-8); border-bottom: 1px solid var(--admin-c-e8e1d7); white-space: nowrap; }
 .ops-shift-just-closed { display: grid; gap: var(--space-10); }
 @media (max-width: 520px) {
-  .ops-shift-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-10); }
   .ops-shift-actions button { flex: 1; min-height: 44px; }
 }

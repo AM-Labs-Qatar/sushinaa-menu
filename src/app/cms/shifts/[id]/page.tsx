@@ -22,5 +22,5 @@ export default async function ShiftReportPage({ params }: { params: Promise<{ id
   }
 
   const { menu } = await getMenu();
-  return <CashierOutReport shift={shift} logo={menu.settings.documentLogo || menu.settings.logo} />;
+  return <CashierOutReport shift={shift} logo={menu.settings.documentLogo || menu.settings.logo} branches={menu.branches} />;
 }
