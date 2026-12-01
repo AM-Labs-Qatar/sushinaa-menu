@@ -130,10 +130,36 @@ test('shift opens once per branch, freezes figures at close, and prefills next o
   assert.equal(stored.summary?.orderCount, 2);
   assert.equal(stored.summary?.cashMinor, unit);
 
-  // Next shift state prefills opening float from previous closing cash
-  const nextState = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T13:00:00Z'));
-  assert.equal(nextState.openShift, null);
-  assert.equal(nextState.previousClosingCashMinor, 50000 + unit);
+  // Next state same business day shows todayClosed (no financial figures) and prefills float
+  const sameDayState = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T13:00:00Z'));
+  assert.equal(sameDayState.openShift, null);
+  assert.equal(sameDayState.businessDate, '2026-10-23');
+  assert.equal(sameDayState.todayClosed?.id, shift.id);
+  assert.equal('cashMinor' in (sameDayState.todayClosed ?? {}), false);
+  assert.equal(sameDayState.previousClosingCashMinor, 50000 + unit);
+
+  // Cannot open a second shift on the same business day after closing
+  await assert.rejects(
+    () => openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 50000 + unit }, ctx, new Date('2026-10-23T13:05:00Z')),
+    /SHIFT_ALREADY_CLOSED_TODAY/,
+  );
+
+  // Opening on the next business day (06:00 AM Qatar = 03:00Z) succeeds and closes cleanly later
+  const nextDayShift = await openShift(
+    dtScope,
+    { branchId: 'down-town', openingFloatMinor: 50000 + unit },
+    ctx,
+    new Date('2026-10-24T03:00:00Z'),
+  );
+  assert.equal(nextDayShift.businessDate, '2026-10-24');
+  await closeShift(dtScope, nextDayShift.id, { countedCashMinor: 50000 + unit }, ctx, new Date('2026-10-24T19:00:00Z'));
+
+  // Closing a missed shift left open from yesterday does NOT block opening today
+  const alThumama = { kind: 'branch' as const, branchId: 'al-thumama' as const };
+  const missedYesterday = await openShift(alThumama, { branchId: 'al-thumama', openingFloatMinor: 10000 }, ctx, new Date('2026-10-20T12:00:00Z'));
+  await closeShift(alThumama, missedYesterday.id, { countedCashMinor: 10000 }, ctx, new Date('2026-10-21T03:05:00Z'));
+  const openedToday = await openShift(alThumama, { branchId: 'al-thumama', openingFloatMinor: 10000 }, ctx, new Date('2026-10-21T03:10:00Z'));
+  assert.equal(openedToday.businessDate, '2026-10-21');
 });
 
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {

@@ -1147,7 +1147,10 @@
 .staff-punch-lines small { display: block; color: var(--color-c-6b6258); }
 .staff-punch-line-actions { display: grid; gap: var(--space-4); justify-items: end; }
 .staff-punch-empty { color: var(--color-c-6b6258); border: 0 !important; }
-.staff-punch-total { display: flex; justify-content: space-between; font-size: var(--text-16); font-weight: 700; }
+.staff-punch-totals { display: grid; gap: var(--space-4); }
+.staff-punch-subtotal { display: flex; justify-content: space-between; font-size: var(--text-13); color: var(--color-c-6b6258); font-variant-numeric: tabular-nums; }
+.staff-punch-discount { display: flex; justify-content: space-between; font-size: var(--text-13); font-weight: 650; color: var(--admin-c-1f6b3a); font-variant-numeric: tabular-nums; }
+.staff-punch-total { display: flex; justify-content: space-between; font-size: var(--text-16); font-weight: 700; font-variant-numeric: tabular-nums; }
 .staff-punch-coupon { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
 .staff-punch-coupon label { display: grid; gap: 4px; }
 .staff-punch-coupon-entry { display: flex; gap: 8px; align-items: stretch; }
@@ -1155,7 +1158,6 @@
 .staff-punch-coupon-entry button { flex: none; min-height: 44px; padding: 0 var(--space-12); font-size: var(--text-13); font-weight: 650; }
 .staff-punch-coupon-applied-box { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: 44px; padding: var(--space-6) var(--space-10); border: 1px solid var(--admin-c-9fc5aa); border-radius: var(--radius-6); background: var(--admin-c-e7f2ec); color: var(--admin-c-1f6b3a); font-size: var(--text-14); font-weight: 650; }
 .staff-punch-coupon-applied-box button { flex: none; min-height: 32px; padding: 0 var(--space-10); }
-.staff-punch-coupon-total { margin: 0; font-size: var(--text-12); font-weight: 600; color: var(--color-c-6b6258); }
 .staff-punch-place { min-height: 48px; width: 100%; font-size: var(--text-15); }
 .staff-punch-place.is-sent {
   display: grid;

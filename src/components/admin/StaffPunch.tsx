@@ -337,9 +337,23 @@ export function StaffPunch({ menu, branchId }: Props) {
           {!lines.length && !placed && <li className="staff-punch-empty">{text('Tap items to add them.', 'اضغط على الأصناف لإضافتها.')}</li>}
           {!lines.length && placed && <li className="staff-punch-empty">{text('Ready for the next car.', 'جاهز للسيارة التالية.')}</li>}
         </ul>
-        <div className="staff-punch-total">
-          <span>{text('Total', 'الإجمالي')}</span>
-          <strong dir="ltr">{formatMinor(appliedCoupon ? appliedCoupon.totalMinor : totalMinor, lang)}</strong>
+        <div className="staff-punch-totals">
+          {appliedCoupon && (
+            <>
+              <div className="staff-punch-subtotal">
+                <span>{text('Subtotal', 'المجموع الفرعي')}</span>
+                <span dir="ltr">{formatMinor(totalMinor, lang)}</span>
+              </div>
+              <div className="staff-punch-discount">
+                <span>{text(`Coupon (${appliedCoupon.code})`, `قسيمة (${appliedCoupon.code})`)}</span>
+                <span dir="ltr">−{formatMinor(appliedCoupon.discountMinor, lang)}</span>
+              </div>
+            </>
+          )}
+          <div className="staff-punch-total">
+            <span>{text('Total', 'الإجمالي')}</span>
+            <strong dir="ltr">{formatMinor(appliedCoupon ? appliedCoupon.totalMinor : totalMinor, lang)}</strong>
+          </div>
         </div>
         <label className={`staff-punch-plate${lines.length > 0 && !plate.trim() ? ' is-needed' : ''}`}>{text('Plate', 'اللوحة')}
           <input
@@ -375,7 +389,6 @@ export function StaffPunch({ menu, branchId }: Props) {
                 <button type="button" disabled={busy || Boolean(placed)} onClick={() => { setCouponDraft(appliedCoupon.code); setAppliedCoupon(null); setCouponMessage(''); }}>{text('Remove', 'إزالة')}</button>
               </div>
             </label>
-            <p className="staff-punch-coupon-total">{text('Total after coupon:', 'الإجمالي بعد القسيمة:')} <strong dir="ltr">{formatMinor(appliedCoupon.totalMinor, lang)}</strong></p>
           </div>
         ) : (
           <div className="staff-punch-coupon">

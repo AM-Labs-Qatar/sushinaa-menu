@@ -12,6 +12,7 @@ import { sadadTxnSql } from './ledger';
 import { afterChange } from './write';
 import {
   computeShiftSummary,
+  qatarBusinessDate,
   type ShiftOrderFact,
   type ShiftSummary,
   type ShiftTenderFact,
@@ -20,6 +21,7 @@ import {
 export type ShiftRecord = {
   id: string;
   branchId: BranchId;
+  businessDate: string;
   status: 'open' | 'closed';
   openedAt: string;
   openedBy: string;
@@ -31,9 +33,21 @@ export type ShiftRecord = {
   summary: ShiftSummary | null;
 };
 
+/** Safe operational status for a shift already closed today (no financial totals exposed). */
+export type TodayClosedInfo = {
+  id: string;
+  businessDate: string;
+  openedAt: string;
+  closedAt: string;
+  openedBy: string;
+  closedBy: string | null;
+};
+
 export type ShiftState = {
   branchId: BranchId;
+  businessDate: string;
   openShift: ShiftRecord | null;
+  todayClosed: TodayClosedInfo | null;
   previousClosingCashMinor: number | null;
   preview: ShiftSummary | null;
 };
@@ -53,11 +67,13 @@ function resolveBranchId(scope: BranchScope, requested?: string): BranchId {
 
 function rowToShift(row: DbRow): ShiftRecord {
   const summaryRaw = typeof row.summary_json === 'string' && row.summary_json ? row.summary_json : null;
+  const openedAt = String(row.opened_at);
   return {
     id: String(row.id),
     branchId: String(row.branch_id) as BranchId,
+    businessDate: typeof row.business_date === 'string' && row.business_date ? row.business_date : qatarBusinessDate(openedAt),
     status: String(row.status) === 'closed' ? 'closed' : 'open',
-    openedAt: String(row.opened_at),
+    openedAt,
     openedBy: String(row.opened_by),
     openingFloatMinor: Number(row.opening_float_minor),
     closedAt: row.closed_at == null ? null : String(row.closed_at),
@@ -117,11 +133,17 @@ export async function getShiftState(
 ): Promise<ShiftState> {
   await initOrders();
   const branch = resolveBranchId(scope, branchId);
+  const businessDate = qatarBusinessDate(now);
 
-  const [openRes, lastClosedRes] = await db.batch([
+  const [openRes, todayClosedRes, lastClosedRes] = await db.batch([
     {
       sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND status='open' LIMIT 1`,
       args: [branch],
+    },
+    {
+      sql: `SELECT id, business_date, opened_at, closed_at, opened_by, closed_by
+        FROM cashier_shifts WHERE branch_id=? AND business_date=? AND status='closed' LIMIT 1`,
+      args: [branch, businessDate],
     },
     {
       sql: `SELECT counted_cash_minor FROM cashier_shifts WHERE branch_id=? AND status='closed' ORDER BY closed_at DESC, id DESC LIMIT 1`,
@@ -130,12 +152,23 @@ export async function getShiftState(
   ], 'read');
 
   const openShift = openRes.rows[0] ? rowToShift(openRes.rows[0]) : null;
+  const closedRow = todayClosedRes.rows[0];
+  const todayClosed: TodayClosedInfo | null = closedRow
+    ? {
+        id: String(closedRow.id),
+        businessDate: String(closedRow.business_date || businessDate),
+        openedAt: String(closedRow.opened_at),
+        closedAt: String(closedRow.closed_at),
+        openedBy: String(closedRow.opened_by),
+        closedBy: closedRow.closed_by == null ? null : String(closedRow.closed_by),
+      }
+    : null;
   const previousClosingCashMinor = lastClosedRes.rows[0]?.counted_cash_minor != null
     ? Number(lastClosedRes.rows[0].counted_cash_minor)
     : null;
 
   if (!openShift) {
-    return { branchId: branch, openShift: null, previousClosingCashMinor, preview: null };
+    return { branchId: branch, businessDate, openShift: null, todayClosed, previousClosingCashMinor, preview: null };
   }
 
   const facts = await loadWindowFacts(db, branch, openShift.openedAt, now.toISOString());
@@ -146,7 +179,7 @@ export async function getShiftState(
     tenders: facts.tenders,
   });
 
-  return { branchId: branch, openShift, previousClosingCashMinor, preview };
+  return { branchId: branch, businessDate, openShift, todayClosed, previousClosingCashMinor, preview };
 }
 
 export async function openShift(
@@ -162,32 +195,63 @@ export async function openShift(
   }
   const id = `SH-${randomUUID()}`;
   const at = now.toISOString();
+  const businessDate = qatarBusinessDate(now);
   const actor = ctx.actor ?? 'staff';
 
+  const tx = await db.transaction('write');
+  let committed = false;
   try {
-    await db.batch([
+    const existingOpen = await tx.execute({
+      sql: `SELECT id FROM cashier_shifts WHERE branch_id=? AND status='open' LIMIT 1`,
+      args: [branch],
+    });
+    if (existingOpen.rows[0]) throw new OrderError('SHIFT_ALREADY_OPEN', 409);
+
+    const existingToday = await tx.execute({
+      sql: `SELECT id, status FROM cashier_shifts WHERE branch_id=? AND business_date=? LIMIT 1`,
+      args: [branch, businessDate],
+    });
+    if (existingToday.rows[0]) {
+      throw new OrderError(
+        String(existingToday.rows[0].status) === 'open' ? 'SHIFT_ALREADY_OPEN' : 'SHIFT_ALREADY_CLOSED_TODAY',
+        409,
+      );
+    }
+
+    await tx.batch([
       {
-        sql: `INSERT INTO cashier_shifts (id, branch_id, status, opened_at, opened_by, opening_float_minor)
-          VALUES (?, ?, 'open', ?, ?, ?)`,
-        args: [id, branch, at, actor, input.openingFloatMinor],
+        sql: `INSERT INTO cashier_shifts (id, branch_id, business_date, status, opened_at, opened_by, opening_float_minor)
+          VALUES (?, ?, ?, 'open', ?, ?, ?)`,
+        args: [id, branch, businessDate, at, actor, input.openingFloatMinor],
       },
       afterChange(auditInsert(ctx, {
         action: 'shift.opened',
         entityType: 'shift',
         entityId: id,
         label: branch,
-        diff: { branchId: branch, openingFloatMinor: input.openingFloatMinor },
+        diff: { branchId: branch, businessDate, openingFloatMinor: input.openingFloatMinor },
       })),
-    ], 'write');
+    ]);
+    await tx.commit();
+    committed = true;
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    if (/unique/i.test(message)) throw new OrderError('SHIFT_ALREADY_OPEN', 409);
+    if (/unique/i.test(message)) {
+      if (message.includes('business_date') || message.includes('one_per_branch_day')) {
+        throw new OrderError('SHIFT_ALREADY_CLOSED_TODAY', 409);
+      }
+      throw new OrderError('SHIFT_ALREADY_OPEN', 409);
+    }
     throw error;
+  } finally {
+    if (!committed) await tx.rollback().catch(() => undefined);
+    tx.close();
   }
 
   return {
     id,
     branchId: branch,
+    businessDate,
     status: 'open',
     openedAt: at,
     openedBy: actor,

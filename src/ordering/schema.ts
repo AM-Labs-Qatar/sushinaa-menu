@@ -214,3 +214,9 @@ export const CASHIER_SHIFTS_SQL = [
   `CREATE UNIQUE INDEX IF NOT EXISTS cashier_shifts_one_open_per_branch ON cashier_shifts(branch_id) WHERE status = 'open'`,
   `CREATE INDEX IF NOT EXISTS cashier_shifts_branch_opened ON cashier_shifts(branch_id, opened_at DESC)`,
 ];
+
+/** Keep identical to db/migrations/0018_shift_business_date.sql. */
+export const SHIFT_BUSINESS_DATE_SQL = [
+  `ALTER TABLE cashier_shifts ADD COLUMN business_date TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS cashier_shifts_one_per_branch_day ON cashier_shifts(branch_id, business_date) WHERE business_date IS NOT NULL`,
+];

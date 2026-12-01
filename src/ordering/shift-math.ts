@@ -113,6 +113,24 @@ export function computeShiftSummary(input: {
   };
 }
 
+export const BUSINESS_DAY_CUTOFF_HOUR = 6;
+
+/**
+ * Operating business date in Qatar (`YYYY-MM-DD`), rolling at 06:00 AM Qatar
+ * so late-night service past midnight stays on the business day it opened.
+ */
+export function qatarBusinessDate(at: Date | string | number): string {
+  const shifted = new Date(new Date(at).getTime() - BUSINESS_DAY_CUTOFF_HOUR * 3_600_000);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Qatar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(shifted);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('year')}-${pick('month')}-${pick('day')}`;
+}
+
 /** Parse a non-negative QAR major string (e.g. "250" or "250.50") to minor units. */
 export function parseShiftMoneyMinor(raw: string): number | null {
   const trimmed = raw.trim();
