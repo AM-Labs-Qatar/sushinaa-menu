@@ -54,3 +54,20 @@ test('a discount larger than the amount due is refused', async ({ page, baseURL 
   await expect(panel.getByRole('button', { name: 'Apply discount' })).toBeDisabled();
   expect(amount(await due.textContent())).toBe(before);
 });
+
+test('a 100% discount at collection brings the amount due to 0 and collects with nothing due', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  const order = await punchStaffOrder(page, baseURL!);
+  const panel = await openCollect(page, order.id);
+
+  const due = panel.locator('.staff-tender-due strong');
+  await panel.getByRole('button', { name: 'Add discount' }).click();
+  await panel.getByLabel('Percent').fill('100');
+  await expect(panel.getByText('New total')).toBeVisible();
+  await panel.getByRole('button', { name: 'Apply discount' }).click();
+  await expect(due).toHaveText(/0\.00/);
+
+  await panel.getByRole('button', { name: /Collect · nothing due/ }).click();
+  await expect(panel).toBeHidden({ timeout: 25000 });
+  await expect(page.locator(`[data-order-id="${order.id}"]`)).toBeHidden({ timeout: 25000 });
+});

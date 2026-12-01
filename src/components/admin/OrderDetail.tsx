@@ -286,7 +286,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const discountOff = discountEdit && data
     ? discountEdit.mode === 'percent' ? percentOff(data.totalMinor, discountEdit.bp) : discountEdit.amountMinor
     : 0;
-  const discountValid = discountEdit != null && data != null && discountOff > 0 && discountOff < data.totalMinor;
+  const discountValid = discountEdit != null && data != null && discountOff > 0 && discountOff <= data.totalMinor;
 
   async function applyDiscount(approvalToken?: string) {
     if (!data || busy || !discountEdit || !discountValid) return;
