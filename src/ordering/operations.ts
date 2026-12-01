@@ -2,7 +2,7 @@ import type { DbRow, SqlStatement } from '@/cms/sql';
 import { db } from '@/cms/db';
 import { initOrders } from './checkout/repository';
 import { branchClause, type BranchScope } from './scope';
-import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
+import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import type { BranchId } from '@/branches/branches';
 import type { OperationCounts, OperationsData, OperationsQuery } from './operations-contracts';
 import { activeStatuses, staffGroups, statusInSql } from './status';
@@ -14,7 +14,7 @@ const DAY = 86400000;
 const n=(row:DbRow|undefined,key:string)=>Number(row?.[key]??0);
 const minutes=(row:DbRow|undefined,key:string)=>row?.[key]==null?null:Math.round(Number(row[key])*10)/10;
 const active=statusInSql(activeStatuses);
-const valid="status NOT IN ('cancelled','refunded')";
+const valid=NOT_CANCELLED;
 const paid=`paid_at IS NOT NULL AND ${valid}`;
 
 export async function operationsCounts(

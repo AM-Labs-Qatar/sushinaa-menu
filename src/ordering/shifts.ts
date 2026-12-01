@@ -7,7 +7,7 @@ import type { Role } from '@/cms/permissions';
 import { initOrders } from './checkout/repository';
 import { OrderError } from './http';
 import { branchClause, type BranchScope } from './scope';
-import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
+import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import { sadadTxnSql } from './ledger';
 import { afterChange } from './write';
 import {
@@ -38,7 +38,7 @@ export type ShiftState = {
   preview: ShiftSummary | null;
 };
 
-const VALID_ORDER = "status NOT IN ('cancelled', 'refunded')";
+const VALID_ORDER = NOT_CANCELLED;
 
 function resolveBranchId(scope: BranchScope, requested?: string): BranchId {
   if (scope.kind === 'branch') {
