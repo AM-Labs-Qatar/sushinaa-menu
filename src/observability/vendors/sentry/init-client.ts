@@ -6,9 +6,6 @@ export function initClientObservability() {
   Sentry.init({
     ...sentrySharedInitFields(),
     tunnel: OBSERVABILITY_TUNNEL_PATH,
-    integrations: [Sentry.replayIntegration()],
-    replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1,
   });
 }
 
