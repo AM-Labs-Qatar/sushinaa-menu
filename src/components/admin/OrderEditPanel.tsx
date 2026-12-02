@@ -4,11 +4,12 @@ import type { MenuData } from '@/cms/schema';
 import { publicMenu } from '@/cms/schema';
 import type { Role } from '@/cms/permissions';
 import type { Dish, Selection } from '@/catalog/types';
+import { cloneSelection } from '@/catalog/choice-group';
 import { useLocale } from '@/i18n/locale';
 import { useNotify } from './Notices';
 import { applyEdits, editableStatuses, editPreview, editReasonLabels, editReasons, orderTotals, type EditReason, type EditPreview, type OrderTotals, type ResolvedEdit, type WorkingLine } from '@/ordering/edits';
 import { formatMinor, signedMinorAmount } from '@/lib/money';
-import { choiceGroups, chosen, withChoice } from '@/ordering/choice-groups';
+import { choiceGroups, isOptionSelected, withChoice } from '@/ordering/choice-groups';
 import { defaultSelection, unitPrice } from '@/ordering/price';
 import type { OrderDetailData } from '@/ordering/contracts';
 import { approvedStatuses, isPrintable } from '@/ordering/status';
@@ -180,7 +181,7 @@ function asWorking(lines: Line[]): WorkingLine[] {
     ...line,
     categoryNameAr: '',
     categoryOrder: index,
-    selection: { ...line.selection },
+    selection: cloneSelection(line.selection),
     discount: line.discount ? { ...line.discount } : null,
   }));
 }
@@ -208,7 +209,7 @@ function EditSheet({ kind, line, dish, dishes, data, totals, busy, error, reason
   const [scope, setScope] = useState<'line' | 'order'>(line && !line.voided ? 'line' : 'order');
   const [reasonCode, setReason] = useState<EditReason>('customer_request');
   const [note, setNote] = useState('');
-  const [selection, setSelection] = useState<Selection>(line?.selection ? { ...line.selection } : {});
+  const [selection, setSelection] = useState<Selection>(line?.selection ? cloneSelection(line.selection) : {});
   const [query, setQuery] = useState('');
   const [addDish, setAddDish] = useState<Dish | null>(null);
   const [addQty, setAddQty] = useState(1);
@@ -294,10 +295,10 @@ function EditSheet({ kind, line, dish, dishes, data, totals, busy, error, reason
             <button type="button" onClick={() => setAddQty(Math.min(20, addQty + 1))} aria-label={text('Increase', 'زيادة')}>+</button>
           </div>}
           {groups.length > 0 && (kind === 'modifier' || (kind === 'add' && addDish)) && groups.map((group) => <div key={group.key}>
-            <p>{group.label}</p>
+            <p>{group.label}{group.selectMany ? ` (${text('select 1+', 'اختر ١ أو أكثر')})` : ''}</p>
             <div className="admin-tabs" role="tablist">
               {group.options.map((option) => {
-                const on = group.multi ? ((selection[group.key as keyof Selection] as string[] | undefined) ?? []).includes(option.value) : chosen(selection, group.key) === option.value;
+                const on = isOptionSelected(selection, group.key, option.value);
                 return <button type="button" role="tab" key={option.value} aria-selected={on} onClick={() => activeDish && setSelection(withChoice(activeDish, selection, group.key, option.value))}>{option.label}</button>;
               })}
             </div>

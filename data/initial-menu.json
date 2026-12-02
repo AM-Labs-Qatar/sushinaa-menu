@@ -1840,10 +1840,12 @@
             {
               "id": "none",
               "name": "None",
-              "nameAr": "بدون"
+              "nameAr": "بدون",
+              "exclusive": true
             }
           ],
-          "nameAr": "الإضافة"
+          "nameAr": "الإضافة",
+          "multiple": true
         }
       },
       "descriptionAr": "كاليفورنيا تمبورا رول 4 قطع تمبورا، خيار، افوكادو، مايونيز 120 جم إلى140 جم",
@@ -1899,10 +1901,12 @@
             {
               "id": "none",
               "name": "None",
-              "nameAr": "بدون"
+              "nameAr": "بدون",
+              "exclusive": true
             }
           ],
-          "nameAr": "الإضافة"
+          "nameAr": "الإضافة",
+          "multiple": true
         }
       },
       "descriptionAr": "رول كاليفورنيا كراب ٤ قطع سلطعون، خيار، افوكادو، مايونيز 120 جم إلى140 جم",
@@ -2560,7 +2564,8 @@
               "spicy": true
             }
           ],
-          "nameAr": "الحشوة"
+          "nameAr": "الحشوة",
+          "multiple": true
         }
       },
       "descriptionAr": "رول تيمبورا ٤ قطع ربيان تيمبورا. اختر الجبن أو المايونيز أو المايونيز الحار",
@@ -2675,7 +2680,8 @@
               "spicy": true
             }
           ],
-          "nameAr": "الحشوة"
+          "nameAr": "الحشوة",
+          "multiple": true
         }
       },
       "descriptionAr": "رول جزر ٤ قطع جزر (نباتي). اختر الجبن أو المايونيز أو المايونيز الحار",
@@ -2735,7 +2741,8 @@
               "spicy": true
             }
           ],
-          "nameAr": "الحشوة"
+          "nameAr": "الحشوة",
+          "multiple": true
         }
       },
       "descriptionAr": "رول أفوكادو ٤ قطع افوكادو (نباتي) 120 جم إلى140 جم",
@@ -2795,7 +2802,8 @@
               "spicy": true
             }
           ],
-          "nameAr": "الحشوة"
+          "nameAr": "الحشوة",
+          "multiple": true
         }
       },
       "descriptionAr": "رول خيار ٤ قطع خيار (نباتي) 120 جم إلى140 جم",

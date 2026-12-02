@@ -21,6 +21,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   const staff = await currentStaff();
   if (!staff) redirect('/admin/login');
   let model: CustomerReceipt;
+  const { menu } = await getMenu();
   try {
     const id = (await params).id;
     const row = await loadTicket(staff.branchScope, id);
@@ -44,7 +45,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     const orderNumber = formatOrderNumber(row.order_number == null ? '' : Number(row.order_number));
     model = {
       branchName: snapshot.branchName || 'Sushinaa',
-      branchPhone: receiptBranchPhone(String(row.branch_id)),
+      branchPhone: receiptBranchPhone(String(row.branch_id), menu.branches),
       orderLabel: orderNumber ? `Order ${orderNumber}` : `Order ${orderShortCode(String(row.id))}`,
       car: row.car_plate ? String(row.car_plate) : '',
       brand: carBrandName(snapshot.customer?.brand),
@@ -80,6 +81,5 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     if (error instanceof OrderError && error.code === 'NOT_FOUND') notFound();
     throw error;
   }
-  const { menu } = await getMenu();
   return <Receipt model={model} logo={menu.settings.documentLogo || menu.settings.logo} />;
 }

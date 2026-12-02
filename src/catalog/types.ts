@@ -21,20 +21,22 @@ export type PiecePrices = Protein["prices"];
 // Selections store the count as a number. The schema keys each price with that count's digits.
 export type PieceCount = 4 | 6 | 8 | 12 | 24;
 
+export type ChoiceValue = string | string[];
+
 export type Selection = {
   protein?: string;
   pieces?: PieceCount;
   sauce?: string;
   spicy?: boolean;
   size?: string;
-  flavor?: string;
+  flavor?: ChoiceValue;
   starter?: string;
   sushi?: string;
   starters?: string[];
   extras?: string[];
   picks?: string[];
-  topping?: string;
-  style?: string;
-  cut?: string;
-  dip?: string;
+  topping?: ChoiceValue;
+  style?: ChoiceValue;
+  cut?: ChoiceValue;
+  dip?: ChoiceValue;
 };

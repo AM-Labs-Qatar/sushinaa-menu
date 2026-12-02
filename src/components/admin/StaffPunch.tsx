@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MenuData } from '@/cms/schema';
 import { publicMenu } from '@/cms/schema';
 import type { Dish, Selection } from '@/catalog/types';
+import { cloneSelection } from '@/catalog/choice-group';
 import { useLocale } from '@/i18n/locale';
 import { configuredBranches } from '@/branches/branches';
 import { menuHasOrderingMode } from '@/branches/ordering-modes';
-import { choiceGroups, chosen, withChoice } from '@/ordering/choice-groups';
+import { choiceGroups, isOptionSelected, withChoice } from '@/ordering/choice-groups';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelection, unitPrice } from '@/ordering/price';
 import { formatMinor } from '@/lib/money';
@@ -37,7 +38,7 @@ function newIdempotencyKey() {
 }
 
 function cloneSel(sel: Selection): Selection {
-  return structuredClone(sel);
+  return cloneSelection(sel);
 }
 
 export function StaffPunch({ menu, branchId }: Props) {
@@ -461,12 +462,14 @@ export function StaffPunch({ menu, branchId }: Props) {
 
         {groups.map((group) => (
           <div key={group.key} className="staff-punch-options">
-            <p>{group.label}{units.length > 1 ? ` · #${activeUnit + 1}` : ''}</p>
+            <p>
+              {group.label}
+              {group.selectMany ? ` (${text('select 1+', 'اختر ١ أو أكثر')})` : ''}
+              {units.length > 1 ? ` · #${activeUnit + 1}` : ''}
+            </p>
             <div className="staff-punch-opts" role={group.multi ? 'group' : 'radiogroup'} aria-label={group.label}>
               {group.options.map((option) => {
-                const on = group.multi
-                  ? ((sel[group.key as keyof Selection] as string[] | undefined) ?? []).includes(option.value)
-                  : chosen(sel, group.key) === option.value;
+                const on = isOptionSelected(sel, group.key, option.value);
                 return <button
                   type="button"
                   key={option.value}

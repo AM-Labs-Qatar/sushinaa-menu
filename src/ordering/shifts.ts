@@ -49,7 +49,6 @@ export type ShiftState = {
   openShift: ShiftRecord | null;
   todayClosed: TodayClosedInfo | null;
   previousClosingCashMinor: number | null;
-  preview: ShiftSummary | null;
 };
 
 const VALID_ORDER = NOT_CANCELLED;
@@ -167,19 +166,7 @@ export async function getShiftState(
     ? Number(lastClosedRes.rows[0].counted_cash_minor)
     : null;
 
-  if (!openShift) {
-    return { branchId: branch, businessDate, openShift: null, todayClosed, previousClosingCashMinor, preview: null };
-  }
-
-  const facts = await loadWindowFacts(db, branch, openShift.openedAt, now.toISOString());
-  const preview = computeShiftSummary({
-    openingFloatMinor: openShift.openingFloatMinor,
-    countedCashMinor: null,
-    orders: facts.orders,
-    tenders: facts.tenders,
-  });
-
-  return { branchId: branch, businessDate, openShift, todayClosed, previousClosingCashMinor, preview };
+  return { branchId: branch, businessDate, openShift, todayClosed, previousClosingCashMinor };
 }
 
 export async function openShift(

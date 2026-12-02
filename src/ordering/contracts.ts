@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { BRANCHES, type BranchId } from '@/branches/branches';
 import { statuses, type OrderStatus, type PaymentMethod } from './status';
 import type { OrderSnapshot } from './checkout/quote';
-import { isCardLast4 } from './counter-tender';
+import { isCardLast4, TENDER_KINDS, type TenderLine } from './counter-tender';
 import { SUPERVISOR_PIN_ACTIONS } from './supervisor-actions';
 export const orderId = z.string().regex(/^SU-[0-9a-f-]{36}$/);
 export const branchId = z.custom<BranchId>((v) => typeof v === 'string' && BRANCHES.some(b => b.slug === v));
@@ -25,7 +25,7 @@ export type OrderQuery = z.infer<typeof orderQuery>;
 // Fixed reason codes keep arbitrary names/phones out of immutable audit labels.
 export const cancellationReasons = ['customer_request', 'unavailable', 'duplicate', 'branch_closed'] as const;
 export const tenderLineSchema = z.object({
-  kind: z.enum(['cash', 'card']),
+  kind: z.enum(TENDER_KINDS),
   amountMinor: z.number().int().positive(),
   cardLast4: z.string().refine(isCardLast4).optional(),
 }).strict();
@@ -115,7 +115,7 @@ export type OrderDetailData = OrderSummary & { customer: { name: string; phone: 
   discounts: { scope: 'line' | 'order'; lineId: string | null; amountMinor: number }[];
   edits: { kind: string; lineId: string | null; reasonCode: string; note: string | null }[];
   owedBackMinor: number;
-  tenders: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }[];
+  tenders: TenderLine[];
   adjustments: { id: string; amountMinor: number; settledAt: string | null; createdAt: string }[];
   tendersRequired: boolean;
 };

@@ -24,6 +24,7 @@ let getShiftState: (typeof import('../src/ordering/shifts'))['getShiftState'];
 let listClosedShifts: (typeof import('../src/ordering/shifts'))['listClosedShifts'];
 let getClosedShift: (typeof import('../src/ordering/shifts'))['getClosedShift'];
 let opsRoute: typeof import('../src/app/api/admin/operations/route');
+let shiftsRoute: typeof import('../src/app/api/admin/shifts/route');
 let dir: string;
 
 const baseMenu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
@@ -62,6 +63,7 @@ before(async () => {
   ({ voidOrder } = await import('../src/ordering/order-void'));
   ({ openShift, closeShift, getShiftState, listClosedShifts, getClosedShift } = await import('../src/ordering/shifts'));
   opsRoute = await import('../src/app/api/admin/operations/route');
+  shiftsRoute = await import('../src/app/api/admin/shifts/route');
   await initDb();
   await db.execute({
     sql: 'INSERT OR REPLACE INTO menu (id, revision, content) VALUES (1, 1, ?)',
@@ -112,16 +114,30 @@ test('shift opens once per branch, freezes figures at close, and prefills next o
   );
   await transitionOrder(dtScope, oCard.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '4242' }] }, ctx, new Date('2026-10-23T12:11:00Z'), 'branch_staff');
 
-  // Preview reflects both settled orders
+  // Blind close: getShiftState and GET /api/admin/shifts hide live sales & expected cash before closing
   const state = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T12:15:00Z'));
-  assert.equal(state.preview?.orderCount, 2);
-  assert.equal(state.preview?.cashMinor, unit);
-  assert.equal(state.preview?.cardMinor, unit);
-  assert.equal(state.preview?.expectedCashMinor, 50000 + unit);
+  assert.equal('preview' in state, false);
+  for (const token of [STAFF_TOK, ADMIN_TOK]) {
+    setCookie(token);
+    const shiftRes = await shiftsRoute.GET(new Request('http://localhost/api/admin/shifts?branch=down-town'));
+    assert.equal(shiftRes.status, 200);
+    const shiftBody = await shiftRes.json() as Record<string, unknown>;
+    assert.equal('preview' in shiftBody, false);
+    const open = shiftBody.openShift as Record<string, unknown> | null;
+    assert.ok(open);
+    for (const key of ['expectedCashMinor', 'cashMinor', 'cardMinor', 'orderCount']) {
+      assert.equal(key in shiftBody, false);
+      assert.equal(key in open, false);
+    }
+  }
 
-  // Close shift with exact counted cash
+  // Close shift with exact counted cash and verify frozen summary figures
   const closed = await closeShift(dtScope, shift.id, { countedCashMinor: 50000 + unit, note: 'All good' }, ctx, new Date('2026-10-23T12:20:00Z'));
   assert.equal(closed.status, 'closed');
+  assert.equal(closed.summary?.orderCount, 2);
+  assert.equal(closed.summary?.cashMinor, unit);
+  assert.equal(closed.summary?.cardMinor, unit);
+  assert.equal(closed.summary?.expectedCashMinor, 50000 + unit);
   assert.equal(closed.summary?.overShortMinor, 0);
 
   // Voiding an order AFTER close must NOT rewrite the frozen closed shift report

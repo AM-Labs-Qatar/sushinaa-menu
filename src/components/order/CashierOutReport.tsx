@@ -1,4 +1,4 @@
-import { BRANCHES } from '@/branches/branches';
+import { BRANCHES, configuredBranches } from '@/branches/branches';
 import { minorAmount } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
 import type { ShiftRecord } from '@/ordering/shifts';
@@ -21,17 +21,19 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 export function CashierOutReport({
   shift,
   logo,
+  branches,
   embedded = false,
 }: {
   shift: ShiftRecord;
   logo?: string;
+  branches?: Parameters<typeof configuredBranches>[0];
   embedded?: boolean;
 }) {
   const summary = shift.summary;
   if (!summary) return null;
-  const branch = BRANCHES.find((b) => b.slug === shift.branchId);
+  const branch = (branches ? configuredBranches(branches) : BRANCHES).find((b) => b.slug === shift.branchId);
   const branchName = branch?.name ?? shift.branchId;
-  const branchPhone = receiptBranchPhone(shift.branchId) ?? undefined;
+  const branchPhone = receiptBranchPhone(shift.branchId, branches) ?? undefined;
 
   return (
     <ThermalPaper embedded={embedded}>
@@ -59,6 +61,7 @@ export function CashierOutReport({
         value={summary.overShortMinor != null ? minorAmount(summary.overShortMinor) : '0.00'}
       />
       <Row label="- Cashier-Out (Card)" value={minorAmount(summary.cardMinor)} />
+      <Row label="- Cashier-Out (Sadad)" value={minorAmount(summary.sadadPosMinor ?? 0)} />
       {summary.payAtPickupCount > 0 && (
         <Row label={`- Pay at Pickup (${summary.payAtPickupCount})`} value={minorAmount(summary.payAtPickupMinor)} />
       )}

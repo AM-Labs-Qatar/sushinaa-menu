@@ -113,7 +113,7 @@ async function place(plate: string) {
   return { id: body.id!, totalMinor: unit };
 }
 
-function collect(id: string, tenders: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string }[]) {
+function collect(id: string, tenders: { kind: 'cash' | 'card' | 'sadad_app'; amountMinor: number; cardLast4?: string }[]) {
   return statusRoute.POST(
     post(`http://localhost/api/admin/orders/${id}/status`, { to: 'completed', expected: 'preparing', tenders }),
     { params: Promise.resolve({ id }) },
@@ -252,4 +252,22 @@ test('staff collect split stores the last 4 digits on the card line only', async
     { kind: 'card', amountMinor: unit - cash, cardLast4: '4242' },
     { kind: 'cash', amountMinor: cash, cardLast4: null },
   ]);
+});
+
+test('staff collect by sadad_app stores payment_method without order_tenders rows and detailOrder reconstructs it', async () => {
+  const placed = await place('SADADPOS1');
+  const response = await collect(placed.id, [{ kind: 'sadad_app', amountMinor: unit }]);
+  assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  const row = await orderRow(placed.id);
+  assert.equal(String(row.payment_method), 'sadad_app');
+  assert.ok(row.paid_at);
+  const tenders = (await db.execute({
+    sql: 'SELECT kind, amount_minor FROM order_tenders WHERE order_id=?',
+    args: [placed.id],
+  })).rows;
+  assert.equal(tenders.length, 0);
+  const { detailOrder } = await import('../src/ordering/orders');
+  const detail = await detailOrder({ kind: 'all' }, placed.id);
+  assert.equal(detail.paymentMethod, 'sadad_app');
+  assert.deepEqual(detail.tenders, [{ kind: 'sadad_app', amountMinor: unit }]);
 });

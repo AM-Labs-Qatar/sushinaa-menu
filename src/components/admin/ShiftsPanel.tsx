@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { BRANCHES, type BranchId } from '@/branches/branches';
+import { configuredBranches, type BranchId } from '@/branches/branches';
 import { useMenu } from '@/cms/context';
 import type { Role } from '@/cms/permissions';
 import { useLocale } from '@/i18n/locale';
@@ -22,6 +22,7 @@ function formatMajorInput(minor: number | null): string {
 function ShiftReceiptStage({
   shift,
   logo,
+  branches,
   closeLabel,
   onClose,
   onPrintError,
@@ -29,6 +30,7 @@ function ShiftReceiptStage({
 }: {
   shift: ShiftRecord;
   logo?: string;
+  branches: Parameters<typeof configuredBranches>[0];
   closeLabel: string;
   onClose: () => void;
   onPrintError: () => void;
@@ -64,7 +66,7 @@ function ShiftReceiptStage({
         </div>
       </div>
       <div className="ops-shift-receipt-paper" ref={paperRef}>
-        <CashierOutReport shift={shift} logo={logo} embedded />
+        <CashierOutReport shift={shift} logo={logo} branches={branches} embedded />
       </div>
     </div>
   );
@@ -78,15 +80,16 @@ export function ShiftsPanel({
   branchId?: string;
 }) {
   const menu = useMenu();
+  const branches = configuredBranches(menu.branches);
   const logo = menu.settings.documentLogo || menu.settings.logo;
   const { lang } = useLocale();
   const ar = lang === 'ar';
   const text = (en: string, arabic: string) => (ar ? arabic : en);
   const notify = useNotify();
 
-  const initialBranch = (branchId && BRANCHES.some((b) => b.slug === branchId)
+  const initialBranch = (branchId && branches.some((b) => b.slug === branchId)
     ? branchId
-    : BRANCHES[0].slug) as BranchId;
+    : branches[0].slug) as BranchId;
 
   const [selectedBranch, setSelectedBranch] = useState<BranchId>(initialBranch);
   const [data, setData] = useState<ShiftApiResponse | null>(null);
@@ -202,7 +205,7 @@ export function ShiftsPanel({
   }
 
   const branchLabel = (slug: string) => {
-    const match = BRANCHES.find((b) => b.slug === slug);
+    const match = branches.find((b) => b.slug === slug);
     return match ? (ar ? match.nameAr : match.name) : slug;
   };
 
@@ -217,7 +220,7 @@ export function ShiftsPanel({
               disabled={busy}
               onChange={(e) => onBranchChange(e.target.value as BranchId)}
             >
-              {BRANCHES.map((b) => (
+              {branches.map((b) => (
                 <option key={b.slug} value={b.slug}>{ar ? b.nameAr : b.name}</option>
               ))}
             </select>
@@ -255,6 +258,7 @@ export function ShiftsPanel({
           <ShiftReceiptStage
             shift={justClosed}
             logo={logo}
+            branches={menu.branches}
             closeLabel={text('Done', 'تم')}
             onClose={() => setJustClosed(null)}
             onPrintError={() => setError('PRINT_FAILED')}
@@ -326,31 +330,6 @@ export function ShiftsPanel({
             <span>{text('Opening float:', 'الرصيد الافتتاحي:')} <strong dir="ltr">{formatMinor(data.openShift.openingFloatMinor, lang)}</strong></span>
           </div>
 
-          {data.preview && (
-            <dl className="ops-shift-grid">
-              <div>
-                <dt>{text('Orders so far', 'الطلبات حتى الآن')}</dt>
-                <dd dir="ltr">{data.preview.orderCount}</dd>
-              </div>
-              <div>
-                <dt>{text('Cash', 'نقد')}</dt>
-                <dd dir="ltr">{formatMinor(data.preview.cashMinor, lang)}</dd>
-              </div>
-              <div>
-                <dt>{text('Card', 'بطاقة')}</dt>
-                <dd dir="ltr">{formatMinor(data.preview.cardMinor, lang)}</dd>
-              </div>
-              <div>
-                <dt>{text('Website (Sadad)', 'الموقع (سداد)')}</dt>
-                <dd dir="ltr">{data.preview.sadadOrderCount} ({formatMinor(data.preview.sadadMinor, lang)})</dd>
-              </div>
-              <div>
-                <dt>{text('Expected cash', 'النقد المتوقع')}</dt>
-                <dd dir="ltr"><strong>{formatMinor(data.preview.expectedCashMinor, lang)}</strong></dd>
-              </div>
-            </dl>
-          )}
-
           <label className="staff-tender-reason">
             {text('Counted cash in drawer (QAR)', 'النقد المعدود في الدرج (ر.ق)')}
             <input
@@ -377,7 +356,10 @@ export function ShiftsPanel({
             </button>
           </div>
           <p className="ops-shift-meta">
-            {text("Closing ends today's business day and generates the Cashier-Out Report receipt.", 'يُنهي الإغلاق يوم العمل الحالي ويُصدر إيصال تقرير إغلاق الصندوق.')}
+            {text(
+              'Count the cash in the drawer first. Sales totals and Over/Short appear on the Cashier-Out Report after closing.',
+              'عُدّ النقد في الدرج أولاً. تظهر إجماليات المبيعات والفرق في تقرير إغلاق الصندوق بعد الإغلاق.',
+            )}
           </p>
         </form>
       )}
@@ -397,7 +379,8 @@ export function ShiftsPanel({
                     <th>{text('Orders', 'الطلبات')}</th>
                     <th>{text('Cash', 'نقد')}</th>
                     <th>{text('Card', 'بطاقة')}</th>
-                    <th>{text('Sadad', 'سداد')}</th>
+                    <th>{text('Sadad POS', 'سداد نقطة البيع')}</th>
+                    <th>{text('Website (Sadad)', 'الموقع (سداد)')}</th>
                     <th>{text('Over / Short', 'الفرق')}</th>
                     <th />
                   </tr>
@@ -410,6 +393,7 @@ export function ShiftsPanel({
                       <td dir="ltr">{row.summary?.orderCount ?? 0}</td>
                       <td dir="ltr">{formatMinor(row.summary?.cashMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.cardMinor ?? 0, lang)}</td>
+                      <td dir="ltr">{formatMinor(row.summary?.sadadPosMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
                       <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '-'}</td>
                       <td>
@@ -431,6 +415,7 @@ export function ShiftsPanel({
               <ShiftReceiptStage
                 shift={selectedHistory}
                 logo={logo}
+                branches={menu.branches}
                 closeLabel={text('Close', 'إغلاق')}
                 onClose={() => setSelectedHistory(null)}
                 onPrintError={() => setError('PRINT_FAILED')}
