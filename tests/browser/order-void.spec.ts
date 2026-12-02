@@ -19,7 +19,7 @@ test('admin voids a paid invoice: receipt shows the branch phone, voided view ke
   await expect(card).toBeVisible({ timeout: 25000 });
   await card.click();
   await page.getByRole('button', { name: 'Collect payment' }).click();
-  await page.locator('.staff-tender-panel').getByRole('button', { name: 'Exact' }).click();
+  await page.locator('.staff-tender-panel').getByLabel('Amount received (QAR)').fill('100');
   await page.locator('.staff-tender-panel button.staff-tender-pay').click();
   // Collecting completes the order, and the live detail closes.
   await expect(page.locator('.staff-order-detail')).toHaveCount(0);

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cashNoteSuggestions,
   effectiveOrderTenders,
   formatSplitShares,
   isCardLast4,
@@ -180,10 +179,4 @@ test('parseCashReceivedMajor requires at least totalMinor and computes integer c
   assert.deepEqual(parseCashReceivedMajor('100', 5300), { ok: true, receivedMinor: 10000, changeMinor: 4700 });
   assert.deepEqual(parseCashReceivedMajor('50', 3475), { ok: true, receivedMinor: 5000, changeMinor: 1525 });
   assert.deepEqual(parseCashReceivedMajor('50', 0), { ok: false, reason: 'invalid' });
-});
-
-test('cashNoteSuggestions returns up to 3 QAR denominations above the total', () => {
-  assert.deepEqual(cashNoteSuggestions(5300), [10000, 20000, 50000]);
-  assert.deepEqual(cashNoteSuggestions(3475), [5000, 10000, 20000]);
-  assert.deepEqual(cashNoteSuggestions(50000), []);
 });

@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { cashNoteSuggestions, formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -180,9 +180,8 @@ function cashReceivedHintFor(parse: CashReceivedParse | null, value: string, tot
   );
 }
 
-/** Mandatory cash tendered field for Collect payment: quick QAR notes, Exact button, and live change calculation. */
-function CashReceivedField({ totalMinor, value, onChange, busy, parse, hint, text, lang }: {
-  totalMinor: number;
+/** Mandatory cash tendered field for Collect payment: manual entry and live change calculation. */
+function CashReceivedField({ value, onChange, busy, parse, hint, text, lang }: {
   value: string;
   onChange: (value: string) => void;
   busy: boolean;
@@ -191,40 +190,25 @@ function CashReceivedField({ totalMinor, value, onChange, busy, parse, hint, tex
   text: (en: string, ar?: string) => string;
   lang: 'en' | 'ar';
 }) {
-  const notes = cashNoteSuggestions(totalMinor);
   return (
     <div className="staff-tender-cash">
       <label>{text('Amount received (QAR)', 'المبلغ المستلم (ر.ق)')}
-        <span className="staff-tender-split-value">
-          <input
-            inputMode="decimal"
-            value={value}
-            disabled={busy}
-            autoFocus
-            placeholder={(totalMinor / 100).toFixed(2)}
-            aria-invalid={Boolean(hint)}
-            aria-describedby={hint ? 'staff-tender-cash-hint' : parse?.ok ? 'staff-tender-cash-change' : undefined}
-            onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
-          />
-          <button type="button" className="staff-tender-split-half" disabled={busy} onClick={() => onChange((totalMinor / 100).toFixed(2))}>
-            {text('Exact', 'بالضبط')}
-          </button>
-        </span>
+        <input
+          inputMode="decimal"
+          value={value}
+          disabled={busy}
+          autoFocus
+          placeholder="0.00"
+          aria-invalid={Boolean(hint)}
+          aria-describedby={hint ? 'staff-tender-cash-hint' : parse?.ok ? 'staff-tender-cash-change' : undefined}
+          onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
+        />
       </label>
-      {notes.length > 0 && (
-        <div className="staff-tender-cash-notes" role="group" aria-label={text('Quick cash notes', 'فئات نقدية سريعة')}>
-          {notes.map((noteMinor) => (
-            <button key={noteMinor} type="button" disabled={busy} onClick={() => onChange(String(noteMinor / 100))} dir="ltr">
-              {noteMinor / 100} {text('QAR', 'ر.ق')}
-            </button>
-          ))}
-        </div>
-      )}
       {hint ? (
         <p id="staff-tender-cash-hint" className="staff-tender-split-error" role="alert">{hint}</p>
       ) : parse?.ok ? (
         <div id="staff-tender-cash-change" className="staff-tender-change" role="status">
-          <span>{text('Change to return', 'الباقي للعميل')}</span>
+          <span className="staff-tender-change-label">{text('Change to return', 'الباقي للعميل')}</span>
           <strong dir="ltr">{formatMinor(parse.changeMinor, lang)}</strong>
         </div>
       ) : null}
@@ -591,7 +575,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       text={text}
                     />
                     {tenderMode === 'cash' && (
-                      <CashReceivedField totalMinor={data.totalMinor} value={cashReceivedMajor} onChange={setCashReceivedMajor} busy={busy} parse={cashReceivedParse} hint={cashReceivedHint} text={text} lang={lang} />
+                      <CashReceivedField value={cashReceivedMajor} onChange={setCashReceivedMajor} busy={busy} parse={cashReceivedParse} hint={cashReceivedHint} text={text} lang={lang} />
                     )}
                     {tenderMode === 'split' && (
                       <SplitPortionField totalMinor={data.totalMinor} side={splitBy} onSideChange={(side) => { setSplitBy(side); setCashMajor(''); }} value={cashMajor} onChange={setCashMajor} busy={busy} parse={splitParse} shares={splitShares} hint={splitHint} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} />
