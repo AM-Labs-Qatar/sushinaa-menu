@@ -4,6 +4,7 @@ import { markAttemptPaidStatement } from "./payment-attempt";
 import { redeemHeldCouponStatement } from "./coupons/repository";
 import {
   COUNTER_PENDING,
+  isStoredTenderKind,
   paymentMethodFromTenders,
   type TenderLine,
 } from "./counter-tender";
@@ -25,7 +26,7 @@ export function counterTenderSettlementStatements(
       args: [at, method, orderId, COUNTER_PENDING],
     },
     ...tenders
-      .filter((line) => line.kind === "cash" || line.kind === "card")
+      .filter((line) => isStoredTenderKind(line.kind))
       .map((line) => ({
         sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, created_at)
         SELECT ?,?,?,?,?,? WHERE changes()=1`,

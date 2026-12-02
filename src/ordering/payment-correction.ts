@@ -10,20 +10,15 @@ import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
 import { afterChange } from "./write";
 import {
+  effectiveOrderTenders,
+  isCounterPaymentMethod,
+  isStoredTenderKind,
   paymentMethodFromTenders,
   validateTenders,
-  type CounterPaymentMethod,
   type TenderLine,
 } from "./counter-tender";
 
 export type { PaymentCorrectionInput } from "./contracts";
-
-/** Only orders settled at the counter carry editable tender methods. */
-const CORRECTABLE_METHODS = ["cash", "card", "split", "sadad_app"] as const;
-
-function isCorrectableMethod(value: string): value is CounterPaymentMethod {
-  return (CORRECTABLE_METHODS as readonly string[]).includes(value);
-}
 
 function sameTenders(a: TenderLine[], b: TenderLine[]): boolean {
   return (
@@ -61,7 +56,7 @@ export async function correctPaymentMethod(
     if (!current) throw new OrderError("NOT_FOUND", 404);
     const paidAt = typeof current.paid_at === "string" ? current.paid_at : null;
     const method = String(current.payment_method);
-    if (!paidAt || !isCorrectableMethod(method)) throw new OrderError("INVALID", 409);
+    if (!paidAt || !isCounterPaymentMethod(method)) throw new OrderError("INVALID", 409);
     const totalMinor = Number(current.total_minor);
     const tenders = validateTenders(input.tenders, totalMinor);
     const nextMethod = paymentMethodFromTenders(tenders);
@@ -76,10 +71,7 @@ export async function correctPaymentMethod(
       amountMinor: Number(row.amount_minor),
       ...(typeof row.card_last4 === "string" && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
     }));
-    const before =
-      method === "sadad_app" && stored.length === 0 && totalMinor > 0
-        ? [{ kind: "sadad_app" as const, amountMinor: totalMinor }]
-        : stored;
+    const before = effectiveOrderTenders(method, paidAt, totalMinor, stored);
     if (sameTenders(before, tenders)) throw new OrderError("INVALID", 400);
 
     const updated = await tx.execute({
@@ -98,7 +90,7 @@ export async function correctPaymentMethod(
 
     const at = new Date().toISOString();
     const tenderInserts: SqlStatement[] = tenders
-      .filter((line) => line.kind === "cash" || line.kind === "card")
+      .filter((line) => isStoredTenderKind(line.kind))
       .map((line) => ({
         sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, created_at)
           VALUES (?,?,?,?,?,?)`,

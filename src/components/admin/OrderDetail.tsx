@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { formatSplitShares, isCardLast4, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -621,7 +621,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               onClose={() => setPinForDiscount(false)}
             />
           )}
-          {role === 'admin' && !data.voidedAt && data.paidAt && ['cash', 'card', 'split', 'sadad_app'].includes(data.paymentMethod) && data.totalMinor > 0 && (
+          {role === 'admin' && !data.voidedAt && data.paidAt && isCounterPaymentMethod(data.paymentMethod) && data.totalMinor > 0 && (
             <details className="order-edit-fold"><summary>{text('Correct payment method', 'تصحيح طريقة الدفع')}</summary>
               <div className="staff-tender-panel" role="group" aria-label={text('Correct payment method', 'تصحيح طريقة الدفع')}>
                 <div className="staff-tender-due">

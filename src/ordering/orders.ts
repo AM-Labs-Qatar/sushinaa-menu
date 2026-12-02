@@ -14,7 +14,7 @@ import type { BranchId } from '@/branches/branches';
 import { branchClause, type BranchScope } from './scope';
 import { operationScope } from './operations-calendar';
 import { counterSettlementStatements, mockProvider, settlePayment } from './payments';
-import { tendersRequiredForCollect, validateTenders } from './counter-tender';
+import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
 import { counterTenderSettlementStatements } from './counter-tender-settle';
 import { releaseCouponStatement } from './coupons/repository';
 import { consumeSupervisorApproval } from './supervisor-approval';
@@ -230,10 +230,7 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
   const rawTenders = await orderTenders(id);
   const paymentMethod = String(row.payment_method);
   const paidAt = nullable(row.paid_at);
-  const totalMinor = Number(row.total_minor);
-  const tenders = paymentMethod === 'sadad_app' && paidAt && rawTenders.length === 0 && totalMinor > 0
-    ? [{ kind: 'sadad_app' as const, amountMinor: totalMinor }]
-    : rawTenders;
+  const tenders = effectiveOrderTenders(paymentMethod, paidAt, Number(row.total_minor), rawTenders);
   return { ...summary(row), brandId, contactRevealed: true, snapshot, amendedAt: nullable(row.amended_at), originalTotalMinor: Number(snapshot.totalMinor ?? row.total_minor), currentLines: projected.lines, discounts: projected.discounts, edits: meta.edits, owedBackMinor: meta.owedBackMinor,
     adjustments: meta.adjustments, tenders, tendersRequired: tendersRequiredForCollect(paymentMethod, paidAt),
     customer: { name: text(row.customer_name), phone: text(row.customer_phone),
