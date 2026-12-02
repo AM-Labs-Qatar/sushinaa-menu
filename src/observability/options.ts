@@ -42,7 +42,7 @@ export function observabilityProductionOnly() {
   if (isProductionDeployment()) return true;
   return observabilityProductionOnlyFor({
     vercelEnv: process.env.VERCEL_ENV,
-    clientProductionFlag: process.env[OBSERVABILITY_PRODUCTION_FLAG],
+    clientProductionFlag: process.env.NEXT_PUBLIC_OBSERVABILITY_PRODUCTION,
   });
 }
 
@@ -58,12 +58,6 @@ export function observabilityEnabled() {
   return observabilityEnabledFor({
     dsn: observabilityDsn(),
     vercelEnv: process.env.VERCEL_ENV,
-    clientProductionFlag: process.env[OBSERVABILITY_PRODUCTION_FLAG],
+    clientProductionFlag: process.env.NEXT_PUBLIC_OBSERVABILITY_PRODUCTION,
   });
-}
-
-/** CSP additions for Session Replay — only when production observability is on. */
-export function observabilityCspDirectives() {
-  if (!observabilityProductionOnly()) return [] as const;
-  return ["worker-src 'self' blob:"] as const;
 }

@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { isProductionDeployment } from "./src/lib/deploy-env";
+import { withObservabilityConfig } from "./src/observability/build";
 
 const isDev = process.env.NODE_ENV !== "production";
 // Explicitly allow HTTP for a built local phone preview. Hosted deployments
@@ -115,4 +116,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withObservabilityConfig(nextConfig);
