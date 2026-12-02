@@ -9,7 +9,7 @@ Product stays **car-collection / pickup**. Customers still order for pickup (nam
 1. Customer builds a pickup basket → collection details → review.
 2. Order is persisted `placed` / `awaiting_payment` with `payment_method=sadad` (or `mock` locally). A closed branch refuses that create (`CLOSED`) and also refuses `pay/begin` and mock pay. Customers can still fill the basket and collection details. Staff order updates are unchanged.
 3. Browser begins hosted checkout → auto-POST form to Sadad WebCheckout → customer pays off-site.
-4. Return path: browser **callback** redirects to `/{branch}/order?paid=…` (not the menu shell — avoids a homepage flash). Kitchen visibility still depends on `paid_at`.
+4. Return path: browser **callback** redirects to `/{branch}/order?paid=…` (not the menu shell — avoids a homepage flash). Kitchen visibility still depends on `paid_at`. The order page keeps `?paid=` in the URL until the receipt is confirmed loaded; a failed return fetch shows a retry screen with the order number instead of dropping to the plain menu, and the stored order id is only forgotten once the outcome is confirmed or the customer leaves.
 5. Authoritative settle: **webhook** (and/or verified callback) → `applyVerifiedFact` → `settlePayment` (sole paid write).
 
 Staff Orders flow and collection details are unchanged. Refunds: Sadad portal only — not in CMS.
