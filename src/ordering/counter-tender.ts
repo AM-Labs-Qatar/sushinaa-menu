@@ -10,8 +10,32 @@ export function isCardLast4(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}$/.test(value);
 }
 
-/** Settled counter payment_method summary derived from tender lines. */
-export type CounterPaymentMethod = "cash" | "card" | "split" | "sadad_app";
+/** Settled counter payment_method values allowed on orders & payment correction. */
+export const COUNTER_PAYMENT_METHODS = ["cash", "card", "split", "sadad_app"] as const;
+export type CounterPaymentMethod = (typeof COUNTER_PAYMENT_METHODS)[number];
+
+/** True when a payment_method string represents a settled counter payment. */
+export function isCounterPaymentMethod(value: string): value is CounterPaymentMethod {
+  return (COUNTER_PAYMENT_METHODS as readonly string[]).includes(value);
+}
+
+/** True for tender kinds persisted in `order_tenders` (`cash` and `card`; `sadad_app` lives on `orders.payment_method`). */
+export function isStoredTenderKind(kind: TenderKind): kind is "cash" | "card" {
+  return kind === "cash" || kind === "card";
+}
+
+/** Effective tenders for a settled order, reconstructing `sadad_app` when no rows exist in `order_tenders`. */
+export function effectiveOrderTenders(
+  paymentMethod: string,
+  paidAt: string | null,
+  totalMinor: number,
+  stored: readonly TenderLine[],
+): TenderLine[] {
+  if (paymentMethod === "sadad_app" && paidAt && stored.length === 0 && totalMinor > 0) {
+    return [{ kind: "sadad_app", amountMinor: totalMinor }];
+  }
+  return [...stored];
+}
 
 /** Unsettled staff POS method — kitchen-visible before Collected. */
 export const COUNTER_PENDING = "counter" as const;

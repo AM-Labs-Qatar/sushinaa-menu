@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  effectiveOrderTenders,
   formatSplitShares,
   isCardLast4,
+  isCounterPaymentMethod,
+  isStoredTenderKind,
   ordersExportPaymentLabel,
   parseSplitCashMajor,
   parseSplitPortionMajor,
@@ -155,4 +158,11 @@ test('sadad_app settles as a single tender without last 4 digits and cannot spli
     () => validateTenders([{ kind: 'cash', amountMinor: 1000 }, { kind: 'sadad_app', amountMinor: 1500 }], 2500),
     (e: unknown) => e instanceof OrderError && e.code === 'INVALID_TENDER',
   );
+  assert.equal(isCounterPaymentMethod('sadad_app'), true);
+  assert.equal(isCounterPaymentMethod('sadad'), false);
+  assert.equal(isStoredTenderKind('cash'), true);
+  assert.equal(isStoredTenderKind('card'), true);
+  assert.equal(isStoredTenderKind('sadad_app'), false);
+  assert.deepEqual(effectiveOrderTenders('sadad_app', '2026-01-01T00:00:00Z', 2500, []), [{ kind: 'sadad_app', amountMinor: 2500 }]);
+  assert.deepEqual(effectiveOrderTenders('cash', '2026-01-01T00:00:00Z', 2500, [{ kind: 'cash', amountMinor: 2500 }]), [{ kind: 'cash', amountMinor: 2500 }]);
 });
