@@ -73,6 +73,9 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
+// Static literal required by Next.js build-time matcher analysis; keep aligned with OBSERVABILITY_TUNNEL_PATH.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|monitoring(?:/|$)|sentry-tunnel(?:/|$)).*)",
+  ],
 };
