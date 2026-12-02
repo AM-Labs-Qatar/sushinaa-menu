@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
+import { cashNoteSuggestions, formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -171,6 +171,67 @@ function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, bu
   );
 }
 
+function cashReceivedHintFor(parse: CashReceivedParse | null, value: string, totalMinor: number, text: (en: string, ar?: string) => string, lang: 'en' | 'ar'): string {
+  if (!parse || parse.ok || !value.trim()) return '';
+  if (parse.reason === 'invalid') return text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).');
+  return text(
+    `Amount received must be at least ${formatMinor(totalMinor, lang)}.`,
+    `يجب أن يكون المبلغ المستلم ${formatMinor(totalMinor, lang)} على الأقل.`,
+  );
+}
+
+/** Mandatory cash tendered field for Collect payment: quick QAR notes, Exact button, and live change calculation. */
+function CashReceivedField({ totalMinor, value, onChange, busy, parse, hint, text, lang }: {
+  totalMinor: number;
+  value: string;
+  onChange: (value: string) => void;
+  busy: boolean;
+  parse: CashReceivedParse | null;
+  hint: string;
+  text: (en: string, ar?: string) => string;
+  lang: 'en' | 'ar';
+}) {
+  const notes = cashNoteSuggestions(totalMinor);
+  return (
+    <div className="staff-tender-cash">
+      <label>{text('Amount received (QAR)', 'المبلغ المستلم (ر.ق)')}
+        <span className="staff-tender-split-value">
+          <input
+            inputMode="decimal"
+            value={value}
+            disabled={busy}
+            autoFocus
+            placeholder={(totalMinor / 100).toFixed(2)}
+            aria-invalid={Boolean(hint)}
+            aria-describedby={hint ? 'staff-tender-cash-hint' : parse?.ok ? 'staff-tender-cash-change' : undefined}
+            onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
+          />
+          <button type="button" className="staff-tender-split-half" disabled={busy} onClick={() => onChange((totalMinor / 100).toFixed(2))}>
+            {text('Exact', 'بالضبط')}
+          </button>
+        </span>
+      </label>
+      {notes.length > 0 && (
+        <div className="staff-tender-cash-notes" role="group" aria-label={text('Quick cash notes', 'فئات نقدية سريعة')}>
+          {notes.map((noteMinor) => (
+            <button key={noteMinor} type="button" disabled={busy} onClick={() => onChange(String(noteMinor / 100))} dir="ltr">
+              {noteMinor / 100} {text('QAR', 'ر.ق')}
+            </button>
+          ))}
+        </div>
+      )}
+      {hint ? (
+        <p id="staff-tender-cash-hint" className="staff-tender-split-error" role="alert">{hint}</p>
+      ) : parse?.ok ? (
+        <div id="staff-tender-cash-change" className="staff-tender-change" role="status">
+          <span>{text('Change to return', 'الباقي للعميل')}</span>
+          <strong dir="ltr">{formatMinor(parse.changeMinor, lang)}</strong>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, closeOnTerminal=false, approvalToken }: { id: string; onBack: () => void; onChange: () => void; role: Role; menu: MenuData; refreshKey?:number; closeOnTerminal?: boolean; approvalToken?: string }) {
   const { copy } = useMenu();
   const branches = configuredBranches(menu.branches);
@@ -193,6 +254,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [tenderOpen, setTenderOpen] = useState(false);
   const [tenderMode, setTenderMode] = useState<CounterPaymentMethod>('cash');
   const [cashMajor, setCashMajor] = useState('');
+  const [cashReceivedMajor, setCashReceivedMajor] = useState('');
   const [splitBy, setSplitBy] = useState<SplitSide>('cash');
   const [cardLast4, setCardLast4] = useState('');
   const [discountOpen, setDiscountOpen] = useState(false);
@@ -274,6 +336,9 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const splitParse = data && tenderMode === 'split' ? parseSplitPortionMajor(cashMajor, data.totalMinor, splitBy) : null;
   const splitShares = data && splitParse?.ok ? formatSplitShares(splitParse.cashMinor, data.totalMinor) : null;
   const splitHint = splitHintFor(splitParse, cashMajor, splitBy, text);
+  const cashReceivedParse = data && tenderMode === 'cash' && data.totalMinor > 0 ? parseCashReceivedMajor(cashReceivedMajor, data.totalMinor) : null;
+  const cashReceivedHint = data ? cashReceivedHintFor(cashReceivedParse, cashReceivedMajor, data.totalMinor, text, lang) : '';
+  const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)));
 
   async function change(to: OrderStatus, extra: Record<string, unknown> = {}) {
     if (!data || busy) return;
@@ -281,6 +346,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       setTenderOpen(true);
       setTenderMode('cash');
       setCashMajor('');
+      setCashReceivedMajor('');
       return;
     }
     setBusy(true); setError('');
@@ -307,7 +373,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
 
   async function collectWithTender(tenders?: TenderLine[]) {
     const lines = tenders ?? tendersForCollect();
-    if (!lines) {
+    if (!lines || (!tenders && !canConfirmCollect)) {
       setError('UPDATE_FAILED');
       return;
     }
@@ -337,7 +403,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'BELOW_ZERO' ? 'BELOW_ZERO' : body.code === 'APPROVAL_REQUIRED' || body.code === 'APPROVAL_INVALID' ? body.code : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Discount applied', 'تم تطبيق الخصم') });
       setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote('');
-      setCashMajor(''); setCardLast4('');
+      setCashMajor(''); setCashReceivedMajor(''); setCardLast4('');
       await load(); onChange();
     } catch (e) { setError(e instanceof Error && (e.message === 'STALE_STATUS' || e.message === 'BELOW_ZERO' || e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); }
     finally { setBusy(false); }
@@ -461,7 +527,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('ready')}>{text('Mark ready', 'جاهز')}</button>
             )}
             {data.tendersRequired && !tenderOpen && !data.voidedAt && (
-              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); setCashMajor(''); setCardLast4(''); setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote(''); }}>
+              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); setCashMajor(''); setCashReceivedMajor(''); setCardLast4(''); setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote(''); }}>
                 {text('Collect payment', 'تحصيل الدفع')} · <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
               </button>
             )}
@@ -519,10 +585,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       busy={busy}
                       onSelect={(nextMode) => {
                         setTenderMode(nextMode);
+                        setCashReceivedMajor('');
                         if (nextMode === 'split') setCashMajor('');
                       }}
                       text={text}
                     />
+                    {tenderMode === 'cash' && (
+                      <CashReceivedField totalMinor={data.totalMinor} value={cashReceivedMajor} onChange={setCashReceivedMajor} busy={busy} parse={cashReceivedParse} hint={cashReceivedHint} text={text} lang={lang} />
+                    )}
                     {tenderMode === 'split' && (
                       <SplitPortionField totalMinor={data.totalMinor} side={splitBy} onSideChange={(side) => { setSplitBy(side); setCashMajor(''); }} value={cashMajor} onChange={setCashMajor} busy={busy} parse={splitParse} shares={splitShares} hint={splitHint} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} />
                     )}
@@ -537,7 +607,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       </span>
                     </div>
                     <div className="staff-tender-modes">
-                      <button type="button" className="staff-tender-pay" disabled={busy || !tendersForCollect()} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
+                      <button type="button" className="staff-tender-pay" disabled={busy || !canConfirmCollect} onClick={() => void collectWithTender()}>{text('Confirm', 'تأكيد')}</button>
                       <button type="button" disabled={busy} onClick={() => setTenderOpen(false)}>{text('Back', 'رجوع')}</button>
                     </div>
                       </>

@@ -207,3 +207,29 @@ export function sanitizeCashMajorInput(raw: string): string {
   if (dot < 0) return cleaned.slice(0, 8);
   return `${cleaned.slice(0, dot)}.${cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 2)}`.slice(0, 11);
 }
+
+export type CashReceivedReason = "empty" | "invalid" | "insufficient";
+
+export type CashReceivedParse =
+  | { ok: true; receivedMinor: number; changeMinor: number }
+  | { ok: false; reason: CashReceivedReason };
+
+/** Parse cash received from the customer and compute integer minor-unit change to return. */
+export function parseCashReceivedMajor(raw: string, totalMinor: number): CashReceivedParse {
+  if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return { ok: false, reason: "invalid" };
+  const value = raw.trim();
+  if (!value) return { ok: false, reason: "empty" };
+  if (!/^\d+(\.\d{1,2})?$/.test(value)) return { ok: false, reason: "invalid" };
+  const receivedMinor = Math.round(Number(value) * 100);
+  if (!Number.isSafeInteger(receivedMinor)) return { ok: false, reason: "invalid" };
+  if (receivedMinor < totalMinor) return { ok: false, reason: "insufficient" };
+  return { ok: true, receivedMinor, changeMinor: receivedMinor - totalMinor };
+}
+
+export const QAR_CASH_NOTES_MINOR = [1000, 5000, 10000, 20000, 50000] as const;
+
+/** Up to 3 standard QAR banknotes strictly above `totalMinor` for one-tap tender entry. */
+export function cashNoteSuggestions(totalMinor: number): number[] {
+  if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return [];
+  return QAR_CASH_NOTES_MINOR.filter((note) => note > totalMinor).slice(0, 3);
+}

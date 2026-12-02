@@ -34,6 +34,9 @@ test('percent discount at collection lowers the amount due, then cash collects t
   await panel.getByRole('button', { name: 'Apply discount' }).click();
   await expect(due).toHaveText(new RegExp((before * 0.9).toFixed(2).replace('.', '\\.')));
 
+  await expect(panel.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Exact' }).click();
+  await expect(panel.locator('.staff-tender-change')).toContainText('0.00');
   await panel.getByRole('button', { name: 'Confirm' }).click();
   await expect(panel).toBeHidden({ timeout: 25000 });
   // A collected order leaves the live queue, so its card disappears.
