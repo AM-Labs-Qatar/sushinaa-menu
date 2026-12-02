@@ -101,7 +101,7 @@ async function unprintedCount(scope: BranchScope) {
   return Number(row.n);
 }
 
-export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string) {
+export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string, options?: { includeAllLines?: boolean }) {
   await initOrders();
   // Branch staff keep their server scope; only owners may narrow via query.branch.
   const selectedScope = operationScope(scope, scope.kind === 'all' ? query.branch : undefined);
@@ -208,6 +208,7 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
     const lines = applyEdits(linesFromSnapshot(snapshot.lines??[]),edits.get(String(row.id))??[]).lines.filter(line=>!line.voided);
     return {...summary(row),updatedAt:String(row.updated_at??row.created_at),statusAt:String(row.status_at??row.created_at),brandId:String(snapshot.customer?.brand??''),
       items:lines.slice(0,3).map(line=>({dishId:line.dishId,name:line.name,nameAr:line.nameAr,quantity:line.quantity,selection:line.selection})),
+      ...(options?.includeAllLines ? { lines } : {}),
       itemCount:lines.reduce((sum,line)=>sum+line.quantity,0),hasNotes:lines.some(line=>Boolean(line.note))||Boolean(row.instructions)};
   });
   return { rows: summaries, more: rows.rows.length > query.limit, page, newCount: count, arrivedCount, amendedCount, unprintedCount: backlog, autoPrint, amendedAutoPrint, amendedPendingCount };
