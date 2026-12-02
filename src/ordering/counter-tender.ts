@@ -225,11 +225,3 @@ export function parseCashReceivedMajor(raw: string, totalMinor: number): CashRec
   if (receivedMinor < totalMinor) return { ok: false, reason: "insufficient" };
   return { ok: true, receivedMinor, changeMinor: receivedMinor - totalMinor };
 }
-
-export const QAR_CASH_NOTES_MINOR = [1000, 5000, 10000, 20000, 50000] as const;
-
-/** Up to 3 standard QAR banknotes strictly above `totalMinor` for one-tap tender entry. */
-export function cashNoteSuggestions(totalMinor: number): number[] {
-  if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return [];
-  return QAR_CASH_NOTES_MINOR.filter((note) => note > totalMinor).slice(0, 3);
-}
