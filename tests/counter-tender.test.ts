@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  cashNoteSuggestions,
   effectiveOrderTenders,
   formatSplitShares,
   isCardLast4,
   isCounterPaymentMethod,
   isStoredTenderKind,
   ordersExportPaymentLabel,
+  parseCashReceivedMajor,
   parseSplitCashMajor,
   parseSplitPortionMajor,
   paymentMethodFromTenders,
@@ -165,4 +167,23 @@ test('sadad_app settles as a single tender without last 4 digits and cannot spli
   assert.equal(isStoredTenderKind('sadad_app'), false);
   assert.deepEqual(effectiveOrderTenders('sadad_app', '2026-01-01T00:00:00Z', 2500, []), [{ kind: 'sadad_app', amountMinor: 2500 }]);
   assert.deepEqual(effectiveOrderTenders('cash', '2026-01-01T00:00:00Z', 2500, [{ kind: 'cash', amountMinor: 2500 }]), [{ kind: 'cash', amountMinor: 2500 }]);
+});
+
+test('parseCashReceivedMajor requires at least totalMinor and computes integer change', () => {
+  assert.deepEqual(parseCashReceivedMajor('', 5300), { ok: false, reason: 'empty' });
+  assert.deepEqual(parseCashReceivedMajor('   ', 5300), { ok: false, reason: 'empty' });
+  assert.deepEqual(parseCashReceivedMajor('abc', 5300), { ok: false, reason: 'invalid' });
+  assert.deepEqual(parseCashReceivedMajor('12.345', 5300), { ok: false, reason: 'invalid' });
+  assert.deepEqual(parseCashReceivedMajor('52.99', 5300), { ok: false, reason: 'insufficient' });
+  assert.deepEqual(parseCashReceivedMajor('53', 5300), { ok: true, receivedMinor: 5300, changeMinor: 0 });
+  assert.deepEqual(parseCashReceivedMajor('53.00', 5300), { ok: true, receivedMinor: 5300, changeMinor: 0 });
+  assert.deepEqual(parseCashReceivedMajor('100', 5300), { ok: true, receivedMinor: 10000, changeMinor: 4700 });
+  assert.deepEqual(parseCashReceivedMajor('50', 3475), { ok: true, receivedMinor: 5000, changeMinor: 1525 });
+  assert.deepEqual(parseCashReceivedMajor('50', 0), { ok: false, reason: 'invalid' });
+});
+
+test('cashNoteSuggestions returns up to 3 QAR denominations above the total', () => {
+  assert.deepEqual(cashNoteSuggestions(5300), [10000, 20000, 50000]);
+  assert.deepEqual(cashNoteSuggestions(3475), [5000, 10000, 20000]);
+  assert.deepEqual(cashNoteSuggestions(50000), []);
 });
