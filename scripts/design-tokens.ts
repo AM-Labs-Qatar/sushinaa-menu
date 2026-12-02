@@ -3,7 +3,7 @@ import path from "node:path";
 
 export const ROOT = process.cwd();
 
-export const SKIP_FILES = new Set(["src/app/layout.tsx", "src/app/manifest.ts"]);
+export const SKIP_FILES = new Set(["src/app/layout.tsx", "src/app/manifest.ts", "src/pwa/manifest.ts"]);
 
 export type RGB = { r: number; g: number; b: number; a: number };
 

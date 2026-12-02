@@ -11,6 +11,7 @@ import { publicMenu } from "@/cms/schema";
 import { MenuProvider } from "@/cms/context";
 import { AmLabsCreditProvider } from "@/components/site/AmLabsCredit";
 import { isProductionDeployment, showAmLabsCredit } from "@/lib/deploy-env";
+import { MENU_PWA_ICONS } from "@/pwa/manifest";
 import "./globals.css";
 
 // Read the published menu at request time; preview builds need no database connection.
@@ -68,15 +69,7 @@ export async function generateMetadata(): Promise<Metadata> {
       : ["Sushinaa", "sushi Qatar", "Doha sushi", "QR menu"],
     authors: [{ name: brand }],
     creator: brand,
-    icons: {
-      icon: [
-        { url: "/favicon.svg", type: "image/svg+xml" },
-        { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
-        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-        { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
-      ],
-      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-    },
+    icons: MENU_PWA_ICONS,
     openGraph: {
       type: "website",
       locale: ar ? "ar_QA" : "en_QA",
