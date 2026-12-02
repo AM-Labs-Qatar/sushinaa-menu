@@ -35,6 +35,10 @@ const choiceFields: Field[] = [
   { key: "spicy", label: "Spicy", type: "check" },
   { key: "veg", label: "Vegetarian", type: "check" },
 ];
+const groupChoiceFields: Field[] = [
+  ...choiceFields,
+  { key: "exclusive", label: "Exclusive (clears other picks)", type: "check" },
+];
 const SALE_PRICE_HINT =
   "Optional discounted price the customer pays. Base price is shown crossed out. Leave blank when not on sale. Coupons stay a separate discount at checkout.";
 function chargePair(
@@ -79,7 +83,11 @@ const group = (key: string, label: string): Field => ({
   label,
   type: "group",
   optional: true,
-  fields: [...named, list("options", "Choices")],
+  fields: [
+    ...named,
+    { key: "multiple", label: "Allow multiple selections", type: "check" },
+    list("options", "Choices", groupChoiceFields),
+  ],
   create: () => ({
     id: key === "flavors" ? "flavor" : key,
     name: "",
@@ -188,7 +196,8 @@ function kindFields(type: string): Field[] {
           fields: [
             { key: "id", label: "Choice type" },
             ...named.filter((f) => f.key !== "id"),
-            list("options", "Choices"),
+            { key: "multiple", label: "Allow multiple selections", type: "check" },
+            list("options", "Choices", groupChoiceFields),
           ],
           create: () => ({
             id: "cut",

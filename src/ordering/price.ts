@@ -1,4 +1,5 @@
 import type {
+  ChoiceValue,
   DietFilter,
   Dish,
   Extra,
@@ -6,6 +7,12 @@ import type {
   PiecePrices,
   Selection,
 } from "@/catalog/types";
+import {
+  formatChoiceGroupSelection,
+  isChoiceGroupSelectionValid,
+  normalizeChoiceValue,
+  selectedChoiceIds,
+} from "@/catalog/choice-group";
 import { saleIsLower } from "@/cms/sale-price";
 import type { Copy } from "@/i18n/copy";
 import { pickName, type Lang } from "@/i18n/localize";
@@ -268,10 +275,14 @@ export function selectionLabel(dish: Pick<Dish, "kind" | "freeDips" | "extras">,
     const protein = kind.proteins.find((p) => p.id === sel.protein);
     if (protein && kind.proteins.length > 1) bits.push(pickName(protein, lang));
     if (sel.pieces) bits.push(`${sel.pieces} ${t.pcs}`);
-    const topping = kind.topping?.options.find((o) => o.id === sel.topping);
-    if (topping) bits.push(pickName(topping, lang));
-    const style = kind.style?.options.find((o) => o.id === sel.style);
-    if (style) bits.push(pickName(style, lang));
+    if (kind.topping) {
+      const text = formatChoiceGroupSelection(kind.topping, sel.topping, lang);
+      if (text) bits.push(text);
+    }
+    if (kind.style) {
+      const text = formatChoiceGroupSelection(kind.style, sel.style, lang);
+      if (text) bits.push(text);
+    }
   }
 
   if (kind.type === "sauce-price") {
@@ -284,8 +295,10 @@ export function selectionLabel(dish: Pick<Dish, "kind" | "freeDips" | "extras">,
   }
 
   if (kind.type === "size-price") {
-    const flavor = kind.flavors?.options.find((o) => o.id === sel.flavor);
-    if (flavor) bits.push(pickName(flavor, lang));
+    if (kind.flavors) {
+      const text = formatChoiceGroupSelection(kind.flavors, sel.flavor, lang);
+      if (text) bits.push(text);
+    }
     const size = kind.sizes.find((s) => s.id === sel.size);
     if (size) bits.push(pickName(size, lang));
   }
@@ -309,23 +322,14 @@ export function selectionLabel(dish: Pick<Dish, "kind" | "freeDips" | "extras">,
       if (names) bits.push(names);
     }
     kind.freeChoices?.forEach((g) => {
-      const id =
-        g.id === "cut"
-          ? sel.cut
-          : g.id === "topping"
-            ? sel.topping
-            : g.id === "style"
-              ? sel.style
-              : g.id === "dip"
-                ? sel.dip
-                : undefined;
-      const opt = g.options.find((o) => o.id === id);
-      if (opt) bits.push(pickName(opt, lang));
+      const text = formatChoiceGroupSelection(g, sel[g.id], lang);
+      if (text) bits.push(text);
     });
   }
 
-  if (sel.dip) {
-    const dip = dish.freeDips?.find((d) => d.id === sel.dip);
+  const dipIds = selectedChoiceIds(sel.dip);
+  if (dipIds.length === 1) {
+    const dip = dish.freeDips?.find((d) => d.id === dipIds[0]);
     if (dip) bits.push(`${t.dip}: ${pickName(dip, lang)}`);
   }
 
@@ -344,7 +348,8 @@ export function selectionLabel(dish: Pick<Dish, "kind" | "freeDips" | "extras">,
 /** Whose photo is shown: the chosen roll style's or protein's, else the dish's own. */
 function photoOf(dish: Dish, sel: Selection): { image: string; optionsImage?: string } {
   if (dish.kind.type === "roll") {
-    const style = dish.kind.style?.options.find((o) => o.id === sel.style);
+    const styleId = selectedChoiceIds(sel.style)[0];
+    const style = dish.kind.style?.options.find((o) => o.id === styleId);
     const protein = dish.kind.proteins.find((p) => p.id === sel.protein);
     for (const o of [style, protein])
       if (o?.image) return { image: o.image, optionsImage: o.optionsImage };
@@ -376,17 +381,23 @@ export function isSelectionComplete(dish: Dish, sel: Selection): boolean {
     !id || Boolean(options?.some((o) => o.id === id));
   const extras = kind.type === "addons" ? kind.extras : dish.extras;
   if (sel.extras?.some((id) => !has(extras, id))) return false;
-  const dipOption =
-    kind.type === "addons" && kind.freeChoices?.some((g) => g.id === "dip" && has(g.options, sel.dip));
-  if (!has(dish.freeDips, sel.dip) && !dipOption) return false;
+  const addonsDipGroup =
+    kind.type === "addons" ? kind.freeChoices?.find((g) => g.id === "dip") : undefined;
+  if (!addonsDipGroup) {
+    const dipIds = selectedChoiceIds(sel.dip);
+    if (dipIds.length > 1) return false;
+    if (dipIds.length === 1 && !dish.freeDips?.some((d) => d.id === dipIds[0])) return false;
+  }
   if (kind.type === "sauce-price" && !has(kind.sauces, sel.sauce)) return false;
   if (kind.type === "deal-box" && (!has(kind.starters, sel.starter) || !has(kind.sushi, sel.sushi))) return false;
   if (kind.type === "party-box" && sel.starters?.some((id) => !has(kind.starters, id))) return false;
-  if (kind.type === "size-price" && (!has(kind.sizes, sel.size) || !has(kind.flavors?.options, sel.flavor))) return false;
-  if (kind.type === "roll" && (!has(kind.topping?.options, sel.topping) || !has(kind.style?.options, sel.style))) return false;
+  if (kind.type === "size-price" && !has(kind.sizes, sel.size)) return false;
+  if (kind.type === "size-price" && kind.flavors && !isChoiceGroupSelectionValid(kind.flavors, sel.flavor)) return false;
+  if (kind.type === "roll" && kind.topping && !isChoiceGroupSelectionValid(kind.topping, sel.topping)) return false;
+  if (kind.type === "roll" && kind.style && !isChoiceGroupSelectionValid(kind.style, sel.style)) return false;
   if (
     kind.type === "addons" &&
-    kind.freeChoices?.some((g) => !has(g.options, sel[g.id as "cut" | "style" | "topping" | "dip"]))
+    kind.freeChoices?.some((g) => !isChoiceGroupSelectionValid(g, sel[g.id]))
   )
     return false;
   if (kind.type === "sauce-price" && !sel.sauce) return false;
@@ -400,18 +411,24 @@ export function isSelectionComplete(dish: Dish, sel: Selection): boolean {
     const n = sel.starters?.length ?? 0;
     if (n < kind.starterMin || n > kind.starterMax) return false;
   }
-  if (kind.type === "size-price") {
-    if (!sel.size) return false;
-    if (kind.flavors && !sel.flavor) return false;
-  }
+  if (kind.type === "size-price" && !sel.size) return false;
   if (kind.type === "addons" && kind.includedPicks) {
     const ids = sel.picks ?? [];
     const allowed = new Set(kind.includedPicks.options.map((option) => option.id));
     if (ids.some((id) => !allowed.has(id))) return false;
     if (ids.length < kind.includedPicks.min || ids.length > kind.includedPicks.max) return false;
   }
-  if (dish.freeDips?.length && !sel.dip) return false;
+  if (dish.freeDips?.length && selectedChoiceIds(sel.dip).length !== 1) return false;
   return true;
+}
+
+function serializeChoice(prefix: string, value: ChoiceValue | undefined): string | null {
+  const ids = selectedChoiceIds(value).sort();
+  return ids.length ? `${prefix}:${ids.join(",")}` : null;
+}
+
+function parseChoice(raw: string): ChoiceValue | undefined {
+  return normalizeChoiceValue(raw.split(",").filter(Boolean));
 }
 
 export function serializeSelection(sel: Selection): string {
@@ -421,16 +438,21 @@ export function serializeSelection(sel: Selection): string {
   if (sel.sauce) parts.push(`s:${sel.sauce}`);
   if (sel.spicy) parts.push("spicy");
   if (sel.size) parts.push(`sz:${sel.size}`);
-  if (sel.flavor) parts.push(`f:${sel.flavor}`);
+  const flavor = serializeChoice("f", sel.flavor);
+  if (flavor) parts.push(flavor);
   if (sel.starter) parts.push(`st:${sel.starter}`);
   if (sel.sushi) parts.push(`su:${sel.sushi}`);
   if (sel.starters?.length) parts.push(`sts:${[...sel.starters].sort().join(",")}`);
   if (sel.extras?.length) parts.push(`x:${[...sel.extras].sort().join(",")}`);
   if (sel.picks?.length) parts.push(`pk:${[...sel.picks].sort().join(",")}`);
-  if (sel.topping) parts.push(`t:${sel.topping}`);
-  if (sel.style) parts.push(`styl:${sel.style}`);
-  if (sel.cut) parts.push(`c:${sel.cut}`);
-  if (sel.dip) parts.push(`d:${sel.dip}`);
+  const topping = serializeChoice("t", sel.topping);
+  if (topping) parts.push(topping);
+  const style = serializeChoice("styl", sel.style);
+  if (style) parts.push(style);
+  const cut = serializeChoice("c", sel.cut);
+  if (cut) parts.push(cut);
+  const dip = serializeChoice("d", sel.dip);
+  if (dip) parts.push(dip);
   return parts.join("|");
 }
 
@@ -443,16 +465,16 @@ export function parseSelection(raw: string): Selection {
     else if (part.startsWith("n:")) sel.pieces = Number(part.slice(2)) as PieceCount;
     else if (part.startsWith("s:")) sel.sauce = part.slice(2);
     else if (part.startsWith("sz:")) sel.size = part.slice(3);
-    else if (part.startsWith("f:")) sel.flavor = part.slice(2);
+    else if (part.startsWith("f:")) sel.flavor = parseChoice(part.slice(2));
     else if (part.startsWith("st:")) sel.starter = part.slice(3);
     else if (part.startsWith("su:")) sel.sushi = part.slice(3);
     else if (part.startsWith("sts:")) sel.starters = part.slice(4).split(",").filter(Boolean);
     else if (part.startsWith("x:")) sel.extras = part.slice(2).split(",").filter(Boolean);
     else if (part.startsWith("pk:")) sel.picks = part.slice(3).split(",").filter(Boolean);
-    else if (part.startsWith("t:")) sel.topping = part.slice(2);
-    else if (part.startsWith("styl:")) sel.style = part.slice(5);
-    else if (part.startsWith("c:")) sel.cut = part.slice(2);
-    else if (part.startsWith("d:")) sel.dip = part.slice(2);
+    else if (part.startsWith("t:")) sel.topping = parseChoice(part.slice(2));
+    else if (part.startsWith("styl:")) sel.style = parseChoice(part.slice(5));
+    else if (part.startsWith("c:")) sel.cut = parseChoice(part.slice(2));
+    else if (part.startsWith("d:")) sel.dip = parseChoice(part.slice(2));
   }
   return sel;
 }

@@ -35,6 +35,7 @@ const choice = z
     optionsImage: image.optional(),
     spicy: z.boolean().optional(),
     veg: z.boolean().optional(),
+    exclusive: z.boolean().optional(),
   })
   .strict();
 /** Base price + optional sale. Sale must be strictly lower; customers pay the sale. */
@@ -79,7 +80,7 @@ const extras = z
   .array(extra)
   .max(100)
   .refine(unique, "Extra IDs must be unique");
-const group = z.object({ ...named, options: choices }).strict();
+const group = z.object({ ...named, multiple: z.boolean().optional(), options: choices }).strict();
 const prices = z
   .record(z.string().regex(/^(4|6|8|12|24)$/), price)
   .refine((v) => Object.keys(v).length > 0, "Add a portion price");
@@ -281,9 +282,46 @@ function normalizeDishChannels(dish: Record<string, unknown>) {
   else delete dish.posSku;
 }
 
+function normalizeChoiceGroup(rawGroup: unknown, defaultMultiple: boolean) {
+  if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup)) return;
+  const g = rawGroup as { multiple?: unknown; options?: unknown };
+  if (g.multiple === undefined && defaultMultiple) g.multiple = true;
+  if (g.multiple === true && Array.isArray(g.options)) {
+    for (const rawOpt of g.options) {
+      if (!rawOpt || typeof rawOpt !== "object" || Array.isArray(rawOpt)) continue;
+      const opt = rawOpt as { id?: unknown; exclusive?: unknown };
+      if (opt.id === "none" && opt.exclusive === undefined) opt.exclusive = true;
+    }
+  }
+}
+
+/**
+ * Default roll topping/filling and addons topping groups to multi-select when not explicitly
+ * configured yet, and mark a `"none"` option exclusive in multi-select groups.
+ */
+function normalizeDishChoiceGroups(dish: Record<string, unknown>) {
+  const rawKind = dish.kind;
+  if (!rawKind || typeof rawKind !== "object" || Array.isArray(rawKind)) return;
+  const kind = rawKind as Record<string, unknown>;
+  if (kind.type === "roll") {
+    normalizeChoiceGroup(kind.topping, true);
+    normalizeChoiceGroup(kind.style, false);
+  } else if (kind.type === "size-price") {
+    normalizeChoiceGroup(kind.flavors, false);
+  } else if (kind.type === "addons" && Array.isArray(kind.freeChoices)) {
+    for (const entry of kind.freeChoices) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const groupId = (entry as { id?: unknown }).id;
+      normalizeChoiceGroup(entry, groupId === "topping");
+    }
+  }
+}
+
 function normalizeDishInput(raw: unknown): unknown {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
-  normalizeDishChannels(raw as Record<string, unknown>);
+  const dish = raw as Record<string, unknown>;
+  normalizeDishChannels(dish);
+  normalizeDishChoiceGroups(dish);
   return raw;
 }
 
@@ -500,8 +538,11 @@ export function normalizeStoredMenu(raw: unknown): unknown {
     menu.settings.areasAr = SHIPPED_AREAS_AR;
   if (Array.isArray(menu.dishes)) {
     for (const entry of menu.dishes) {
-      if (entry && typeof entry === "object" && !Array.isArray(entry))
-        normalizeDishChannels(entry as Record<string, unknown>);
+      if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+        const dish = entry as Record<string, unknown>;
+        normalizeDishChannels(dish);
+        normalizeDishChoiceGroups(dish);
+      }
     }
   }
   return menu;

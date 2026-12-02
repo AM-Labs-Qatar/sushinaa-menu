@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Selection } from '@/catalog/types';
+import { cloneSelection } from '@/catalog/choice-group';
 import { selectionSchema } from './checkout/validation';
 import { activeStatuses } from './status';
 
@@ -113,7 +114,7 @@ export function linesFromSnapshot(lines: SnapshotLine[]): WorkingLine[] {
 }
 
 function clone(lines: WorkingLine[]): WorkingLine[] {
-  return lines.map((line) => ({ ...line, selection: { ...line.selection }, discount: line.discount ? { ...line.discount } : null }));
+  return lines.map((line) => ({ ...line, selection: cloneSelection(line.selection), discount: line.discount ? { ...line.discount } : null }));
 }
 
 function lineById(lines: WorkingLine[], id: string) {
@@ -144,7 +145,7 @@ export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[]):
   let orderDiscount: Discount | null = null;
   for (const edit of edits) {
     if (edit.kind === 'add_item') {
-      lines.push({ ...edit.line, selection: { ...edit.line.selection }, discount: edit.line.discount ? { ...edit.line.discount } : null });
+      lines.push({ ...edit.line, selection: cloneSelection(edit.line.selection), discount: edit.line.discount ? { ...edit.line.discount } : null });
       continue;
     }
     if (edit.kind === 'order_discount') {
@@ -156,7 +157,7 @@ export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[]):
     else if (edit.kind === 'void') line.voided = true;
     else if (edit.kind === 'qty') line.quantity = edit.quantity;
     else if (edit.kind === 'modifier') {
-      line.selection = { ...edit.selection };
+      line.selection = cloneSelection(edit.selection);
       line.unitMinor = edit.unitMinor;
     } else if (edit.kind === 'compliment') {
       line.compliment = true;
