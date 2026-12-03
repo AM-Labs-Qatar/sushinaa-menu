@@ -241,7 +241,22 @@ function Experience({
       setRecovering(false);
       return;
     }
-    const saved = await response.json() as Receipt;
+    let saved: Receipt;
+    try {
+      saved = (await response.json()) as Receipt;
+    } catch {
+      // An unparsable return body is a failed load, not a stuck spinner:
+      // the retry screen in return mode, the menu on a cold visit.
+      if (!isCurrent()) return;
+      if (fromPay || payFailed) {
+        setStoredOrderNumber(readStoredOrderNumber());
+        setReceiptError('load-failed');
+      } else {
+        setStep('menu');
+      }
+      setRecovering(false);
+      return;
+    }
     if (!isCurrent()) return;
     if (!resumeReceipt(saved)) {
       forgetStoredOrder();
