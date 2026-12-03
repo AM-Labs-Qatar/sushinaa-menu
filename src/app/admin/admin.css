@@ -1309,6 +1309,22 @@
 .staff-tender-split-summary .ops-pay-badge { font-variant-numeric: tabular-nums; }
 .staff-tender-split-error { margin: 0; font-size: var(--text-12); font-weight: 650; color: var(--admin-c-a01725); }
 .staff-tender-split input[aria-invalid="true"] { border-color: var(--admin-c-a01725); outline: 2px solid color-mix(in srgb, var(--admin-c-a01725) 25%, transparent); }
+.staff-tender-cash { display: grid; gap: var(--space-8); }
+.staff-tender-cash label { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
+.staff-tender-cash input[aria-invalid="true"] { border-color: var(--admin-c-a01725); outline: 2px solid color-mix(in srgb, var(--admin-c-a01725) 25%, transparent); }
+.staff-tender-change {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-10) var(--space-12);
+  border-radius: 10px;
+  border: 2px solid var(--admin-c-1f6b3a);
+  background: var(--admin-c-e7f2ec);
+  color: var(--admin-c-1f6b3a);
+}
+.staff-tender-change-label { font-size: var(--text-13); font-weight: 700; }
+.staff-tender-change strong { font-size: var(--text-22); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 /* True representation: Cash is always green, Card is always blue, Split is always warm brown. Selected state fills solid. */
 .admin .staff-tender-modes button.is-cash { border-color: var(--admin-c-9fc5aa); background: var(--admin-c-e7f2ec); color: var(--admin-c-1f6b3a); }
 .admin .staff-tender-modes button.is-card { border-color: var(--admin-c-c5ced8); background: var(--admin-c-e6eefc); color: var(--admin-c-245895); }

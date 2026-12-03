@@ -62,7 +62,7 @@ export async function correctPaymentMethod(
     const nextMethod = paymentMethodFromTenders(tenders);
     const storedRows = (
       await tx.execute({
-        sql: "SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY created_at, id",
+        sql: "SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY position, created_at, id",
         args: [id],
       })
     ).rows;
@@ -90,11 +90,12 @@ export async function correctPaymentMethod(
 
     const at = new Date().toISOString();
     const tenderInserts: SqlStatement[] = tenders
-      .filter((line) => isStoredTenderKind(line.kind))
-      .map((line) => ({
-        sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, created_at)
-          VALUES (?,?,?,?,?,?)`,
-        args: [randomUUID(), id, line.kind, line.amountMinor, line.cardLast4 ?? null, at] as (string | number | null)[],
+      .map((line, position) => ({ line, position }))
+      .filter(({ line }) => isStoredTenderKind(line.kind))
+      .map(({ line, position }) => ({
+        sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, position, created_at)
+          VALUES (?,?,?,?,?,?,?)`,
+        args: [randomUUID(), id, line.kind, line.amountMinor, line.cardLast4 ?? null, position, at] as (string | number | null)[],
       }));
     await tx.batch([
       afterChange(
