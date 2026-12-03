@@ -80,6 +80,10 @@ function Experience({
   const cart = useCart();
   const returnMode = Boolean(returnPaidId || initialPayFailed);
   const [recovering, setRecovering] = useState(returnMode);
+  /** The Sadad return fetch failed: show a retry screen, never the plain menu. */
+  const [receiptError, setReceiptError] = useState<'not-found' | 'load-failed' | null>(null);
+  /** Order number of the order being recovered, for the retry screen. */
+  const [storedOrderNumber, setStoredOrderNumber] = useState<number | null>(null);
   const [step, setStep] = useState<Step>(returnMode ? 'receipt' : 'menu');
   const [motion, setMotion] = useState<'forward' | 'back'>('forward');
   const [branchId] = useState<BranchId>(initialBranch);
@@ -100,12 +104,15 @@ function Experience({
   /** Written for this branch. A new tab on another branch still finds it below. */
   const orderKey = `sushinaa-order-id:${branchId}`;
   const legacyOrderKey = 'sushinaa-order-id';
+  /** Order number stored with the id, so a failed return can still show it. */
+  const orderNumberKey = `sushinaa-order-number:${branchId}`;
+  const legacyOrderNumberKey = 'sushinaa-order-number';
   function forgetStoredOrder() {
     try {
       const keys: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key === legacyOrderKey || key?.startsWith('sushinaa-order-id:')) keys.push(key);
+        if (key === legacyOrderKey || key?.startsWith('sushinaa-order-id:') || key === legacyOrderNumberKey || key?.startsWith('sushinaa-order-number:')) keys.push(key);
       }
       for (const key of keys) localStorage.removeItem(key);
       sessionStorage.removeItem(orderKey);
@@ -132,12 +139,43 @@ function Experience({
       return null;
     }
   }
-  function rememberStoredOrder(id: string) {
+  function rememberStoredOrder(id: string, orderNumber?: number | null) {
     try {
       localStorage.setItem(orderKey, id);
+      if (orderNumber != null) localStorage.setItem(orderNumberKey, String(orderNumber));
       localStorage.removeItem(legacyOrderKey);
       sessionStorage.removeItem(legacyOrderKey);
     } catch { /* Keep tracking in memory. */ }
+  }
+  function readStoredOrderNumber() {
+    try {
+      const direct = (
+        localStorage.getItem(orderNumberKey)
+        || localStorage.getItem(legacyOrderNumberKey)
+      );
+      if (direct) {
+        const parsed = Number(direct);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith('sushinaa-order-number:')) continue;
+        const parsed = Number(localStorage.getItem(key));
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  /** Drop ?paid= / ?pay= only once the return outcome is confirmed. */
+  function clearReturnParams() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('paid');
+      url.searchParams.delete('pay');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    } catch { /* Keep recovery via localStorage. */ }
   }
   const [editing, setEditing] = useState<CartLine | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -168,7 +206,88 @@ function Experience({
     if (previousStep.current !== step) heading.current?.focus();
     previousStep.current = step;
   }, [step]);
+  /** One owner for the return/cold recovery fetch. The mount effect and the
+   *  retry screen share it, so a retry is the same path as the first attempt.
+   *  A failed return never deletes the stored order: the customer can retry,
+   *  and a reload (the id is still in the URL) retries too. */
+  async function recoverOrder(id: string, fromPay: boolean, payFailed: boolean, isCurrent: () => boolean = () => true) {
+    setRecovering(true);
+    setReceiptError(null);
+    setStoredOrderNumber(null);
+    let response: Response;
+    try {
+      response = await fetch(`/api/orders/${id}`, { cache: 'no-store' });
+    } catch {
+      if (!isCurrent()) return;
+      if (fromPay || payFailed) {
+        setStoredOrderNumber(readStoredOrderNumber());
+        setReceiptError('load-failed');
+      } else {
+        setStep('menu');
+      }
+      setRecovering(false);
+      return;
+    }
+    if (!isCurrent()) return;
+    if (!response.ok) {
+      if (fromPay || payFailed) {
+        setStoredOrderNumber(readStoredOrderNumber());
+        setReceiptError(response.status === 404 || response.status === 401 ? 'not-found' : 'load-failed');
+      } else {
+        // Cold visit with a stale stored id: forget it and show the menu.
+        if (response.status === 404 || response.status === 401) forgetStoredOrder();
+        setStep('menu');
+      }
+      setRecovering(false);
+      return;
+    }
+    const saved = await response.json() as Receipt;
+    if (!isCurrent()) return;
+    if (!resumeReceipt(saved)) {
+      forgetStoredOrder();
+      clearReturnParams();
+      setStep(payFailed ? 'review' : 'menu');
+      setRecovering(false);
+      return;
+    }
+    setReceipt(saved);
+    rememberStoredOrder(saved.id, saved.orderNumber);
+    clearReturnParams();
+    if (saved.paymentStatus === 'paid' || saved.paymentMethod === 'pay_at_pickup') {
+      cart.clear();
+      attempt.current = null;
+      // Fresh Sadad return always opens the receipt. An explicit Back to menu
+      // dismisses it for this tab so remounting the branch menu does not yank back.
+      if (fromPay || !isReceiptDismissed(saved.id)) setStep('receipt');
+    } else if (saved.paymentStatus === 'awaiting_payment' && (saved.paymentMethod === 'mock' || saved.paymentMethod === 'sadad')) {
+      // Never auto-enter payment on a cold branch visit — that re-fires hosted
+      // checkout and dumps the customer straight onto Sadad. Resume from review
+      // only after an explicit failed-return (`?pay=failed`) or CTA click.
+      if (saved.details?.customer) {
+        const restored = { ...emptyCustomer, ...saved.details.customer };
+        setCustomer(restored);
+        customerDraft.current = restored;
+      }
+      const held = saved.details?.coupon;
+      if (held?.code && held.discountMinor > 0) {
+        setAppliedCoupon({
+          code: held.code,
+          discountMinor: held.discountMinor,
+          totalMinor: saved.totalMinor,
+          subtotalMinor: saved.totalMinor + held.discountMinor,
+        });
+      }
+      if (payFailed) {
+        setPayFailNotice(paymentFailNoticeKind(Number(saved.failedPaymentCount ?? 0)));
+      }
+      if (payFailed || returnMode) setStep('review');
+    }
+    // Clear recovering in this turn so a Strict Mode / HMR remount cannot leave
+    // the success path stuck on "Confirming your order…".
+    setRecovering(false);
+  }
   useEffect(() => {
+    let cancelled = false;
     let paidId: string | null = returnPaidId ?? null;
     let payFailed = initialPayFailed;
     try {
@@ -176,20 +295,15 @@ function Experience({
       const paid = params.get('paid');
       if (!paidId && paid && /^SU-[0-9a-f-]{36}$/.test(paid)) paidId = paid;
       if (!payFailed) payFailed = params.get('pay') === 'failed';
-      if (paidId || payFailed) {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('paid');
-        url.searchParams.delete('pay');
-        window.history.replaceState({}, '', url.pathname + url.search);
-      }
+      // ?paid= / ?pay= stay in the URL until the receipt is confirmed loaded,
+      // so a failed return can be retried from the same address.
       if (paidId) clearReceiptDismissed(paidId);
     } catch { /* Keep recovery via localStorage. */ }
     const storedFromPay = paidId;
     let stored: string | null = storedFromPay;
-    let cancel = false;
     const finish = (next?: Step) => {
       void Promise.resolve().then(() => {
-        if (cancel) return;
+        if (cancelled) return;
         if (next) setStep(next);
         setRecovering(false);
       });
@@ -197,62 +311,14 @@ function Experience({
     if (!stored) stored = readStoredOrderId();
     if (!stored || !/^SU-[0-9a-f-]{36}$/.test(stored)) {
       finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
-      return () => { cancel = true; };
+      return () => { cancelled = true; };
     }
-    void fetch(`/api/orders/${stored}`, { cache: 'no-store' }).then(async (response) => {
-      if (cancel) return;
-      if (!response.ok) {
-        if (response.status === 404 || response.status === 401) forgetStoredOrder();
-        finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
-        return;
-      }
-      const saved = await response.json() as Receipt;
-      if (cancel) return;
-      if (!resumeReceipt(saved)) {
-        forgetStoredOrder();
-        finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
-        return;
-      }
-      setReceipt(saved);
-      rememberStoredOrder(saved.id);
-      if (saved.paymentStatus === 'paid' || saved.paymentMethod === 'pay_at_pickup') {
-        cart.clear();
-        attempt.current = null;
-        // Fresh Sadad return always opens the receipt. An explicit Back to menu
-        // dismisses it for this tab so remounting the branch menu does not yank back.
-        if (storedFromPay || !isReceiptDismissed(saved.id)) setStep('receipt');
-      } else if (saved.paymentStatus === 'awaiting_payment' && (saved.paymentMethod === 'mock' || saved.paymentMethod === 'sadad')) {
-        // Never auto-enter payment on a cold branch visit — that re-fires hosted
-        // checkout and dumps the customer straight onto Sadad. Resume from review
-        // only after an explicit failed-return (`?pay=failed`) or CTA click.
-        if (saved.details?.customer) {
-          const restored = { ...emptyCustomer, ...saved.details.customer };
-          setCustomer(restored);
-          customerDraft.current = restored;
-        }
-        const held = saved.details?.coupon;
-        if (held?.code && held.discountMinor > 0) {
-          setAppliedCoupon({
-            code: held.code,
-            discountMinor: held.discountMinor,
-            totalMinor: saved.totalMinor,
-            subtotalMinor: saved.totalMinor + held.discountMinor,
-          });
-        }
-        if (payFailed) {
-          setPayFailNotice(paymentFailNoticeKind(Number(saved.failedPaymentCount ?? 0)));
-        }
-        if (payFailed || returnMode) setStep('review');
-      }
-      // Clear recovering in this turn so a Strict Mode / HMR remount cannot leave
-      // the success path stuck on "Confirming your order…".
-      setRecovering(false);
-    }).catch(() => {
-      finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
+    // Deferred like finish(): recoverOrder sets state, so it runs off the effect body.
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      void recoverOrder(stored, Boolean(storedFromPay), payFailed, () => !cancelled);
     });
-    return () => {
-      cancel = true;
-    };
+    return () => { cancelled = true; };
   }, []);
   useEffect(() => {
     if (!['receipt', 'menu'].includes(step) || !receipt?.id) return;
@@ -260,7 +326,7 @@ function Experience({
       forgetStoredOrder();
       return;
     }
-    rememberStoredOrder(receipt.id);
+    rememberStoredOrder(receipt.id, receipt.orderNumber);
     if (isTerminalCustomerStatus(receipt.status)) return;
     let stopped = false;
     let running = false;
@@ -353,7 +419,7 @@ function Experience({
       const res = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.current.key }, body });
       const data = await res.json();
       if (!res.ok) { setError(errorMessage(data.code)); return; }
-      setReceipt(data); rememberStoredOrder(data.id);
+      setReceipt(data); rememberStoredOrder(data.id, data.orderNumber);
       const confirmedNow = data.paymentMethod === 'pay_at_pickup' || data.paymentStatus === 'paid';
       if (confirmedNow) { cart.clear(); attempt.current = null; go('receipt'); return; }
       if (data.paymentMethod === 'sadad') {
@@ -367,7 +433,7 @@ function Experience({
   }
   const branchName = branch ? text(branch.name, branch.nameAr) : '';
   const activeReceipt = receipt && resumeReceipt(receipt) ? receipt : null;
-  const activeStep = step === 'receipt' && !activeReceipt ? 'menu' : step;
+  const activeStep = step === 'receipt' && !activeReceipt && !receiptError ? 'menu' : step;
   const viewStep: Step = activeStep === 'payment' && status && !status.open ? 'review' : activeStep;
   const confirmed = activeReceipt && (activeReceipt.paymentStatus === 'paid' || activeReceipt.paymentMethod === 'pay_at_pickup');
   const placedMatchesCart = Boolean(
@@ -566,6 +632,15 @@ function Experience({
                 </div>
               </details>
             </div>}
+            {viewStep === 'receipt' && !activeReceipt && receiptError && <div className="checkout-notice" role="alert">
+              <strong>{receiptError === 'not-found' ? text('We could not find your order', 'تعذّر العثور على طلبك') : text('We could not load your order', 'تعذّر تحميل طلبك')}</strong>
+              <p>{text('Your order may still be confirmed. Try again, or quote your order number at the branch.', 'قد يكون طلبك مؤكداً. حاول مجدداً، أو اذكر رقم طلبك في الفرع.')}</p>
+              {storedOrderNumber != null && <p className="order-number" dir="ltr"><span>{text('Order number', 'رقم الطلب')}</span>{formatOrderNumber(storedOrderNumber)}</p>}
+              <button type="button" className="checkout-primary" disabled={recovering} onClick={() => {
+                const id = returnPaidId ?? readStoredOrderId();
+                if (id) void recoverOrder(id, Boolean(returnPaidId), initialPayFailed);
+              }}>{recovering ? text('Trying again…', 'جارٍ إعادة المحاولة…') : text('Try again', 'حاول مجدداً')}</button>
+            </div>}
             {error && <div className="checkout-error" role="alert"><p>{error}</p><button className="text-action" type="button" onClick={() => { go('menu'); router.refresh(); }}>{text('Refresh menu', 'تحديث القائمة')}</button></div>}
           </div>
           {viewStep === 'details' && <div className="checkout-step-action"><button type="submit" form="collection-details" className="checkout-primary" disabled={!count || cart.unavailableCount > 0}>{text('Review order', 'مراجعة الطلب')}<Forward /></button></div>}
@@ -575,7 +650,7 @@ function Experience({
             else if (resumePay) go('payment');
             else void checkout();
           }}>{!branchOpen ? text('Order when the branch opens', 'اطلب عندما يفتح الفرع') : payRetryBlocked ? text('Try again later', 'حاول لاحقاً') : redirecting ? text('Redirecting…', 'جارٍ التحويل…') : busy ? text('Checking…', 'جارٍ التحقق…') : resumePay || paymentMethod !== 'pay_at_pickup' ? text('Continue to payment', 'المتابعة إلى الدفع') : text('Place order · pay at pickup', 'تأكيد الطلب · الدفع عند الاستلام')}{branchOpen && !redirecting && !busy && !payRetryBlocked && <Forward />}</button></div>}
-          {viewStep === 'receipt' && <div className="checkout-step-action"><button type="button" className="checkout-primary" onClick={() => go('menu')}><span><span className="back-arrow" aria-hidden="true">←</span> {text('Back to menu', 'العودة للقائمة')}</span></button></div>}
+          {viewStep === 'receipt' && <div className="checkout-step-action"><button type="button" className="checkout-primary" onClick={() => { if (receiptError) forgetStoredOrder(); go('menu'); }}><span><span className="back-arrow" aria-hidden="true">←</span> {text('Back to menu', 'العودة للقائمة')}</span></button></div>}
         </main>
       </>
       <footer className="ordering-footer"><span>Sushinaa</span></footer>
