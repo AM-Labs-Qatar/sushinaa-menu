@@ -42,6 +42,20 @@ test('failed return fetch shows a retry screen, retry loads the receipt',async({
   await expect(page).toHaveURL(/\/down-town\/order$/);
 });
 
+test('unparsable return body shows a retry screen, retry loads the receipt',async({page,baseURL})=>{
+  const {id,number}=await placeMockOrder(page,baseURL,'en');
+  await page.route(`**/api/orders/${id}`,route=>route.fulfill({status:200,contentType:'text/html',body:'<html>not json</html>'}));
+  await page.goto(`/down-town/order?paid=${id}`);
+  const notice=page.locator('.checkout-notice');
+  await expect(notice).toContainText('We could not load your order');
+  await expect(notice.locator('.order-number')).toContainText(number);
+  await expect(page).toHaveURL(/paid=SU-/);
+  await page.unroute(`**/api/orders/${id}`);
+  await page.getByRole('button',{name:'Try again'}).click();
+  await expect(page.locator(`[data-order-id="${id}"]`)).toContainText('Return guest');
+  await expect(page).toHaveURL(/\/down-town\/order$/);
+});
+
 test('return with an unknown id keeps ?paid= and offers the menu',async({page})=>{
   await page.goto('/down-town/order?paid=SU-00000000-0000-0000-0000-000000000000');
   const notice=page.locator('.checkout-notice');
