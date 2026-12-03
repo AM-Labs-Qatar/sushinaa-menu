@@ -83,6 +83,26 @@ export async function changeStaff(actor: StaffPrincipal, userId: string, input: 
     args: [userId],
   })).rows[0];
   if (!current) throw new OrderError('NOT_FOUND', 404);
+  // No self-disable: an admin signed in with an account cannot lock
+  // themselves out of the CMS. Applies to any role; non-admins are already
+  // refused above, so this is the admin disabling their own account.
+  if (input.disabled === true && userId === actor.userId) {
+    await deny(actor, ctx);
+    throw new OrderError('CANNOT_DISABLE_SELF', 403);
+  }
+  // Last active admin: disabling the only active admin would leave the CMS
+  // with nobody able to manage staff. Only an active admin being disabled
+  // counts; re-disabling an already disabled admin removes no one.
+  if (input.disabled === true && current.role === 'admin' && current.disabled_at == null) {
+    const others = (await db.execute({
+      sql: "SELECT COUNT(*) AS n FROM staff_users WHERE role='admin' AND disabled_at IS NULL AND id != ?",
+      args: [userId],
+    })).rows[0];
+    if (Number(others?.n ?? 0) === 0) {
+      await deny(actor, ctx);
+      throw new OrderError('LAST_ACTIVE_ADMIN', 403);
+    }
+  }
   const role = input.role ?? (current.role === 'admin' ? 'admin' : 'branch_staff');
   const branchId = role === 'admin' ? null : input.branchId === undefined ? (current.branch_id == null ? null : String(current.branch_id)) : input.branchId;
   if (role === 'branch_staff' && !branchId) throw new OrderError('INVALID', 400);

@@ -89,7 +89,11 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!response.ok) { setError('save'); return false; }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        setError(body.code === 'CANNOT_DISABLE_SELF' ? 'cannot-disable-self' : body.code === 'LAST_ACTIVE_ADMIN' ? 'last-active-admin' : 'save');
+        return false;
+      }
       notify({ tone: 'ok', text: text('User updated', 'تم تحديث المستخدم') });
       await load();
       return true;
@@ -110,7 +114,11 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
     ? text('That username is already in use.', 'اسم المستخدم مستخدم بالفعل.')
     : error === 'load'
       ? text('Could not load staff.', 'تعذّر تحميل الموظفين.')
-      : text('Could not update staff.', 'تعذّر تحديث الموظفين.');
+      : error === 'cannot-disable-self'
+        ? text('You are signed in with this account. You cannot disable it.', 'أنت مسجّل الدخول بهذا الحساب. لا يمكنك إيقافه.')
+        : error === 'last-active-admin'
+          ? text('There must be at least one active admin account. The last active admin cannot be disabled.', 'يجب أن يكون هناك حساب مدير نشط واحد على الأقل. لا يمكن إيقاف آخر مدير نشط.')
+          : text('Could not update staff.', 'تعذّر تحديث الموظفين.');
   const editingRow = rows.find((row) => row.id === editing) ?? null;
   const resettingRow = rows.find((row) => row.id === resetting) ?? null;
 
