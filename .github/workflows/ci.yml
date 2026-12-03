@@ -41,6 +41,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Next.js incremental build cache. restore-keys keeps it warm across
+      # source changes; entries are content-addressed, so stale ones are unused.
+      - uses: actions/cache@v4
+        name: Cache Next.js build
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}-
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test
@@ -53,10 +62,14 @@ jobs:
       - run: npm run db:check-migrations
 
   browser:
-    name: browser
+    name: browser (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       # Dedicated file so seed/build/playwright never share a live writer lock.
       CMS_DATABASE_URL: file:./data/e2e.db
@@ -67,12 +80,46 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # Chromium (~160 MB) is identical for every run of one lockfile. Cache it
+      # so the job only downloads it when Playwright itself upgrades.
+      - uses: actions/cache@v4
+        name: Cache Playwright browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('**/package-lock.json') }}
+      # Next.js incremental build cache; see the check job for the key scheme.
+      - uses: actions/cache@v4
+        name: Cache Next.js build
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}-
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # OS libraries for Chromium. The browser binary above is cached; this
+      # still runs apt because the runner image does not ship every lib.
+      - run: npx playwright install-deps chromium
+      # No-op when the browser cache hit; downloads Chromium on a miss.
+      - run: npx playwright install chromium
+      # Only the shard that runs printing.spec.ts needs poppler-utils (pdfinfo).
+      # Defaults to installing when the list is empty, so a listing failure
+      # can never silently drop the dependency.
+      - name: List shard tests
+        id: shard-tests
+        run: |
+          set -euo pipefail
+          tests="$(npx playwright test --list --shard=${{ matrix.shard }}/4 || true)"
+          if [ -z "$tests" ] || printf '%s' "$tests" | grep -q 'printing.spec.ts'; then
+            echo "needs-poppler=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs-poppler=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install poppler-utils
+        if: steps.shard-tests.outputs.needs-poppler == 'true'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npm run cms:seed
       - run: npm run build
-      - run: npm run test:e2e
+      - run: npx playwright test --shard=${{ matrix.shard }}/4
 
   # Required check for branch rulesets. Succeeds when Playwright was skipped on
   # purpose (docs/copy-only) or when the browser job passed.
@@ -85,7 +132,7 @@ jobs:
       - name: Gate Playwright
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-          NEED_BROWSER: ${{ needs.changes.outputs.browser }}
+          NEED_BROWSER: ${{ needs.browser.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           set -euo pipefail
