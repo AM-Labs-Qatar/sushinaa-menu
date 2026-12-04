@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { matchesDiet, type DietFilter, type Dish, type Section } from "@/catalog/menu";
@@ -14,7 +14,7 @@ import { formatQar } from "@/lib/money";
 import { CartSheet } from "../order/CartSheet";
 import { CategoryOverlay } from "./CategoryOverlay";
 import { DishDetailSheet } from "./DishDetailSheet";
-import { DishSlide } from "./DishSlide";
+import { DishSlide, FEED_PHOTO_SIZES } from "./DishSlide";
 import { Button } from "@/components/ui/Button";
 
 // Ignore Arabic diacritics and common alef variants, plus case and punctuation.
@@ -100,7 +100,22 @@ function FeedInner({ branch, onPickup, branchBar, orderTracking, inactive = fals
       warmed.current.add(photo);
       const img = document.createElement("img");
       img.decoding = "async";
-      img.src = photo;
+      // Warm the exact optimised variant the slide will request, not the
+      // original file: the slide's <Image> fetches /_next/image, so warming
+      // the raw URL would download every photo twice. getImageProps is
+      // Next's public API for these props, so this does not depend on the
+      // optimiser's URL format.
+      try {
+        const { props } = getImageProps({ src: photo, fill: true, sizes: FEED_PHOTO_SIZES, alt: "" });
+        img.src = props.src;
+        if (props.srcSet) {
+          img.srcset = props.srcSet;
+          img.sizes = FEED_PHOTO_SIZES;
+        }
+      } catch {
+        // A photo the optimiser cannot serve still warms the original, as before.
+        img.src = photo;
+      }
       img.decode().catch(() => {});
     }
   }, [activeIndex, dishes, diet, search]);
@@ -426,7 +441,7 @@ function FeedInner({ branch, onPickup, branchBar, orderTracking, inactive = fals
               const thumb = imageFor(dish, sel);
               return <button type="button" className="search-result stagger" key={dish.id} onClick={() => setDetail(dish)}
                 style={{ "--i": Math.min(i, 6) } as CSSProperties}>
-                <Image className="search-thumbnail" src={thumb} width={52} height={52} sizes="52px" alt="" unoptimized
+                <Image className="search-thumbnail" src={thumb} width={52} height={52} sizes="52px" alt=""
                   style={{ objectPosition: photoPosition(dish, thumb) }} />
                 <span className="search-result-name"><strong>{pickName(dish, lang)}</strong><small>{sectionName(dish.section, lang)}</small></span>
                 <span>

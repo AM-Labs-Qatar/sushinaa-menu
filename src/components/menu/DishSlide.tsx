@@ -13,6 +13,12 @@ import { DietTags } from "./DietTags";
 import { PriceShown, priceSpoken } from "./PriceShown";
 import { buttonClass, type ButtonVariant } from "@/components/ui/Button";
 
+/**
+ * The responsive sizes for a feed photo. The pre-warm in MenuFeed must use
+ * the same value, so it warms the exact variant this slide requests.
+ */
+export const FEED_PHOTO_SIZES = "(max-width: 430px) 100vw, 430px";
+
 type Props = {
   dish: Dish;
   diet?: DietFilter;
@@ -81,11 +87,10 @@ export const DishSlide = memo(function DishSlide({
             src={photo}
             alt={(lang==="ar"?dish.imageAltAr:dish.imageAlt)||`${title}. ${description}`}
             fill
-            sizes="(max-width: 430px) 100vw, 430px"
+            sizes={FEED_PHOTO_SIZES}
             preload={active}
             loading="eager"
             fetchPriority={active ? "high" : "low"}
-            unoptimized
             draggable={false}
             className="dish-photo"
             style={{ objectPosition: photoPosition(dish, photo) }}
