@@ -52,7 +52,9 @@ export function tendersRequiredForCollect(paymentMethod: string, paidAt: string 
 /**
  * Validate tender lines for an order total.
  * Zero-due (100% discount): empty tenders only.
- * Otherwise 1–2 lines, distinct kinds, each amount > 0, sum === totalMinor.
+ * Otherwise 1–2 lines, each amount > 0, sum === totalMinor. Same-kind pairs
+ * are allowed: a split can be cash+cash or card+card, each card line carrying
+ * its own last 4 digits. Sadad never combines with another line.
  * Every card line must carry the card's last 4 digits; cash lines carry none.
  */
 export function validateTenders(tenders: TenderLine[], totalMinor: number): TenderLine[] {
@@ -64,7 +66,6 @@ export function validateTenders(tenders: TenderLine[], totalMinor: number): Tend
   if (!Array.isArray(tenders) || tenders.length < 1 || tenders.length > 2) {
     throw new OrderError("INVALID_TENDER", 400);
   }
-  const seen = new Set<TenderKind>();
   let sum = 0;
   const normalized: TenderLine[] = [];
   for (const line of tenders) {
@@ -76,8 +77,6 @@ export function validateTenders(tenders: TenderLine[], totalMinor: number): Tend
     } else if (line.cardLast4 !== undefined) {
       throw new OrderError("INVALID_TENDER", 400);
     }
-    if (seen.has(line.kind)) throw new OrderError("INVALID_TENDER", 400);
-    seen.add(line.kind);
     sum += line.amountMinor;
     normalized.push(line.kind === "card" ? { kind: line.kind, amountMinor: line.amountMinor, cardLast4: line.cardLast4 } : { kind: line.kind, amountMinor: line.amountMinor });
   }
@@ -108,13 +107,13 @@ export function singleTender(kind: TenderKind, totalMinor: number, cardLast4?: s
  * Tender lines for a chosen counter mode, or null while the choice is
  * incomplete. One owner for the collect and correction panels, which used
  * to build the same lines twice. Card modes need the card's last 4 digits.
+ * Split modes read their portions from `splitInput`; other modes ignore it.
  */
 export function tendersForMode(
   mode: CounterPaymentMethod,
-  splitMajor: string,
   cardLast4: string,
   totalMinor: number,
-  splitSide: SplitSide = "cash",
+  splitInput?: SplitTenderInput,
 ): TenderLine[] | null {
   if (mode === "cash") return singleTender("cash", totalMinor);
   if (mode === "sadad_app") return singleTender("sadad_app", totalMinor);
@@ -122,12 +121,8 @@ export function tendersForMode(
     if (!isCardLast4(cardLast4)) return null;
     return singleTender("card", totalMinor, cardLast4);
   }
-  const parsed = parseSplitPortionMajor(splitMajor, totalMinor, splitSide);
-  if (!parsed.ok || !isCardLast4(cardLast4)) return null;
-  return [
-    { kind: "cash", amountMinor: parsed.cashMinor },
-    { kind: "card", amountMinor: parsed.cardMinor, cardLast4 },
-  ];
+  if (!splitInput) return null;
+  return splitTenders(splitInput, totalMinor);
 }
 
 /** Keep only digits, at most 4, while typing the card's last 4 digits. */
@@ -155,11 +150,24 @@ export function ordersExportPaymentLabel(row: {
 export type SplitPortionReason = "empty" | "invalid" | "too_small" | "too_large";
 
 export type SplitPortionParse =
-  | { ok: true; cashMinor: number; cardMinor: number }
+  | { ok: true; firstMinor: number; secondMinor: number }
   | { ok: false; reason: SplitPortionReason };
 
-/** Which side of a cash+card split the staff types: cash (card takes the rest) or card (cash takes the rest). */
-export type SplitSide = "cash" | "card";
+/** One portion of a split payment: cash or card. Sadad never splits. */
+export type SplitPortionKind = "cash" | "card";
+
+/**
+ * Everything a split needs: the typed first portion's amount, the method of
+ * each portion in portion order, and the last 4 digits of each card portion
+ * (one card can be used for both portions; staff enter its digits twice).
+ */
+export type SplitTenderInput = {
+  portionMajor: string;
+  firstKind: SplitPortionKind;
+  secondKind: SplitPortionKind;
+  firstLast4: string;
+  secondLast4: string;
+};
 
 type MajorMoneyParse = { ok: true; minor: number } | { ok: false; reason: "empty" | "invalid" };
 
@@ -174,39 +182,53 @@ function parseMajorMoney(raw: string): MajorMoneyParse {
 }
 
 /**
- * Parse a staff-entered split portion (major QAR). The typed side must be a
- * positive amount strictly less than the order total; the other side takes the rest.
+ * Parse a staff-entered split portion (major QAR). The first portion is the
+ * typed amount and must be a positive amount strictly less than the order
+ * total; the second portion takes the rest.
  */
-export function parseSplitPortionMajor(raw: string, totalMinor: number, side: SplitSide): SplitPortionParse {
+export function parseSplitPortionMajor(raw: string, totalMinor: number): SplitPortionParse {
   if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return { ok: false, reason: "invalid" };
   const parsed = parseMajorMoney(raw);
   if (!parsed.ok) return parsed;
   if (parsed.minor <= 0) return { ok: false, reason: "too_small" };
   if (parsed.minor >= totalMinor) return { ok: false, reason: "too_large" };
-  return side === "cash"
-    ? { ok: true, cashMinor: parsed.minor, cardMinor: totalMinor - parsed.minor }
-    : { ok: true, cashMinor: totalMinor - parsed.minor, cardMinor: parsed.minor };
+  return { ok: true, firstMinor: parsed.minor, secondMinor: totalMinor - parsed.minor };
 }
 
-/** Cash side is the typed portion: the original split behaviour. */
-export function parseSplitCashMajor(raw: string, totalMinor: number): SplitPortionParse {
-  return parseSplitPortionMajor(raw, totalMinor, "cash");
+/** One split portion as a tender line, or null while its last 4 digits are missing. */
+function splitPortionLine(kind: SplitPortionKind, amountMinor: number, last4: string): TenderLine | null {
+  if (kind === "card") return isCardLast4(last4) ? { kind, amountMinor, cardLast4: last4 } : null;
+  return { kind, amountMinor };
 }
-
-export type SplitShareLabels = { cashPercent: string; cardPercent: string };
 
 /**
- * Whole-number percent labels for a cash+card split. Display only.
- * Card is the remainder of cash, so the pair sums to 100.
+ * Tender lines for a split, in portion order, or null while the choice is
+ * incomplete. Same-kind pairs are allowed; each card portion carries its own
+ * last 4 digits. The server re-validates the lines on settle.
+ */
+export function splitTenders(input: SplitTenderInput, totalMinor: number): TenderLine[] | null {
+  const parsed = parseSplitPortionMajor(input.portionMajor, totalMinor);
+  if (!parsed.ok) return null;
+  const first = splitPortionLine(input.firstKind, parsed.firstMinor, input.firstLast4);
+  const second = splitPortionLine(input.secondKind, parsed.secondMinor, input.secondLast4);
+  if (!first || !second) return null;
+  return [first, second];
+}
+
+export type SplitShareLabels = { firstPercent: string; secondPercent: string };
+
+/**
+ * Whole-number percent labels for a split. Display only.
+ * Second is the remainder of first, so the pair sums to 100.
  * A portion under half a percent reads as <1% or >99%, never 0% or 100%.
  */
-export function formatSplitShares(cashMinor: number, totalMinor: number): SplitShareLabels | null {
-  if (!Number.isSafeInteger(cashMinor) || !Number.isSafeInteger(totalMinor)) return null;
-  if (cashMinor <= 0 || cashMinor >= totalMinor) return null;
-  const cash = Math.floor((cashMinor * 100 + Math.floor(totalMinor / 2)) / totalMinor);
-  if (cash <= 0) return { cashPercent: "<1%", cardPercent: ">99%" };
-  if (cash >= 100) return { cashPercent: ">99%", cardPercent: "<1%" };
-  return { cashPercent: `${cash}%`, cardPercent: `${100 - cash}%` };
+export function formatSplitShares(firstMinor: number, totalMinor: number): SplitShareLabels | null {
+  if (!Number.isSafeInteger(firstMinor) || !Number.isSafeInteger(totalMinor)) return null;
+  if (firstMinor <= 0 || firstMinor >= totalMinor) return null;
+  const first = Math.floor((firstMinor * 100 + Math.floor(totalMinor / 2)) / totalMinor);
+  if (first <= 0) return { firstPercent: "<1%", secondPercent: ">99%" };
+  if (first >= 100) return { firstPercent: ">99%", secondPercent: "<1%" };
+  return { firstPercent: `${first}%`, secondPercent: `${100 - first}%` };
 }
 
 /** Keep only digits and at most two decimal places while typing. */
@@ -230,4 +252,35 @@ export function parseCashReceivedMajor(raw: string, totalMinor: number): CashRec
   if (!parsed.ok) return parsed;
   if (parsed.minor < totalMinor) return { ok: false, reason: "insufficient" };
   return { ok: true, receivedMinor: parsed.minor, changeMinor: parsed.minor - totalMinor };
+}
+
+export type SplitCashReceivedParses = {
+  first: CashReceivedParse | null;
+  second: CashReceivedParse | null;
+  /** True when every cash portion has received at least its amount. Card portions need nothing. */
+  allOk: boolean;
+};
+
+/**
+ * Cash received and change per split portion. One owner for the rule, used by
+ * both the collect and correction panels: a card portion needs nothing, a
+ * cash portion needs cash received at least its amount. A portion whose
+ * amount is not known yet parses to null and blocks confirmation.
+ */
+export function splitCashReceivedParses(input: {
+  firstReceived: string;
+  secondReceived: string;
+  firstKind: SplitPortionKind;
+  secondKind: SplitPortionKind;
+  firstMinor?: number;
+  secondMinor?: number;
+}): SplitCashReceivedParses {
+  const parseFor = (kind: SplitPortionKind, received: string, minor: number | undefined): CashReceivedParse | null =>
+    kind === 'cash' && minor != null ? parseCashReceivedMajor(received, minor) : null;
+  const first = parseFor(input.firstKind, input.firstReceived, input.firstMinor);
+  const second = parseFor(input.secondKind, input.secondReceived, input.secondMinor);
+  const allOk =
+    (input.firstKind !== 'cash' || Boolean(first?.ok)) &&
+    (input.secondKind !== 'cash' || Boolean(second?.ok));
+  return { first, second, allOk };
 }
