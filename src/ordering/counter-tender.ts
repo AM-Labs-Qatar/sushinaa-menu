@@ -284,34 +284,3 @@ export function splitCashReceivedParses(input: {
     (input.secondKind !== 'cash' || Boolean(second?.ok));
   return { first, second, allOk };
 }
-
-export type SplitCashReceivedParses = {
-  first: CashReceivedParse | null;
-  second: CashReceivedParse | null;
-  /** True when every cash portion has received at least its amount. Card portions need nothing. */
-  allOk: boolean;
-};
-
-/**
- * Cash received and change per split portion. One owner for the rule, used by
- * both the collect and correction panels: a card portion needs nothing, a
- * cash portion needs cash received at least its amount. A portion whose
- * amount is not known yet parses to null and blocks confirmation.
- */
-export function splitCashReceivedParses(input: {
-  firstReceived: string;
-  secondReceived: string;
-  firstKind: SplitPortionKind;
-  secondKind: SplitPortionKind;
-  firstMinor?: number;
-  secondMinor?: number;
-}): SplitCashReceivedParses {
-  const parseFor = (kind: SplitPortionKind, received: string, minor: number | undefined): CashReceivedParse | null =>
-    kind === 'cash' && minor != null ? parseCashReceivedMajor(received, minor) : null;
-  const first = parseFor(input.firstKind, input.firstReceived, input.firstMinor);
-  const second = parseFor(input.secondKind, input.secondReceived, input.secondMinor);
-  const allOk =
-    (input.firstKind !== 'cash' || Boolean(first?.ok)) &&
-    (input.secondKind !== 'cash' || Boolean(second?.ok));
-  return { first, second, allOk };
-}
