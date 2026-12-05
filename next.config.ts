@@ -54,9 +54,6 @@ const nextConfig: NextConfig = {
     ? [process.env.SUSHINAA_PREVIEW_HOST]
     : [],
   poweredByHeader: false,
-  images: {
-    unoptimized: true,
-  },
   compiler: {
     // Keep warn/error so structured payment logs (channel: payment) reach Vercel.
     // Still strip console.log / debug / table noise from production bundles.

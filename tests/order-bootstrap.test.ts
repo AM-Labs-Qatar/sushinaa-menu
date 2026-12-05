@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL } from '../src/ordering/schema';
+import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL, TENDER_POSITION_SQL } from '../src/ordering/schema';
+import { AUDIT_SCHEMA } from '../src/cms/audit';
 
 import { LIVE_DATABASE_HOST } from '../src/lib/deploy-env';
 
@@ -60,6 +61,10 @@ test('order bootstrap and additive migration have identical SQL', () => {
   assert.equal(readFileSync('db/migrations/0015_supervisor_pin.sql', 'utf8').trim(), `${SUPERVISOR_PIN_SQL.join(';\n')};`);
   assert.equal(readFileSync('db/migrations/0016_amended_print.sql', 'utf8').trim(), `${AMENDED_PRINT_SQL.join(';\n')};`);
   assert.equal(readFileSync('db/migrations/0017_cashier_shifts.sql', 'utf8').trim(), `${CASHIER_SHIFTS_SQL.join(';\n')};`);
+  assert.equal(readFileSync('db/migrations/0019_tender_position.sql', 'utf8').trim(), `${TENDER_POSITION_SQL.join(';\n')};`);
+  const auditIndex = AUDIT_SCHEMA.find((s) => s.startsWith('CREATE INDEX IF NOT EXISTS audit_order_status'));
+  assert.ok(auditIndex);
+  assert.equal(readFileSync('db/migrations/0020_audit_order_status.sql', 'utf8').trim(), `${auditIndex};`);
 });
 
 test('mock gateway cannot be enabled in production', () => {

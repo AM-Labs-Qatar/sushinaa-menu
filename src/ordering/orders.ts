@@ -1,6 +1,6 @@
 import { carBrandName } from './car-brands';
 import { applyEdits, linesFromSnapshot, type ResolvedEdit } from './edits';
-import type { DbRow } from '@/cms/sql';
+import type { DbRow, SqlStatement } from '@/cms/sql';
 import { db } from '@/cms/db';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { initOrders, hash, customerOrder } from './checkout/repository';
@@ -57,7 +57,7 @@ export async function orderEditMeta(orderId: string) {
 
 export async function orderTenders(orderId: string) {
   return (await db.execute({
-    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY created_at, id',
+    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY position, created_at, id',
     args: [orderId],
   })).rows.map((row) => ({
     kind: String(row.kind) as 'cash' | 'card',
@@ -92,16 +92,16 @@ export function summary(row: DbRow): OrderSummary {
   };
 }
 
-async function unprintedCount(scope: BranchScope) {
+/** The unprinted-backlog statement, submitted with the list batch below. */
+function unprintedCountStatement(scope: BranchScope): SqlStatement {
   const branch = branchClause(scope);
-  const row = (await db.execute({
+  return {
     sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND print_count=0 AND ${printableSql}`,
     args: branch.args,
-  })).rows[0];
-  return Number(row.n);
+  };
 }
 
-export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string, options?: { includeAllLines?: boolean }) {
+export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string, options?: { includeAllLines?: boolean; now?: Date }) {
   await initOrders();
   // Branch staff keep their server scope; only owners may narrow via query.branch.
   const selectedScope = operationScope(scope, scope.kind === 'all' ? query.branch : undefined);
@@ -130,8 +130,11 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   const dateColumn = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : 'created_at';
   // History is a floor-ops window only; older closed rows stay in DB for audit.
   // The voided view is an audit view too, so it uses the same 31-day window.
-  const historyFrom = query.view === 'history' || query.view === 'voided' ? clampHistoryFrom(query.from) : query.from;
-  const historyTo = query.view === 'history' || query.view === 'voided' ? (query.to && query.to <= historyLatestDate() ? query.to : historyLatestDate()) : query.to;
+  // The window is anchored to the caller's instant (real now by default) so
+  // tests can pass their fixture instant instead of the wall clock.
+  const windowNow = options?.now;
+  const historyFrom = query.view === 'history' || query.view === 'voided' ? clampHistoryFrom(query.from, windowNow) : query.from;
+  const historyTo = query.view === 'history' || query.view === 'voided' ? (query.to && query.to <= historyLatestDate(windowNow) ? query.to : historyLatestDate(windowNow)) : query.to;
   if (historyFrom) { where.push(`${dateColumn}>=?`); args.push(new Date(`${historyFrom}T00:00:00+03:00`).toISOString()); }
   if (historyTo) { where.push(`${dateColumn}<?`); args.push(new Date(Date.parse(`${historyTo}T00:00:00+03:00`) + 86400000).toISOString()); }
   if (query.q) {
@@ -142,14 +145,20 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
       args.push(number,query.q,query.q,query.q);
     }
   }
-  const backlog = await unprintedCount(selectedScope);
+  // Batch the pre-row lookups: the unprinted backlog and, when a cursor is
+  // given, the row the cursor points at. Both are independent reads, and
+  // neither depends on the page rows below.
+  const preStatements: SqlStatement[] = [unprintedCountStatement(selectedScope)];
+  if (query.since) preStatements.push({
+    sql: `SELECT ${LIVE_SORT_SQL} AS sort_at, id FROM orders WHERE id=? AND ${branch.sql}`,
+    args: [query.since, ...branch.args],
+  });
+  const [backlogResult, cursorResult] = await db.batch(preStatements, 'read');
+  const backlog = Number(backlogResult.rows[0].n);
   let page = query.page;
   let followCursor = false;
   if (query.since) {
-    const cursor = (await db.execute({
-      sql: `SELECT ${LIVE_SORT_SQL} AS sort_at, id FROM orders WHERE id=? AND ${branch.sql}`,
-      args: [query.since, ...branch.args],
-    })).rows[0];
+    const cursor = cursorResult?.rows[0];
     if (cursor) {
       followCursor = true;
       where.push(`(${LIVE_SORT_SQL}>? OR (${LIVE_SORT_SQL}=? AND id>?))`);
@@ -165,38 +174,61 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
     sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
     args: [...branch.args, ...args, query.limit + 1, (page - 1) * query.limit],
   });
-  const count = followCursor ? Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM orders WHERE ${branch.sql} AND ${predicate}`, args: [...branch.args, ...args] })).rows[0].n) : 0;
-  const arrivedCount = query.arrivedSince
-    ? Number((await db.execute({
-      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND customer_arrived_at>?`,
-      args: [...branch.args, query.arrivedSince],
-    })).rows[0].n)
-    : 0;
-  const amendedCount = query.amendedSince
-    ? Number((await db.execute({
-      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND ${statusInSql(activeStatuses)} AND amended_at>?`,
-      args: [...branch.args, query.amendedSince],
-    })).rows[0].n)
-    : 0;
   const nowMs = Date.now();
   const stale = new Date(nowMs - PRINT_CLAIM_MS).toISOString();
   const cutoff = new Date(nowMs - AUTO_PRINT_WINDOW_MS).toISOString();
-  const autoPrint = (await db.execute({
+  // Batch the post-row counts and auto-print lookups: all independent reads
+  // over fixed predicates, none of them depends on the page rows above.
+  // Optional statements are tracked by index so a missing one still reads
+  // as its old default of 0.
+  const postStatements: SqlStatement[] = [];
+  let countIndex = -1;
+  let arrivedIndex = -1;
+  let amendedIndex = -1;
+  if (followCursor) {
+    countIndex = postStatements.length;
+    postStatements.push({ sql: `SELECT COUNT(*) AS n FROM orders WHERE ${branch.sql} AND ${predicate}`, args: [...branch.args, ...args] });
+  }
+  if (query.arrivedSince) {
+    arrivedIndex = postStatements.length;
+    postStatements.push({
+      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND customer_arrived_at>?`,
+      args: [...branch.args, query.arrivedSince],
+    });
+  }
+  if (query.amendedSince) {
+    amendedIndex = postStatements.length;
+    postStatements.push({
+      sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND ${statusInSql(activeStatuses)} AND amended_at>?`,
+      args: [...branch.args, query.amendedSince],
+    });
+  }
+  const autoPrintIndex = postStatements.length;
+  postStatements.push({
     sql: `SELECT ${SUMMARY_COLUMNS}
       FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${autoClaimPredicate(printableSql)}
       ORDER BY ${LIVE_SORT_SQL}, id`,
     args: [...branch.args, stale, cutoff],
-  })).rows.map(row => summary(row));
-  const amendedAutoPrint = (await db.execute({
+  });
+  const amendedAutoPrintIndex = postStatements.length;
+  postStatements.push({
     sql: `SELECT ${SUMMARY_COLUMNS}
       FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedAutoClaimPredicate(activePrintableSql)}
       ORDER BY amended_at, id`,
     args: [...branch.args, stale, cutoff],
-  })).rows.map(row => summary(row));
-  const amendedPendingCount = Number((await db.execute({
+  });
+  const amendedPendingIndex = postStatements.length;
+  postStatements.push({
     sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedWaitingPredicate(activePrintableSql)}`,
     args: [...branch.args, cutoff],
-  })).rows[0].n);
+  });
+  const post = await db.batch(postStatements, 'read');
+  const count = countIndex >= 0 ? Number(post[countIndex].rows[0].n) : 0;
+  const arrivedCount = arrivedIndex >= 0 ? Number(post[arrivedIndex].rows[0].n) : 0;
+  const amendedCount = amendedIndex >= 0 ? Number(post[amendedIndex].rows[0].n) : 0;
+  const autoPrint = post[autoPrintIndex].rows.map(row => summary(row));
+  const amendedAutoPrint = post[amendedAutoPrintIndex].rows.map(row => summary(row));
+  const amendedPendingCount = Number(post[amendedPendingIndex].rows[0].n);
   const visible = rows.rows.slice(0, query.limit);
   const edits = new Map<string, ResolvedEdit[]>();
   if (visible.length) {

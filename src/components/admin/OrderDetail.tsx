@@ -13,7 +13,7 @@ import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
-import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionParse, type SplitShareLabels, type SplitSide, type TenderLine } from '@/ordering/counter-tender';
+import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, splitCashReceivedParses, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionKind, type SplitPortionParse, type SplitShareLabels, type SplitTenderInput, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -88,25 +88,24 @@ function CardLast4Field({ label, value, disabled, onChange }: {
 }
 
 /** One owner for the split-portion hint in the collect and correction panels. */
-function splitHintFor(parse: SplitPortionParse | null, value: string, side: SplitSide, text: (en: string, ar?: string) => string): string {
+function splitHintFor(parse: SplitPortionParse | null, value: string, text: (en: string, ar?: string) => string): string {
   if (!parse || parse.ok || !value.trim()) return '';
   if (parse.reason === 'invalid') return text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).');
-  if (parse.reason === 'too_small') return side === 'cash'
-    ? text('Cash must be more than 0.', 'يجب أن يكون النقد أكبر من ٠.')
-    : text('Card must be more than 0.', 'يجب أن تكون البطاقة أكبر من ٠.');
-  return side === 'cash'
-    ? text('Cash must be less than the total so card can take the rest.', 'يجب أن يكون النقد أقل من الإجمالي حتى تأخذ البطاقة الباقي.')
-    : text('Card must be less than the total so cash can take the rest.', 'يجب أن تكون البطاقة أقل من الإجمالي حتى يأخذ النقد الباقي.');
+  if (parse.reason === 'too_small') return text('Portion 1 must be more than 0.', 'يجب أن يكون الجزء ١ أكبر من ٠.');
+  return text('Portion 1 must be less than the total so portion 2 can take the rest.', 'يجب أن يكون الجزء ١ أقل من الإجمالي حتى يأخذ الجزء ٢ الباقي.');
 }
 
 /**
- * One owner for the split input in the collect and correction panels: which
- * side the staff types, the portion amount, and the remainder the other side takes.
+ * One owner for the split input in the collect and correction panels: the
+ * method of each portion, the first portion's amount (the second takes the
+ * rest), the last 4 digits of each card portion, and the cash received and
+ * change of each cash portion.
  */
-function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, busy, parse, shares, hint, idPrefix, autoFocus, text, lang }: {
+function SplitPortionField({ totalMinor, firstKind, secondKind, onKindChange, value, onChange, busy, parse, shares, hint, idPrefix, autoFocus, text, lang, firstLast4, secondLast4, onLast4Change, firstReceived, secondReceived, onReceivedChange, firstReceivedParse, secondReceivedParse }: {
   totalMinor: number;
-  side: SplitSide;
-  onSideChange: (side: SplitSide) => void;
+  firstKind: SplitPortionKind;
+  secondKind: SplitPortionKind;
+  onKindChange: (portion: 0 | 1, kind: SplitPortionKind) => void;
   value: string;
   onChange: (value: string) => void;
   busy: boolean;
@@ -117,54 +116,89 @@ function SplitPortionField({ totalMinor, side, onSideChange, value, onChange, bu
   autoFocus?: boolean;
   text: (en: string, ar?: string) => string;
   lang: 'en' | 'ar';
+  firstLast4: string;
+  secondLast4: string;
+  onLast4Change: (portion: 0 | 1, value: string) => void;
+  firstReceived: string;
+  secondReceived: string;
+  onReceivedChange: (portion: 0 | 1, value: string) => void;
+  firstReceivedParse: CashReceivedParse | null;
+  secondReceivedParse: CashReceivedParse | null;
 }) {
-  const restPercent = side === 'cash' ? shares?.cardPercent : shares?.cashPercent;
-  const restMinor = parse?.ok ? (side === 'cash' ? parse.cardMinor : parse.cashMinor) : totalMinor;
+  const kindLabel = (kind: SplitPortionKind) => kind === 'cash' ? text('Cash', 'نقد') : text('Card', 'بطاقة');
+  const portionLabel = (portion: 0 | 1) => portion === 0 ? text('Portion 1', 'الجزء ١') : text('Portion 2', 'الجزء ٢');
+  const restMinor = parse?.ok ? parse.secondMinor : totalMinor;
   const halfMajor = totalMinor >= 2 ? (Math.floor(totalMinor / 2) / 100).toFixed(2) : '';
+  const portionKind = (portion: 0 | 1) => portion === 0 ? firstKind : secondKind;
+  const portionLast4 = (portion: 0 | 1) => portion === 0 ? firstLast4 : secondLast4;
+  const portionMinor = (portion: 0 | 1) => parse?.ok ? (portion === 0 ? parse.firstMinor : parse.secondMinor) : undefined;
+  const portionPercent = (portion: 0 | 1) => portion === 0 ? shares?.firstPercent : shares?.secondPercent;
+  const portionReceived = (portion: 0 | 1) => portion === 0 ? firstReceived : secondReceived;
+  const portionReceivedParse = (portion: 0 | 1) => portion === 0 ? firstReceivedParse : secondReceivedParse;
+  const receivedHint = (portion: 0 | 1) => {
+    const minor = portionMinor(portion);
+    if (minor == null) return '';
+    return cashReceivedHintFor(portionReceivedParse(portion), portionReceived(portion), minor, text, lang);
+  };
   return (
     <div className="staff-tender-split">
-      <div className="staff-tender-split-by">
-        <span>{text('Enter amount for', 'أدخل المبلغ لـ')}</span>
-        <div className="staff-tender-modes" role="group" aria-label={text('Split by', 'التقسيم حسب')}>
-          <button type="button" className="is-cash" disabled={busy} aria-pressed={side === 'cash'} onClick={() => onSideChange('cash')}>{text('Cash', 'نقد')}</button>
-          <button type="button" className="is-card" disabled={busy} aria-pressed={side === 'card'} onClick={() => onSideChange('card')}>{text('Card', 'بطاقة')}</button>
-        </div>
-      </div>
-      <label>{side === 'cash' ? text('Cash portion', 'جزء النقد') : text('Card portion', 'جزء البطاقة')}
-        <span className="staff-tender-split-value">
-          <input
-            inputMode="decimal"
-            value={value}
-            disabled={busy}
-            autoFocus={autoFocus}
-            placeholder={(totalMinor / 100).toFixed(2)}
-            aria-invalid={Boolean(hint)}
-            aria-describedby={hint ? `${idPrefix}-hint` : `${idPrefix}-card`}
-            onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
-          />
-          {halfMajor && (
-            <button type="button" className="staff-tender-split-half" disabled={busy} onClick={() => onChange(halfMajor)}>
-              50 / 50
-            </button>
+      {([0, 1] as const).map((portion) => (
+        <div key={portion}>
+          <div className="staff-tender-split-by">
+            <span>{portionLabel(portion)}</span>
+            <div className="staff-tender-modes" role="group" aria-label={portion === 0 ? text('Portion 1 method', 'طريقة الجزء ١') : text('Portion 2 method', 'طريقة الجزء ٢')}>
+              <button type="button" className="is-cash" disabled={busy} aria-pressed={portionKind(portion) === 'cash'} onClick={() => onKindChange(portion, 'cash')}>{text('Cash', 'نقد')}</button>
+              <button type="button" className="is-card" disabled={busy} aria-pressed={portionKind(portion) === 'card'} onClick={() => onKindChange(portion, 'card')}>{text('Card', 'بطاقة')}</button>
+            </div>
+          </div>
+          {portion === 0 ? (
+            <label>{text('Portion 1 amount', 'مبلغ الجزء ١')}
+              <span className="staff-tender-split-value">
+                <input
+                  inputMode="decimal"
+                  value={value}
+                  disabled={busy}
+                  autoFocus={autoFocus}
+                  placeholder={(totalMinor / 100).toFixed(2)}
+                  aria-invalid={Boolean(hint)}
+                  aria-describedby={hint ? `${idPrefix}-hint` : `${idPrefix}-card`}
+                  onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
+                />
+                {halfMajor && (
+                  <button type="button" className="staff-tender-split-half" disabled={busy} onClick={() => onChange(halfMajor)}>
+                    50 / 50
+                  </button>
+                )}
+              </span>
+            </label>
+          ) : (
+            <p className="staff-tender-split-card">
+              {text('Portion 2 amount:', 'مبلغ الجزء ٢:')}{' '}
+              <bdi dir="ltr">{formatMinor(restMinor, lang)}</bdi>
+            </p>
           )}
-        </span>
-      </label>
+          {portionKind(portion) === 'card' && (
+            <CardLast4Field label={`${text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} · ${portionLabel(portion)}`} value={portionLast4(portion)} disabled={busy} onChange={(next) => onLast4Change(portion, next)} />
+          )}
+          {portionKind(portion) === 'cash' && (
+            <CashReceivedField label={`${text('Cash received (QAR)', 'المبلغ المستلم (ر.ق)')} · ${portionLabel(portion)}`} idPrefix={`${idPrefix}-received-${portion + 1}`} value={portionReceived(portion)} onChange={(next) => onReceivedChange(portion, next)} busy={busy} parse={portionReceivedParse(portion)} hint={receivedHint(portion)} text={text} lang={lang} />
+          )}
+        </div>
+      ))}
       {hint ? (
         <p id={`${idPrefix}-hint`} className="staff-tender-split-error" role="alert">{hint}</p>
       ) : parse?.ok && shares ? (
         <div id={`${idPrefix}-card`} className="staff-tender-split-summary">
-          <span className="ops-pay-badge is-cash">
-            {text('Cash', 'نقد')} <bdi dir="ltr">{formatMinor(parse.cashMinor, lang)} ({shares.cashPercent})</bdi>
-          </span>
-          <span className="ops-pay-badge is-card">
-            {text('Card', 'بطاقة')} <bdi dir="ltr">{formatMinor(parse.cardMinor, lang)} ({shares.cardPercent})</bdi>
-          </span>
+          {([0, 1] as const).map((portion) => (
+            <span key={portion} className={`ops-pay-badge ${portionKind(portion) === 'cash' ? 'is-cash' : 'is-card'}`}>
+              {portionLabel(portion)} · {kindLabel(portionKind(portion))} <bdi dir="ltr">{formatMinor(portionMinor(portion) ?? 0, lang)} ({portionPercent(portion)})</bdi>
+            </span>
+          ))}
         </div>
       ) : (
         <p id={`${idPrefix}-card`} className="staff-tender-split-card">
-          {side === 'cash' ? text('Remaining on Card:', 'المتبقي على البطاقة:') : text('Remaining in Cash:', 'المتبقي نقداً:')}{' '}
+          {text('Remaining (Portion 2):', 'المتبقي (الجزء ٢):')}{' '}
           <bdi dir="ltr">{formatMinor(restMinor, lang)}</bdi>
-          {shares && <>{' '}<bdi dir="ltr">({restPercent})</bdi></>}
         </p>
       )}
     </div>
@@ -180,8 +214,10 @@ function cashReceivedHintFor(parse: CashReceivedParse | null, value: string, tot
   );
 }
 
-/** Mandatory cash tendered field for Collect payment: manual entry and live change calculation. */
-function CashReceivedField({ value, onChange, busy, parse, hint, text, lang }: {
+/** Mandatory cash tendered field: manual entry and live change calculation. */
+function CashReceivedField({ label, idPrefix, value, onChange, busy, parse, hint, text, lang, autoFocus }: {
+  label: string;
+  idPrefix: string;
   value: string;
   onChange: (value: string) => void;
   busy: boolean;
@@ -189,25 +225,26 @@ function CashReceivedField({ value, onChange, busy, parse, hint, text, lang }: {
   hint: string;
   text: (en: string, ar?: string) => string;
   lang: 'en' | 'ar';
+  autoFocus?: boolean;
 }) {
   return (
     <div className="staff-tender-cash">
-      <label>{text('Amount received (QAR)', 'المبلغ المستلم (ر.ق)')}
+      <label>{label}
         <input
           inputMode="decimal"
           value={value}
           disabled={busy}
-          autoFocus
+          autoFocus={autoFocus}
           placeholder="0.00"
           aria-invalid={Boolean(hint)}
-          aria-describedby={hint ? 'staff-tender-cash-hint' : parse?.ok ? 'staff-tender-cash-change' : undefined}
+          aria-describedby={hint ? `${idPrefix}-hint` : parse?.ok ? `${idPrefix}-change` : undefined}
           onChange={(e) => onChange(sanitizeCashMajorInput(e.target.value))}
         />
       </label>
       {hint ? (
-        <p id="staff-tender-cash-hint" className="staff-tender-split-error" role="alert">{hint}</p>
+        <p id={`${idPrefix}-hint`} className="staff-tender-split-error" role="alert">{hint}</p>
       ) : parse?.ok ? (
-        <div id="staff-tender-cash-change" className="staff-tender-change" role="status">
+        <div id={`${idPrefix}-change`} className="staff-tender-change" role="status">
           <span className="staff-tender-change-label">{text('Change to return', 'الباقي للعميل')}</span>
           <strong dir="ltr">{formatMinor(parse.changeMinor, lang)}</strong>
         </div>
@@ -237,9 +274,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [voidRefundHandled, setVoidRefundHandled] = useState(false);
   const [tenderOpen, setTenderOpen] = useState(false);
   const [tenderMode, setTenderMode] = useState<CounterPaymentMethod>('cash');
-  const [cashMajor, setCashMajor] = useState('');
+  const [splitMajor, setSplitMajor] = useState('');
   const [cashReceivedMajor, setCashReceivedMajor] = useState('');
-  const [splitBy, setSplitBy] = useState<SplitSide>('cash');
+  const [splitFirstKind, setSplitFirstKind] = useState<SplitPortionKind>('cash');
+  const [splitSecondKind, setSplitSecondKind] = useState<SplitPortionKind>('card');
+  const [splitFirstLast4, setSplitFirstLast4] = useState('');
+  const [splitSecondLast4, setSplitSecondLast4] = useState('');
+  const [splitFirstReceived, setSplitFirstReceived] = useState('');
+  const [splitSecondReceived, setSplitSecondReceived] = useState('');
   const [cardLast4, setCardLast4] = useState('');
   const [discountOpen, setDiscountOpen] = useState(false);
   const [discountMode, setDiscountMode] = useState<'percent' | 'amount'>('percent');
@@ -249,8 +291,13 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [pinForDiscount, setPinForDiscount] = useState(false);
   const [pinForCancel, setPinForCancel] = useState(false);
   const [correctMode, setCorrectMode] = useState<CounterPaymentMethod>('cash');
-  const [correctCashMajor, setCorrectCashMajor] = useState('');
-  const [correctSplitBy, setCorrectSplitBy] = useState<SplitSide>('cash');
+  const [correctSplitMajor, setCorrectSplitMajor] = useState('');
+  const [correctSplitFirstKind, setCorrectSplitFirstKind] = useState<SplitPortionKind>('cash');
+  const [correctSplitSecondKind, setCorrectSplitSecondKind] = useState<SplitPortionKind>('card');
+  const [correctSplitFirstLast4, setCorrectSplitFirstLast4] = useState('');
+  const [correctSplitSecondLast4, setCorrectSplitSecondLast4] = useState('');
+  const [correctSplitFirstReceived, setCorrectSplitFirstReceived] = useState('');
+  const [correctSplitSecondReceived, setCorrectSplitSecondReceived] = useState('');
   const [correctReason, setCorrectReason] = useState('');
   const [correctCardLast4, setCorrectCardLast4] = useState('');
   async function load() {
@@ -314,22 +361,33 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   }
   function tendersForCollect(): TenderLine[] | null {
     if (!data) return null;
-    return tendersForMode(tenderMode, cashMajor, cardLast4, data.totalMinor, splitBy);
+    return tendersForMode(tenderMode, cardLast4, data.totalMinor, splitInput);
   }
 
-  const splitParse = data && tenderMode === 'split' ? parseSplitPortionMajor(cashMajor, data.totalMinor, splitBy) : null;
-  const splitShares = data && splitParse?.ok ? formatSplitShares(splitParse.cashMinor, data.totalMinor) : null;
-  const splitHint = splitHintFor(splitParse, cashMajor, splitBy, text);
+  const splitInput: SplitTenderInput = { portionMajor: splitMajor, firstKind: splitFirstKind, secondKind: splitSecondKind, firstLast4: splitFirstLast4, secondLast4: splitSecondLast4 };
+  const splitParse = data && tenderMode === 'split' ? parseSplitPortionMajor(splitMajor, data.totalMinor) : null;
+  const splitShares = data && splitParse?.ok ? formatSplitShares(splitParse.firstMinor, data.totalMinor) : null;
+  const splitHint = splitHintFor(splitParse, splitMajor, text);
+  const splitReceivedParses = splitCashReceivedParses({
+    firstReceived: splitFirstReceived, secondReceived: splitSecondReceived,
+    firstKind: splitFirstKind, secondKind: splitSecondKind,
+    firstMinor: splitParse?.ok ? splitParse.firstMinor : undefined,
+    secondMinor: splitParse?.ok ? splitParse.secondMinor : undefined,
+  });
+  /** Fresh split config: the amount and the per-portion cash received go together. */
+  function clearSplitInputs() {
+    setSplitMajor(''); setSplitFirstReceived(''); setSplitSecondReceived('');
+  }
   const cashReceivedParse = data && tenderMode === 'cash' && data.totalMinor > 0 ? parseCashReceivedMajor(cashReceivedMajor, data.totalMinor) : null;
   const cashReceivedHint = data ? cashReceivedHintFor(cashReceivedParse, cashReceivedMajor, data.totalMinor, text, lang) : '';
-  const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)));
+  const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)) && (tenderMode !== 'split' || splitReceivedParses.allOk));
 
   async function change(to: OrderStatus, extra: Record<string, unknown> = {}) {
     if (!data || busy) return;
     if (to === 'completed' && data.tendersRequired && !extra.tenders) {
       setTenderOpen(true);
       setTenderMode('cash');
-      setCashMajor('');
+      clearSplitInputs();
       setCashReceivedMajor('');
       return;
     }
@@ -387,7 +445,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'BELOW_ZERO' ? 'BELOW_ZERO' : body.code === 'APPROVAL_REQUIRED' || body.code === 'APPROVAL_INVALID' ? body.code : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Discount applied', 'تم تطبيق الخصم') });
       setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote('');
-      setCashMajor(''); setCashReceivedMajor(''); setCardLast4('');
+      clearSplitInputs(); setCashReceivedMajor(''); setCardLast4('');
       await load(); onChange();
     } catch (e) { setError(e instanceof Error && (e.message === 'STALE_STATUS' || e.message === 'BELOW_ZERO' || e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); }
     finally { setBusy(false); }
@@ -401,15 +459,34 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
 
   function tendersForCorrection(): TenderLine[] | null {
     if (!data) return null;
-    return tendersForMode(correctMode, correctCashMajor, correctCardLast4, data.totalMinor, correctSplitBy);
+    return tendersForMode(correctMode, correctCardLast4, data.totalMinor, correctSplitInput);
   }
 
-  const correctSplitParse = data && correctMode === 'split' ? parseSplitPortionMajor(correctCashMajor, data.totalMinor, correctSplitBy) : null;
-  const correctSplitShares = data && correctSplitParse?.ok ? formatSplitShares(correctSplitParse.cashMinor, data.totalMinor) : null;
-  const correctSplitHint = splitHintFor(correctSplitParse, correctCashMajor, correctSplitBy, text);
+  const correctSplitInput: SplitTenderInput = { portionMajor: correctSplitMajor, firstKind: correctSplitFirstKind, secondKind: correctSplitSecondKind, firstLast4: correctSplitFirstLast4, secondLast4: correctSplitSecondLast4 };
+  const correctSplitParse = data && correctMode === 'split' ? parseSplitPortionMajor(correctSplitMajor, data.totalMinor) : null;
+  const correctSplitShares = data && correctSplitParse?.ok ? formatSplitShares(correctSplitParse.firstMinor, data.totalMinor) : null;
+  const correctSplitHint = splitHintFor(correctSplitParse, correctSplitMajor, text);
+  const correctReceivedParses = splitCashReceivedParses({
+    firstReceived: correctSplitFirstReceived, secondReceived: correctSplitSecondReceived,
+    firstKind: correctSplitFirstKind, secondKind: correctSplitSecondKind,
+    firstMinor: correctSplitParse?.ok ? correctSplitParse.firstMinor : undefined,
+    secondMinor: correctSplitParse?.ok ? correctSplitParse.secondMinor : undefined,
+  });
+  /** One owner for the correction gate: tenders, a reason, and received cash for every cash portion. */
+  const canConfirmCorrection = Boolean(tendersForCorrection() && correctReason.trim() && (correctMode !== 'split' || correctReceivedParses.allOk));
 
   function currentCardLast4(): string {
     return data?.tenders.find((t) => t.kind === 'card')?.cardLast4 ?? '';
+  }
+
+  /** Seed the correction split from the stored tenders: kinds and last 4 digits per portion. Cash received is never stored, so it starts empty. */
+  function seedSplitCorrection() {
+    const [first, second] = data?.tenders ?? [];
+    if (first && (first.kind === 'cash' || first.kind === 'card')) setCorrectSplitFirstKind(first.kind);
+    if (second && (second.kind === 'cash' || second.kind === 'card')) setCorrectSplitSecondKind(second.kind);
+    setCorrectSplitFirstLast4(first?.kind === 'card' ? first.cardLast4 ?? '' : '');
+    setCorrectSplitSecondLast4(second?.kind === 'card' ? second.cardLast4 ?? '' : '');
+    setCorrectSplitFirstReceived(''); setCorrectSplitSecondReceived('');
   }
 
   function tenderKindLabel(kind: CounterPaymentMethod) {
@@ -426,14 +503,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   async function correctPayment() {
     if (!data || busy) return;
     const lines = tendersForCorrection();
-    if (!lines || !correctReason.trim()) { setError('UPDATE_FAILED'); return; }
+    if (!lines || !canConfirmCorrection) { setError('UPDATE_FAILED'); return; }
     setBusy(true); setError('');
     try {
       const response = await fetch(`/api/admin/orders/${id}/payment-method`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenders: lines, reason: correctReason.trim() }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Payment method corrected', 'تم تصحيح طريقة الدفع') });
-      setCorrectMode('cash'); setCorrectCashMajor(''); setCorrectReason(''); setCorrectCardLast4('');
+      setCorrectMode('cash'); setCorrectSplitMajor(''); setCorrectReason(''); setCorrectCardLast4(''); setCorrectSplitFirstLast4(''); setCorrectSplitSecondLast4(''); setCorrectSplitFirstReceived(''); setCorrectSplitSecondReceived('');
       await load(); onChange();
     } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED'); await load(); }
     finally { setBusy(false); }
@@ -511,7 +588,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('ready')}>{text('Mark ready', 'جاهز')}</button>
             )}
             {data.tendersRequired && !tenderOpen && !data.voidedAt && (
-              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); setCashMajor(''); setCashReceivedMajor(''); setCardLast4(''); setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote(''); }}>
+              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); clearSplitInputs(); setCashReceivedMajor(''); setCardLast4(''); setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote(''); }}>
                 {text('Collect payment', 'تحصيل الدفع')} · <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
               </button>
             )}
@@ -570,17 +647,17 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       onSelect={(nextMode) => {
                         setTenderMode(nextMode);
                         setCashReceivedMajor('');
-                        if (nextMode === 'split') setCashMajor('');
+                        if (nextMode === 'split') clearSplitInputs();
                       }}
                       text={text}
                     />
                     {tenderMode === 'cash' && (
-                      <CashReceivedField value={cashReceivedMajor} onChange={setCashReceivedMajor} busy={busy} parse={cashReceivedParse} hint={cashReceivedHint} text={text} lang={lang} />
+                      <CashReceivedField label={text('Amount received (QAR)', 'المبلغ المستلم (ر.ق)')} idPrefix="staff-tender-cash" value={cashReceivedMajor} onChange={setCashReceivedMajor} busy={busy} parse={cashReceivedParse} hint={cashReceivedHint} text={text} lang={lang} autoFocus />
                     )}
                     {tenderMode === 'split' && (
-                      <SplitPortionField totalMinor={data.totalMinor} side={splitBy} onSideChange={(side) => { setSplitBy(side); setCashMajor(''); }} value={cashMajor} onChange={setCashMajor} busy={busy} parse={splitParse} shares={splitShares} hint={splitHint} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} />
+                      <SplitPortionField totalMinor={data.totalMinor} firstKind={splitFirstKind} secondKind={splitSecondKind} onKindChange={(portion, kind) => { if (portion === 0) setSplitFirstKind(kind); else setSplitSecondKind(kind); }} value={splitMajor} onChange={setSplitMajor} busy={busy} parse={splitParse} shares={splitShares} hint={splitHint} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} firstLast4={splitFirstLast4} secondLast4={splitSecondLast4} onLast4Change={(portion, next) => { if (portion === 0) setSplitFirstLast4(next); else setSplitSecondLast4(next); }} firstReceived={splitFirstReceived} secondReceived={splitSecondReceived} onReceivedChange={(portion, next) => { if (portion === 0) setSplitFirstReceived(next); else setSplitSecondReceived(next); }} firstReceivedParse={splitReceivedParses.first} secondReceivedParse={splitReceivedParses.second} />
                     )}
-                    {(tenderMode === 'card' || tenderMode === 'split') && (
+                    {tenderMode === 'card' && (
                       <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={cardLast4} disabled={busy} onChange={setCardLast4} />
                     )}
                     <div className="staff-tender-confirm-line">
@@ -688,24 +765,24 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                   busy={busy}
                   onSelect={(nextMode) => {
                     setCorrectMode(nextMode);
-                    if (nextMode === 'split') setCorrectCashMajor('');
-                    if ((nextMode === 'card' || nextMode === 'split') && !correctCardLast4) {
+                    if (nextMode === 'split') { setCorrectSplitMajor(''); seedSplitCorrection(); }
+                    if (nextMode === 'card' && !correctCardLast4) {
                       setCorrectCardLast4(currentCardLast4());
                     }
                   }}
                   text={text}
                 />
                 {correctMode === 'split' && (
-                  <SplitPortionField totalMinor={data.totalMinor} side={correctSplitBy} onSideChange={(side) => { setCorrectSplitBy(side); setCorrectCashMajor(''); }} value={correctCashMajor} onChange={setCorrectCashMajor} busy={busy} parse={correctSplitParse} shares={correctSplitShares} hint={correctSplitHint} idPrefix="staff-correct-split" text={text} lang={lang} />
+                  <SplitPortionField totalMinor={data.totalMinor} firstKind={correctSplitFirstKind} secondKind={correctSplitSecondKind} onKindChange={(portion, kind) => { if (portion === 0) setCorrectSplitFirstKind(kind); else setCorrectSplitSecondKind(kind); }} value={correctSplitMajor} onChange={setCorrectSplitMajor} busy={busy} parse={correctSplitParse} shares={correctSplitShares} hint={correctSplitHint} idPrefix="staff-correct-split" text={text} lang={lang} firstLast4={correctSplitFirstLast4} secondLast4={correctSplitSecondLast4} onLast4Change={(portion, next) => { if (portion === 0) setCorrectSplitFirstLast4(next); else setCorrectSplitSecondLast4(next); }} firstReceived={correctSplitFirstReceived} secondReceived={correctSplitSecondReceived} onReceivedChange={(portion, next) => { if (portion === 0) setCorrectSplitFirstReceived(next); else setCorrectSplitSecondReceived(next); }} firstReceivedParse={correctReceivedParses.first} secondReceivedParse={correctReceivedParses.second} />
                 )}
-                {(correctMode === 'card' || correctMode === 'split') && (
+                {correctMode === 'card' && (
                   <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={correctCardLast4} disabled={busy} onChange={setCorrectCardLast4} />
                 )}
                 <label className="staff-tender-reason">{text('Reason', 'السبب')}
                   <input value={correctReason} maxLength={200} disabled={busy} placeholder={text('Why is this being corrected?', 'لماذا يتم هذا التصحيح؟')} onChange={(e) => setCorrectReason(e.target.value)} />
                 </label>
                 <div className="staff-tender-modes">
-                  <button type="button" className="staff-tender-pay" disabled={busy || !correctReason.trim() || !tendersForCorrection()} onClick={() => void correctPayment()}>{text('Save correction', 'حفظ التصحيح')}</button>
+                  <button type="button" className="staff-tender-pay" disabled={busy || !canConfirmCorrection} onClick={() => void correctPayment()}>{text('Save correction', 'حفظ التصحيح')}</button>
                 </div>
               </div>
             </details>

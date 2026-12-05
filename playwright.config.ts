@@ -12,7 +12,8 @@ if (!process.env.CMS_DATABASE_URL?.startsWith("file:")) {
 process.env.CMS_DATABASE_AUTH_TOKEN = "";
 // Set CMS_TEST_URL (and the CMS_ADMIN_* values it uses) to test a server you started.
 const external = process.env.CMS_TEST_URL;
-const port = 3006;
+// Set CMS_TEST_PORT to run a shard on its own port (e.g. parallel local shards).
+const port = Number(process.env.CMS_TEST_PORT ?? 3006);
 
 export default defineConfig({
   testDir: "./tests/browser",

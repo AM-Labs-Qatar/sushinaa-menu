@@ -37,11 +37,14 @@ async function upsertEnvAdmin() {
   const username = adminName();
   const password = process.env.CMS_ADMIN_PASSWORD;
   if (!username || !password) return;
+  const existing = (
+    await db.execute({ sql: "SELECT id, disabled_at FROM staff_users WHERE username=?", args: [username] })
+  ).rows[0];
+  // A disabled env admin stays disabled. Sign-in must not silently
+  // re-enable it or reset its password; another admin re-enables it.
+  if (existing && existing.disabled_at != null) return;
   const passwordHash = await hashPassword(password);
   const now = new Date().toISOString();
-  const existing = (
-    await db.execute({ sql: "SELECT id FROM staff_users WHERE username=?", args: [username] })
-  ).rows[0];
   if (!existing) {
     await db.execute({
       sql: `INSERT INTO staff_users (id,username,password_hash,role,branch_id,auth_version,disabled_at,created_at,updated_at)
