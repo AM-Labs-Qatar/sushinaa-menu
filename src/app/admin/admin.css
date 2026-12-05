@@ -1296,10 +1296,12 @@
   border-color: var(--accent);
   color: var(--color-white);
 }
-.staff-tender-split { display: grid; gap: 8px; }
+.staff-tender-split,
+.staff-tender-cash { display: grid; gap: var(--space-8); }
 .staff-tender-split-by { display: grid; gap: 4px; }
 .staff-tender-split-by > span { font-size: var(--text-12); font-weight: 650; }
-.staff-tender-split label { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
+.staff-tender-split label,
+.staff-tender-cash label { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
 .staff-tender-panel input { width: 100%; min-height: 44px; padding: 8px 10px; font-size: var(--text-15); font-variant-numeric: tabular-nums; }
 .staff-tender-split-value { display: flex; align-items: center; gap: 8px; }
 .staff-tender-split-value input { flex: 1; width: auto; min-width: 0; }
@@ -1308,9 +1310,7 @@
 .staff-tender-split-summary { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .staff-tender-split-summary .ops-pay-badge { font-variant-numeric: tabular-nums; }
 .staff-tender-split-error { margin: 0; font-size: var(--text-12); font-weight: 650; color: var(--admin-c-a01725); }
-.staff-tender-split input[aria-invalid="true"] { border-color: var(--admin-c-a01725); outline: 2px solid color-mix(in srgb, var(--admin-c-a01725) 25%, transparent); }
-.staff-tender-cash { display: grid; gap: var(--space-8); }
-.staff-tender-cash label { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
+.staff-tender-split input[aria-invalid="true"],
 .staff-tender-cash input[aria-invalid="true"] { border-color: var(--admin-c-a01725); outline: 2px solid color-mix(in srgb, var(--admin-c-a01725) 25%, transparent); }
 .staff-tender-change {
   display: flex;

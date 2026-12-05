@@ -169,6 +169,18 @@ export type SplitTenderInput = {
   secondLast4: string;
 };
 
+type MajorMoneyParse = { ok: true; minor: number } | { ok: false; reason: "empty" | "invalid" };
+
+/** Single owner for parsing non-negative major QAR text (up to 2 decimals) into integer minor units. */
+function parseMajorMoney(raw: string): MajorMoneyParse {
+  const value = raw.trim();
+  if (!value) return { ok: false, reason: "empty" };
+  if (!/^\d+(\.\d{1,2})?$/.test(value)) return { ok: false, reason: "invalid" };
+  const minor = Math.round(Number(value) * 100);
+  if (!Number.isSafeInteger(minor)) return { ok: false, reason: "invalid" };
+  return { ok: true, minor };
+}
+
 /**
  * Parse a staff-entered split portion (major QAR). The first portion is the
  * typed amount and must be a positive amount strictly less than the order
@@ -176,14 +188,11 @@ export type SplitTenderInput = {
  */
 export function parseSplitPortionMajor(raw: string, totalMinor: number): SplitPortionParse {
   if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return { ok: false, reason: "invalid" };
-  const value = raw.trim();
-  if (!value) return { ok: false, reason: "empty" };
-  if (!/^\d+(\.\d{1,2})?$/.test(value)) return { ok: false, reason: "invalid" };
-  const portionMinor = Math.round(Number(value) * 100);
-  if (!Number.isSafeInteger(portionMinor)) return { ok: false, reason: "invalid" };
-  if (portionMinor <= 0) return { ok: false, reason: "too_small" };
-  if (portionMinor >= totalMinor) return { ok: false, reason: "too_large" };
-  return { ok: true, firstMinor: portionMinor, secondMinor: totalMinor - portionMinor };
+  const parsed = parseMajorMoney(raw);
+  if (!parsed.ok) return parsed;
+  if (parsed.minor <= 0) return { ok: false, reason: "too_small" };
+  if (parsed.minor >= totalMinor) return { ok: false, reason: "too_large" };
+  return { ok: true, firstMinor: parsed.minor, secondMinor: totalMinor - parsed.minor };
 }
 
 /** One split portion as a tender line, or null while its last 4 digits are missing. */
@@ -239,13 +248,10 @@ export type CashReceivedParse =
 /** Parse cash received from the customer and compute integer minor-unit change to return. */
 export function parseCashReceivedMajor(raw: string, totalMinor: number): CashReceivedParse {
   if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return { ok: false, reason: "invalid" };
-  const value = raw.trim();
-  if (!value) return { ok: false, reason: "empty" };
-  if (!/^\d+(\.\d{1,2})?$/.test(value)) return { ok: false, reason: "invalid" };
-  const receivedMinor = Math.round(Number(value) * 100);
-  if (!Number.isSafeInteger(receivedMinor)) return { ok: false, reason: "invalid" };
-  if (receivedMinor < totalMinor) return { ok: false, reason: "insufficient" };
-  return { ok: true, receivedMinor, changeMinor: receivedMinor - totalMinor };
+  const parsed = parseMajorMoney(raw);
+  if (!parsed.ok) return parsed;
+  if (parsed.minor < totalMinor) return { ok: false, reason: "insufficient" };
+  return { ok: true, receivedMinor: parsed.minor, changeMinor: parsed.minor - totalMinor };
 }
 
 export type SplitCashReceivedParses = {
