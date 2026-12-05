@@ -358,7 +358,7 @@ function Experience({
     void pull();
     document.addEventListener('visibilitychange', pull);
     window.addEventListener('online', pull);
-    const timer = window.setInterval(pull, 10000);
+    const timer = window.setInterval(pull, 5000);
     return () => {
       stopped = true; controller.abort(); window.clearInterval(timer);
       document.removeEventListener('visibilitychange', pull); window.removeEventListener('online', pull);
