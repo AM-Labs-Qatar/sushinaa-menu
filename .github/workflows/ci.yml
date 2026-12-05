@@ -132,7 +132,7 @@ jobs:
       - name: Gate Playwright
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-          NEED_BROWSER: ${{ needs.browser.result }}
+          NEED_BROWSER: ${{ needs.changes.outputs.browser }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           set -euo pipefail
