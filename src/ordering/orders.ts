@@ -101,7 +101,7 @@ function unprintedCountStatement(scope: BranchScope): SqlStatement {
   };
 }
 
-export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string, options?: { includeAllLines?: boolean }) {
+export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string, options?: { includeAllLines?: boolean; now?: Date }) {
   await initOrders();
   // Branch staff keep their server scope; only owners may narrow via query.branch.
   const selectedScope = operationScope(scope, scope.kind === 'all' ? query.branch : undefined);
@@ -130,8 +130,11 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   const dateColumn = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : 'created_at';
   // History is a floor-ops window only; older closed rows stay in DB for audit.
   // The voided view is an audit view too, so it uses the same 31-day window.
-  const historyFrom = query.view === 'history' || query.view === 'voided' ? clampHistoryFrom(query.from) : query.from;
-  const historyTo = query.view === 'history' || query.view === 'voided' ? (query.to && query.to <= historyLatestDate() ? query.to : historyLatestDate()) : query.to;
+  // The window is anchored to the caller's instant (real now by default) so
+  // tests can pass their fixture instant instead of the wall clock.
+  const windowNow = options?.now;
+  const historyFrom = query.view === 'history' || query.view === 'voided' ? clampHistoryFrom(query.from, windowNow) : query.from;
+  const historyTo = query.view === 'history' || query.view === 'voided' ? (query.to && query.to <= historyLatestDate(windowNow) ? query.to : historyLatestDate(windowNow)) : query.to;
   if (historyFrom) { where.push(`${dateColumn}>=?`); args.push(new Date(`${historyFrom}T00:00:00+03:00`).toISOString()); }
   if (historyTo) { where.push(`${dateColumn}<?`); args.push(new Date(Date.parse(`${historyTo}T00:00:00+03:00`) + 86400000).toISOString()); }
   if (query.q) {
