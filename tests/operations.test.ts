@@ -58,17 +58,19 @@ test('live/history queues, full order-number search and named searches preserve 
  const found=await orders.listOrders(town,orderQuery.parse({q:'101100001'}));assert.deepEqual(found.rows.map(r=>r.id),[id(1)]);assert.equal(found.rows[0].items?.length,1);assert.equal(found.rows[0].itemCount,3);
  assert.equal((await orders.listOrders(town,orderQuery.parse({q:'Guest 6'}))).rows.length,0);
  assert.equal((await orders.listOrders(all,orderQuery.parse({q:"%' OR 1=1 --"}))).rows.length,0);
- const history=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-11-05',to:'2026-11-05'}));assert.deepEqual(history.rows.map(r=>r.id),[id(4),id(1)]);
+ const history=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-11-05',to:'2026-11-05'}),undefined,{now});assert.deepEqual(history.rows.map(r=>r.id),[id(4),id(1)]);
 });
 test('history filters by closed status time, not placed date',async()=>{
+ // The history window is anchored to the wall clock by default, but this
+ // fixture uses fixed November dates, so the test passes its fixture instant.
  await db.execute({sql:'INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',args:[id(8),'down-town','completed','mock',at('11:00','2026-10-26'),'session','8','request',JSON.stringify({lines:[burger],customer:{brand:'toyota'}}),4500,'QAR','Guest 8','55551234','Q823',at('11:00','2026-10-26'),at('18:30','2026-11-04'),101100008,0]});
  await db.execute({sql:"INSERT INTO audit(at,action,entity_type,entity_id,diff) VALUES (?,'order.status','order',?,?)",args:[at('18:30','2026-11-04'),id(8),JSON.stringify({status:{from:'ready',to:'completed'}})]});
  assert.equal((await orders.listOrders(town,orderQuery.parse({view:'active'}))).rows.some(r=>r.id===id(8)),false);
- const closedYesterday=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-11-04',to:'2026-11-04'}));
+ const closedYesterday=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-11-04',to:'2026-11-04'}),undefined,{now});
  assert.ok(closedYesterday.rows.some(r=>r.id===id(8)));
- const last30=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-10-07',to:'2026-11-05'}));
+ const last30=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-10-07',to:'2026-11-05'}),undefined,{now});
  assert.ok(last30.rows.some(r=>r.id===id(8)));
- const placedWindowOnly=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-10-26',to:'2026-10-26'}));
+ const placedWindowOnly=await orders.listOrders(town,orderQuery.parse({view:'history',from:'2026-10-26',to:'2026-10-26'}),undefined,{now});
  assert.equal(placedWindowOnly.rows.some(r=>r.id===id(8)),false);
 });
 test('per-order timing stays blank when a stage was never recorded',()=>{

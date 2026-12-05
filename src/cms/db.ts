@@ -99,10 +99,16 @@ async function ensureOrderColumns() {
     "write",
   );
   // XXYYABC repeats on the same day next month, so the guest number cannot stay unique forever.
-  await db.batch([
-    "DROP INDEX IF EXISTS orders_branch_number",
-    "CREATE INDEX orders_branch_number ON orders(branch_id, order_number)",
-  ], "write");
+  // Migration 0003 created the index UNIQUE; rebuild it only when it is
+  // still unique (or missing), so a correct cold start does no write here.
+  const indexes = await db.execute(`PRAGMA index_list(orders)`);
+  const branchNumber = indexes.rows.find((row) => String(row.name) === "orders_branch_number");
+  if (!branchNumber || Number(branchNumber.unique) === 1) {
+    await db.batch([
+      "DROP INDEX IF EXISTS orders_branch_number",
+      "CREATE INDEX orders_branch_number ON orders(branch_id, order_number)",
+    ], "write");
+  }
 }
 
 export function initDb() {

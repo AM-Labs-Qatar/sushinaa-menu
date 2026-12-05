@@ -25,7 +25,15 @@ const menu = {
   ...baseMenu,
   branches: baseMenu.branches.map((branch) =>
     branch.slug === 'down-town'
-      ? { ...branch, orderingModes: withOrderingMode(branch.orderingModes ?? ['pickup'], 'staff', true) }
+      ? {
+          ...branch,
+          orderingModes: withOrderingMode(branch.orderingModes ?? ['pickup'], 'staff', true),
+          // Always open in this fixture. The test exercises amended printing,
+          // not opening hours, and the staff-create gate refuses a punch
+          // outside the branch's real hours. With real hours the suite fails
+          // whenever it runs while Down Town is closed (e.g. Friday morning).
+          hours: branch.hours.map(() => ({ open: 0, close: 1440 })),
+        }
       : branch,
   ),
 };

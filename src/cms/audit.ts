@@ -5,6 +5,11 @@ import type { MenuData } from "./schema";
 // transaction as the change they describe; triggers refuse edits and deletes.
 export const AUDIT_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT, label TEXT, diff TEXT, ip TEXT, user_agent TEXT)`,
+  // The hot order queries filter on entity_type + entity_id + action
+  // (operations timing and oldest_ready, order detail history); the `at`
+  // tail also serves history's ORDER BY at DESC, id DESC, since the rowid
+  // is in every index entry. Keep identical to db/migrations/0020.
+  `CREATE INDEX IF NOT EXISTS audit_order_status ON audit(entity_type, entity_id, action, at)`,
   `CREATE TRIGGER IF NOT EXISTS audit_append_only_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END`,
   `CREATE TRIGGER IF NOT EXISTS audit_append_only_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END`,
 ];
