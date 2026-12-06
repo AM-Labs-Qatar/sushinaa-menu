@@ -66,11 +66,28 @@ test('buildSadadLaunch posts to WebCheckout and omits EMAIL by default', () => {
 
 test('format helpers stay pure', () => {
   assert.equal(formatMajorAmount(199), '1.99');
+  assert.equal(formatMajorAmount(5670), '56.70');
+  assert.equal(formatMajorAmount(9810), '98.10');
   assert.equal(formatTxnDate(new Date(2026, 0, 2, 3, 4, 5)), '2026-01-02 03:04:05');
   assert.equal(majorToMinor('12.34'), 1234);
   assert.equal(fromTransactionStatus(3).outcome, 'paid');
   assert.equal(fromTransactionStatus(1).ourStatus, 'processing');
   assert.equal(fromRespCode('1').outcome, 'paid');
+});
+
+test('buildSadadLaunch always aligns single product line amount and quantity 1 with TXN_AMOUNT', () => {
+  const launch = buildSadadLaunch({
+    orderId: 'SU-5670',
+    amountMinor: 5670,
+    currency: 'QAR',
+    mobileDigits: '97455551234',
+    language: 'en',
+    line: { reference: 'SU-5670', amountMinor: 5670, quantity: 1 },
+    txnAt: new Date('2026-11-06T12:27:31'),
+  }, config);
+  assert.equal(launch.fields.TXN_AMOUNT, '56.70');
+  assert.equal(launch.fields['productdetail[0][amount]'], launch.fields.TXN_AMOUNT);
+  assert.equal(launch.fields['productdetail[0][quantity]'], '1');
 });
 
 test('callback verify accepts a correctly signed paid payload', () => {

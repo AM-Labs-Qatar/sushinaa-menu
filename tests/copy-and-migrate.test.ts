@@ -173,6 +173,9 @@ test("migration files cannot drop or rename, and the secret scan catches tokens"
     1,
   );
   assert.deepEqual(secretHits(".env.example", "CMS_DATABASE_AUTH_TOKEN=\"abcdefghijklm\""), []);
+  assert.deepEqual(secretHits("src/app/page.tsx", "process.env.NEXT_PUBLIC_SENTRY_DSN"), []);
+  assert.equal(secretHits("src/app/page.tsx", `process.env.${["NEXT_PUBLIC", "CMS_DATABASE_AUTH_TOKEN"].join("_")}`).length, 1);
+  assert.equal(secretHits("src/app/page.tsx", `process.env.${["NEXT_PUBLIC", "SENTRY_AUTH_TOKEN"].join("_")}`).length, 1);
 });
 
 test("catalog allowlist is menu+media; coupons and orders are never promote targets", () => {

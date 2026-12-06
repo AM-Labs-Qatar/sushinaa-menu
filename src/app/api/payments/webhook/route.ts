@@ -1,6 +1,5 @@
 import { applyVerifiedFact } from '@/ordering/payments';
-import { gateway, resolvePaymentProvider } from '@/ordering/payment-gateway/resolve';
-import { WEBHOOK_ACK } from '@/ordering/vendors/sadad';
+import { gateway, resolvePaymentProvider, webhookAck } from '@/ordering/payment-gateway/resolve';
 import { rateAllowed } from '@/ordering/rate-limit';
 import { auditContext } from '@/cms/audit';
 import { paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
@@ -8,7 +7,7 @@ import { paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ack = () => Response.json(WEBHOOK_ACK, { status: 200, headers: { 'Cache-Control': 'no-store' } });
+const ack = () => Response.json(webhookAck(), { status: 200, headers: { 'Cache-Control': 'no-store' } });
 
 /** Authoritative Sadad settlement for online-paid pickup orders. */
 export async function POST(request: Request) {
