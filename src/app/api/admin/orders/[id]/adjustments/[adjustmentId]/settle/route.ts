@@ -1,7 +1,7 @@
 import { auditContext } from '@/cms/audit';
 import { orderId } from '@/ordering/contracts';
 import { settleAdjustment } from '@/ordering/order-edits';
-import { requireStaff, reply, failure, jsonBody, writeAccess, OrderError } from '@/ordering/http';
+import { requireStaff, reply, failure, jsonBody, OrderError } from '@/ordering/http';
 import { rateAllowed } from '@/ordering/rate-limit';
 import { z } from 'zod';
 
@@ -15,7 +15,6 @@ export async function POST(
 ) {
   try {
     const staff = await requireStaff(request, 'orders');
-    writeAccess(request);
     await jsonBody(request);
     const ctx = auditContext(request, staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT', 429);

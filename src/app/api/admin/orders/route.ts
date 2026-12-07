@@ -4,7 +4,7 @@ import { orderQuery } from '@/ordering/contracts';
 import { listOrders } from '@/ordering/orders';
 import { createStaffOrder, staffCreateBody } from '@/ordering/staff-create';
 import { widenedBranchScope } from '@/ordering/supervisor-approval';
-import { requireStaff, reply, failure, jsonBody, writeAccess, OrderError } from '@/ordering/http';
+import { requireStaff, reply, failure, jsonBody, OrderError } from '@/ordering/http';
 import { rateAllowed } from '@/ordering/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +22,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const staff = await requireStaff(request, 'orders');
-    writeAccess(request);
     const ctx = auditContext(request, staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT', 429);
     const input = staffCreateBody.parse(await jsonBody(request));
