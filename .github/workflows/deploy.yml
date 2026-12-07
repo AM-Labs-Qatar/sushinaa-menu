@@ -92,11 +92,23 @@ jobs:
       - name: Install Vercel CLI
         run: npm i -g vercel@68.6.0
 
-      - name: Pull, build, and deploy
+      # Remote build: Vercel builds the deployment itself, like the Git-built
+      # deploys that run in bom1. Prebuilt uploads (--prebuilt) were observed
+      # running in sfo1/iad1/cdg1/dub1 despite vercel.json regions: ["bom1"].
+      - name: Deploy (remote build)
+        id: deploy
         env:
           VERCEL_PROJECT_ID: ${{ steps.project.outputs.project_id }}
         run: |
           set -euo pipefail
-          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-          vercel build --prod --token="$VERCEL_TOKEN"
-          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+          url="$(vercel deploy --prod --yes --token="$VERCEL_TOKEN")"
+          {
+            echo "url<<DEPLOY_URL_EOF"
+            echo "$url"
+            echo "DEPLOY_URL_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Print deployment URL
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+        run: 'echo "Deployment URL: $DEPLOYMENT_URL"'
