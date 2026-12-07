@@ -33,6 +33,8 @@ export type PaymentLogFields = {
   /** Safe order references from a payload (ORDERID / websiteRefNo / invoiceNumber). */
   websiteRefNo?: string;
   invoiceNumber?: string;
+  isTestMode?: string;
+  issandboxmode?: string;
 };
 
 function clip(value: string | undefined, max: number) {
@@ -40,6 +42,10 @@ function clip(value: string | undefined, max: number) {
   const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleaned) return undefined;
   return cleaned.length <= max ? cleaned : cleaned.slice(0, max);
+}
+
+export function loggedModeValue(value: string | undefined) {
+  return clip(value, 8);
 }
 
 /** Safe Sadad browser-callback fields for payment logs. */

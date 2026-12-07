@@ -1,4 +1,4 @@
-import { databaseHost, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
+import { databaseHost, isProductionDeployment, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
 
 export function allowFileFixture(argv = process.argv) {
   return argv.includes("--allow-file-fixture");
@@ -6,8 +6,15 @@ export function allowFileFixture(argv = process.argv) {
 
 /** Exits 1 before any database client exists. */
 export function assertDevDatabase(argv = process.argv) {
-  if (process.env.VERCEL_ENV === "production") {
-    console.error("Refusing to run: VERCEL_ENV is production.");
+  let production = false;
+  try {
+    production = isProductionDeployment();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Refusing to run.");
+    process.exit(1);
+  }
+  if (production) {
+    console.error("Refusing to run: APP_ENV is prod.");
     process.exit(1);
   }
   const url = process.env.CMS_DATABASE_URL || "";

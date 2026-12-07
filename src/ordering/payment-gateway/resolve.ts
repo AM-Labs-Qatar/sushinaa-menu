@@ -2,6 +2,7 @@ import type { HostedPaymentGateway } from './port';
 import { createMockGateway } from '@/ordering/vendors/mock/adapter';
 import { createSadadGateway, sadadConfigComplete } from '@/ordering/vendors/sadad';
 import { OrderingUnavailable } from '@/ordering/guard';
+import { isProductionDeployment } from '@/lib/deploy-env';
 
 export type PaymentProviderName = 'mock' | 'pay_at_pickup' | 'sadad';
 
@@ -18,7 +19,7 @@ export function resolvePaymentProvider(): PaymentProviderName {
     if (!sadadConfigComplete()) throw new OrderingUnavailable();
     return 'sadad';
   }
-  if (process.env.VERCEL_ENV === 'production') return 'pay_at_pickup';
+  if (isProductionDeployment()) return 'pay_at_pickup';
   if (sadadConfigComplete()) return 'sadad';
   return 'mock';
 }

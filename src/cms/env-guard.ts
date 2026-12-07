@@ -5,6 +5,7 @@ import {
   LIVE_DATABASE_HOST,
   touchesLiveDatabaseHost,
 } from "@/lib/deploy-env";
+import { appEnv, type AppEnv } from "@/lib/runtime-env";
 
 export type GuardMode = "report" | "enforce";
 
@@ -13,7 +14,7 @@ export function guardMode(): GuardMode {
 }
 
 export type GuardFacts = {
-  production: boolean;
+  appEnv: AppEnv;
   databaseUrl: string;
   paymentProvider: string | undefined;
   /** null when the env_marker table or row is absent. */
@@ -25,16 +26,21 @@ export function guardProblems(facts: GuardFacts): string[] {
   const host = databaseHost(facts.databaseUrl);
   const problems: string[] = [];
   const mock = facts.paymentProvider?.toLowerCase() === "mock";
-  if (facts.production) {
+  const file = facts.databaseUrl.startsWith("file:");
+  if (facts.appEnv === "prod") {
     if (host !== LIVE_DATABASE_HOST)
       problems.push("Production must use the live database hostname.");
     if (mock) problems.push("Production must not use a mock payment provider.");
-  } else {
-    if (host === LIVE_DATABASE_HOST || touchesLiveDatabaseHost(facts.databaseUrl))
-      problems.push("Non-production must not use the live database hostname.");
-    if (facts.marker !== "development")
-      problems.push("Non-production must have the development marker.");
+    return problems;
   }
+  if (host === LIVE_DATABASE_HOST || touchesLiveDatabaseHost(facts.databaseUrl))
+    problems.push("Non-production must not use the live database hostname.");
+  if (facts.marker !== "development")
+    problems.push("Non-production must have the development marker.");
+  if (facts.appEnv === "local" && !file)
+    problems.push("Local must use a file database.");
+  if (facts.appEnv === "dev" && file)
+    problems.push("Dev must use a remote database.");
   return problems;
 }
 
@@ -66,7 +72,7 @@ export function assertPaymentProviderAllowed() {
 export async function assertDatabaseAllowed(client: DbClient) {
   assertPaymentProviderAllowed();
   const problems = guardProblems({
-    production: isProductionDeployment(),
+    appEnv: appEnv(),
     databaseUrl: process.env.CMS_DATABASE_URL || "file:./data/menu.db",
     paymentProvider: process.env.PAYMENT_PROVIDER,
     marker: await readMarker(client),

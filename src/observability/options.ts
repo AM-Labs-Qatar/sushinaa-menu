@@ -1,13 +1,11 @@
 /**
  * Observability policy we own (env, sampling, PII, production gate).
  * Vendor adapters map these into SDK options; callers never see the SDK shape.
- *
- * Sentry is production-only: never local, never preview, never test-dev.
  */
 // Relative import: next.config loads this file outside the app path-alias graph.
-import { isProductionDeployment } from "../lib/deploy-env";
+import { appEnvOrNull, type AppEnv } from "../lib/runtime-env";
 
-/** Bridged into the client bundle by next.config (VERCEL_ENV is not public by default). */
+/** Bridged into the client bundle by next.config. APP_ENV is not public. */
 export const OBSERVABILITY_PRODUCTION_FLAG = "NEXT_PUBLIC_OBSERVABILITY_PRODUCTION";
 
 export function observabilityEnvironment() {
@@ -25,30 +23,24 @@ export function observabilityTracesSampleRate() {
 
 /**
  * Pure production gate. Prefer this in tests.
- * `vercelEnv === "production"` (server/build) or the bridged client flag.
  */
 export function observabilityProductionOnlyFor(input: {
-  vercelEnv: string | undefined;
+  appEnv: AppEnv | null;
   clientProductionFlag: string | undefined;
 }) {
-  return input.vercelEnv === "production" || input.clientProductionFlag === "1";
+  return input.appEnv === "prod" || input.clientProductionFlag === "1";
 }
 
-/**
- * True only on the Vercel Production deployment of sushinaa-menu.
- * Client builds read the public flag next.config sets from VERCEL_ENV.
- */
 export function observabilityProductionOnly() {
-  if (isProductionDeployment()) return true;
   return observabilityProductionOnlyFor({
-    vercelEnv: process.env.VERCEL_ENV,
+    appEnv: appEnvOrNull(),
     clientProductionFlag: process.env.NEXT_PUBLIC_OBSERVABILITY_PRODUCTION,
   });
 }
 
 export function observabilityEnabledFor(input: {
   dsn: string | undefined;
-  vercelEnv: string | undefined;
+  appEnv: AppEnv | null;
   clientProductionFlag: string | undefined;
 }) {
   return Boolean(input.dsn) && observabilityProductionOnlyFor(input);
@@ -57,7 +49,7 @@ export function observabilityEnabledFor(input: {
 export function observabilityEnabled() {
   return observabilityEnabledFor({
     dsn: observabilityDsn(),
-    vercelEnv: process.env.VERCEL_ENV,
+    appEnv: appEnvOrNull(),
     clientProductionFlag: process.env.NEXT_PUBLIC_OBSERVABILITY_PRODUCTION,
   });
 }

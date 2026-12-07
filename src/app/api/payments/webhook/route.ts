@@ -2,7 +2,7 @@ import { applyVerifiedFact } from '@/ordering/payments';
 import { gateway, resolvePaymentProvider, webhookAck } from '@/ordering/payment-gateway/resolve';
 import { rateAllowed } from '@/ordering/rate-limit';
 import { auditContext } from '@/cms/audit';
-import { paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
+import { loggedModeValue, paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,11 +32,13 @@ export async function POST(request: Request) {
     }
     const gatewayNote = sadadWebhookFields(asStrings);
     const orderHint = asStrings.websiteRefNo || undefined;
+    const isTestMode = loggedModeValue(asStrings.isTestMode);
     paymentLog('info', {
       event: 'webhook.received',
       fieldNames,
       orderId: orderHint,
       ...gatewayNote,
+      ...(isTestMode ? { isTestMode } : {}),
     });
 
     let fact;
