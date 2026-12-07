@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL, TENDER_POSITION_SQL } from '../src/ordering/schema';
+import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, CLOSED_AT_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PRINT_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL, TENDER_POSITION_SQL } from '../src/ordering/schema';
 import { AUDIT_SCHEMA } from '../src/cms/audit';
 
 import { LIVE_DATABASE_HOST } from '../src/lib/deploy-env';
@@ -65,6 +65,7 @@ test('order bootstrap and additive migration have identical SQL', () => {
   const auditIndex = AUDIT_SCHEMA.find((s) => s.startsWith('CREATE INDEX IF NOT EXISTS audit_order_status'));
   assert.ok(auditIndex);
   assert.equal(readFileSync('db/migrations/0020_audit_order_status.sql', 'utf8').trim(), `${auditIndex};`);
+  assert.deepEqual(statements('db/migrations/0021_order_closed_at.sql').slice(0, 2), CLOSED_AT_SQL);
 });
 
 test('mock gateway cannot be enabled in production', () => {

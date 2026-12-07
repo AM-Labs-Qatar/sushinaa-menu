@@ -181,7 +181,6 @@ const UNPAID_ONLINE_ORDER = `paid_at IS NULL AND status='placed' AND payment_met
 export async function releaseHeldCoupon(id: string, now = new Date()): Promise<Coupon> {
   await initDb();
   const at = now.toISOString();
-  const purgeAt = new Date(now.getTime() + 90 * 86400000).toISOString();
   return withWriteTransaction(async (tx) => {
     const current = await readWhere(tx, 'id=?', [id]);
     if (!current) throw new CouponError('NOT_FOUND');
@@ -194,8 +193,8 @@ export async function releaseHeldCoupon(id: string, now = new Date()): Promise<C
       const alreadyCancelled = order != null && order.paid_at == null && order.status === 'cancelled';
       if (order && !alreadyCancelled) {
         const cancelled = await tx.execute({
-          sql: `UPDATE orders SET status='cancelled', updated_at=?, purge_after=? WHERE id=? AND ${UNPAID_ONLINE_ORDER}`,
-          args: [at, purgeAt, current.heldOrderId],
+          sql: `UPDATE orders SET status='cancelled', updated_at=?, closed_at=COALESCE(closed_at, ?) WHERE id=? AND ${UNPAID_ONLINE_ORDER}`,
+          args: [at, at, current.heldOrderId],
         });
         if (Number(cancelled.rowsAffected) !== 1) throw new CouponError('CONFLICT');
         await tx.execute(cancelOpenAttemptsStatement(current.heldOrderId, at));

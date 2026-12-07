@@ -17,6 +17,7 @@ export const ORDER_SCHEMA = [
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, purge_after TEXT,
   UNIQUE(session_hash, idempotency_key)
 )`,
+  // purge_after is unused; do not drop (check-migrations bans DROP). Retention uses closed_at.
   `CREATE INDEX IF NOT EXISTS orders_created ON orders(created_at DESC, id DESC)`,
   `CREATE TABLE IF NOT EXISTS payment_attempts (id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), provider TEXT NOT NULL, reference TEXT UNIQUE, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS order_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), provider_event TEXT UNIQUE, type TEXT NOT NULL, created_at TEXT NOT NULL)`,
@@ -132,6 +133,12 @@ export const ORDER_VOID_SQL = [
   `ALTER TABLE orders ADD COLUMN voided_at TEXT`,
   `ALTER TABLE orders ADD COLUMN void_reason TEXT`,
   `ALTER TABLE orders ADD COLUMN void_note TEXT`,
+];
+
+/** Keep identical to db/migrations/0021_order_closed_at.sql (ALTER + index only). */
+export const CLOSED_AT_SQL = [
+  `ALTER TABLE orders ADD COLUMN closed_at TEXT`,
+  `CREATE INDEX IF NOT EXISTS orders_closed_phone ON orders(closed_at) WHERE customer_phone IS NOT NULL`,
 ];
 
 /** Keep identical to db/migrations/0015_supervisor_pin.sql. */

@@ -34,8 +34,8 @@ export function voidOrderStatements(
   const at = new Date().toISOString();
   return [
     {
-      sql: `UPDATE orders SET voided_at=?, void_reason=?, void_note=? WHERE id=? AND ${branchSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED} AND status<>'cancelled'`,
-      args: [at, reason, note || null, orderId, ...branchArgs] as (string | number | null)[],
+      sql: `UPDATE orders SET voided_at=?, void_reason=?, void_note=?, closed_at=COALESCE(closed_at, ?) WHERE id=? AND ${branchSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED} AND status<>'cancelled'`,
+      args: [at, reason, note || null, at, orderId, ...branchArgs] as (string | number | null)[],
     },
     afterChange(
       auditInsert(ctx, {

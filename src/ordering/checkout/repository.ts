@@ -137,13 +137,12 @@ export async function persistPendingOrder(
       args: [sessionHash],
     })).rows;
     if (stale.length) {
-      const purgeAfter = new Date(Date.parse(now) + 90 * 86400000).toISOString();
       for (const row of stale) {
         const staleId = String(row.id);
         await tx.execute({
-          sql: `UPDATE orders SET status='cancelled', updated_at=?, purge_after=?
+          sql: `UPDATE orders SET status='cancelled', updated_at=?, closed_at=COALESCE(closed_at, ?)
             WHERE id=? AND paid_at IS NULL AND status='placed' AND payment_method IN ('sadad','mock')`,
-          args: [now, purgeAfter, staleId],
+          args: [now, now, staleId],
         });
         await tx.execute(cancelOpenAttemptsStatement(staleId, now));
         await tx.execute({
