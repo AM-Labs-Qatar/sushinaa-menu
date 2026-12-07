@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DbRow } from '@/cms/sql';
 import { db } from '@/cms/db';
+import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { initOrders } from './checkout/repository';
 import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
@@ -60,9 +61,7 @@ export async function claimPrint(scope: BranchScope, id: string, mode: PrintClai
 export async function confirmPrint(scope: BranchScope, id: string, claimId: string, ctx: AuditContext, now = new Date()) {
   await initOrders();
   const branch = branchClause(scope);
-  const tx = await db.transaction('write');
-  let committed = false;
-  try {
+  return withWriteTransaction(async (tx) => {
     const row = (await tx.execute({
       sql: `SELECT printed_at, print_count FROM orders WHERE id=? AND ${branch.sql} AND print_claim_id=?`,
       args: [id, ...branch.args, claimId],
@@ -84,13 +83,8 @@ export async function confirmPrint(scope: BranchScope, id: string, claimId: stri
       })),
     ]);
     if (result[0].rowsAffected !== 1) throw new OrderError('STALE_CLAIM', 409);
-    await tx.commit();
-    committed = true;
     return { count, reprint };
-  } finally {
-    if (!committed) await tx.rollback().catch(() => undefined);
-    tx.close();
-  }
+  });
 }
 
 export async function loadTicket(scope: BranchScope, id: string): Promise<DbRow> {

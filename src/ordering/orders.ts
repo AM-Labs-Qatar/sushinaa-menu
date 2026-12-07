@@ -15,11 +15,11 @@ import { branchClause, type BranchScope } from './scope';
 import { operationScope } from './operations-calendar';
 import { counterSettlementStatements, mockProvider, settlePayment } from './payments';
 import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
-import { counterTenderSettlementStatements } from './counter-tender-settle';
+import { counterTenderSettlementStatements, orderTenders } from './counter-tender-settle';
 import { releaseCouponStatement } from './coupons/repository';
 import { consumeSupervisorApproval } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS } from './config';
-import { afterChange } from './write';
+import { afterChange, throwStaleOrNotFound } from './write';
 import { CMS_KITCHEN, IS_VOIDED, NOT_VOIDED } from './visibility';
 import { isOrderSurface, ORDER_SURFACE_PICKUP } from './surface';
 import { clampHistoryFrom, historyLatestDate } from './history-window';
@@ -55,16 +55,6 @@ export async function orderEditMeta(orderId: string) {
   return { edits, owedBackMinor: Number(owed?.n ?? 0), adjustments };
 }
 
-export async function orderTenders(orderId: string) {
-  return (await db.execute({
-    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY position, created_at, id',
-    args: [orderId],
-  })).rows.map((row) => ({
-    kind: String(row.kind) as 'cash' | 'card',
-    amountMinor: Number(row.amount_minor),
-    ...(typeof row.card_last4 === 'string' && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
-  }));
-}
 const printableSql = statusInSql(printableStatuses);
 const activePrintableSql = statusInSql(activePrintableStatuses);
 /** Last kitchen status change; falls back to paid/created for rows without audit. */
@@ -318,10 +308,7 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
     ...(input.to === 'cancelled' ? [releaseCouponStatement(id, at)] : []),
   ], 'write');
-  if (result[0].rowsAffected !== 1) {
-    const visible = (await db.execute({ sql: `SELECT id FROM orders WHERE id=? AND ${branch.sql}`, args: [id, ...branch.args] })).rows[0];
-    throw new OrderError(visible ? 'STALE_STATUS' : 'NOT_FOUND', visible ? 409 : 404);
-  }
+  if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);
 }
 
 export async function payMock(id: string, session: string | null, now = new Date()) {

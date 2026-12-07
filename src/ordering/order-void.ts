@@ -8,7 +8,7 @@ import type { VoidOrderInput, VoidReasonCode } from "./contracts";
 import { voidNeedsRefundAttestation, voidReasonCodes } from "./contracts";
 import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
-import { afterChange } from "./write";
+import { afterChange, throwStaleOrNotFound } from "./write";
 import { releaseCouponStatement } from "./coupons/repository";
 
 export type { VoidOrderInput, VoidReasonCode } from "./contracts";
@@ -92,13 +92,5 @@ export async function voidOrder(
     voidOrderStatements(id, reason, note, refundHandled, ctx, branch.sql, branch.args),
     "write",
   );
-  if (result[0].rowsAffected !== 1) {
-    const visible = (
-      await db.execute({
-        sql: `SELECT id FROM orders WHERE id=? AND ${branch.sql}`,
-        args: [id, ...branch.args],
-      })
-    ).rows[0];
-    throw new OrderError(visible ? "STALE_STATUS" : "NOT_FOUND", visible ? 409 : 404);
-  }
+  if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);
 }

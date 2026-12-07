@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db, initDb } from '@/cms/db';
+import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { hashPassword } from '@/cms/passwords';
 import type { Role } from '@/cms/permissions';
@@ -114,9 +115,7 @@ export async function changeStaff(actor: StaffPrincipal, userId: string, input: 
   if (input.password) diff.password = { from: 'set', to: 'reset' };
   if ((disabledAt == null) !== (current.disabled_at == null)) diff.disabled = { from: current.disabled_at != null, to: disabledAt != null };
   const now = new Date().toISOString();
-  const tx = await db.transaction('write');
-  let committed = false;
-  try {
+  await withWriteTransaction(async (tx) => {
     const updated = await tx.execute({
       sql: `UPDATE staff_users SET role=?, branch_id=?, password_hash=COALESCE(?, password_hash), disabled_at=?, auth_version=auth_version+1, updated_at=? WHERE id=?`,
       args: [role, branchId, passwordHash, disabledAt, now, userId],
@@ -124,10 +123,5 @@ export async function changeStaff(actor: StaffPrincipal, userId: string, input: 
     if (updated.rowsAffected !== 1) throw new OrderError('NOT_FOUND', 404);
     await tx.execute({ sql: 'DELETE FROM staff_sessions WHERE user_id=?', args: [userId] });
     await tx.execute(auditInsert(ctx, { action: 'user.changed', entityType: 'user', entityId: userId, diff }));
-    await tx.commit();
-    committed = true;
-  } finally {
-    if (!committed) await tx.rollback().catch(() => undefined);
-    tx.close();
-  }
+  });
 }
