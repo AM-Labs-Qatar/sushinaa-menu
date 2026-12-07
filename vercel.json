@@ -1,5 +1,8 @@
 {
   "regions": ["bom1"],
+  "git": {
+    "deploymentEnabled": false
+  },
   "crons": [
     {
       "path": "/api/cron/purge-orders",

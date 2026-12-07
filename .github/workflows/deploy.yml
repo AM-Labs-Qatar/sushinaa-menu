@@ -1,0 +1,65 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to deploy
+        required: true
+        default: dev
+        type: choice
+        options:
+          - dev
+          - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Trigger Vercel Deploy Hook
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel Deploy Hook
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TARGET: ${{ inputs.target }}
+          HOOK_DEV: ${{ secrets.VERCEL_DEPLOY_HOOK_DEV }}
+          HOOK_MAIN: ${{ secrets.VERCEL_DEPLOY_HOOK_MAIN }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET="$INPUT_TARGET"
+          else
+            TARGET="$REF_NAME"
+          fi
+
+          if [ "$TARGET" = "main" ]; then
+            HOOK_URL="$HOOK_MAIN"
+            SECRET_NAME="VERCEL_DEPLOY_HOOK_MAIN"
+          elif [ "$TARGET" = "dev" ]; then
+            HOOK_URL="$HOOK_DEV"
+            SECRET_NAME="VERCEL_DEPLOY_HOOK_DEV"
+          else
+            echo "Unsupported deploy target: $TARGET"
+            exit 1
+          fi
+
+          if [ -z "$HOOK_URL" ]; then
+            echo "Missing GitHub Actions secret $SECRET_NAME for target '$TARGET'."
+            echo "Create the Vercel Deploy Hook under amlabsqatar and add $SECRET_NAME in repository Secrets."
+            exit 1
+          fi
+
+          echo "Triggering Vercel Deploy Hook for '$TARGET'..."
+          curl --silent --show-error --fail-with-body -X POST "$HOOK_URL"
+          echo ""
