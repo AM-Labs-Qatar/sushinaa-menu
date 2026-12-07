@@ -3,7 +3,7 @@ import { applyVerifiedFact } from '@/ordering/payments';
 import { gateway, resolvePaymentProvider } from '@/ordering/payment-gateway/resolve';
 import { BRANCHES } from '@/branches/branches';
 import { initOrders } from '@/ordering/checkout/repository';
-import { callbackHost, paymentLog, sadadCallbackFields } from '@/ordering/payment-log';
+import { callbackHost, loggedModeValue, paymentLog, sadadCallbackFields } from '@/ordering/payment-log';
 import { callbackReturnKind } from '@/ordering/payment-return';
 
 export const runtime = 'nodejs';
@@ -78,6 +78,7 @@ async function handleCallback(request: Request, method: 'GET' | 'POST') {
     const body = await parseBody(request);
     const contentType = request.headers.get('content-type') || '';
     const gatewayNote = sadadCallbackFields(body);
+    const issandboxmode = loggedModeValue(body.issandboxmode);
     paymentLog('info', {
       event: 'callback.received',
       fieldNames: Object.keys(body).sort(),
@@ -86,6 +87,7 @@ async function handleCallback(request: Request, method: 'GET' | 'POST') {
       reason: contentType ? `content-type:${contentType.split(';')[0]}` : 'content-type:missing',
       hasChecksum: Boolean(body.checksumhash),
       ...gatewayNote,
+      ...(issandboxmode ? { issandboxmode } : {}),
     });
 
     let fact;

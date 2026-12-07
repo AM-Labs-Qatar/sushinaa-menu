@@ -11,7 +11,7 @@ test("DSN alone does not enable observability outside production", () => {
   assert.equal(
     observabilityEnabledFor({
       dsn: "https://example@o0.ingest.sentry.io/0",
-      vercelEnv: undefined,
+      appEnv: null,
       clientProductionFlag: undefined,
     }),
     false,
@@ -19,14 +19,14 @@ test("DSN alone does not enable observability outside production", () => {
   assert.equal(
     observabilityEnabledFor({
       dsn: "https://example@o0.ingest.sentry.io/0",
-      vercelEnv: "preview",
+      appEnv: "dev",
       clientProductionFlag: undefined,
     }),
     false,
   );
   assert.equal(
     observabilityProductionOnlyFor({
-      vercelEnv: "preview",
+      appEnv: "dev",
       clientProductionFlag: undefined,
     }),
     false,
@@ -36,7 +36,7 @@ test("DSN alone does not enable observability outside production", () => {
 test("production gate requires both production and a DSN", () => {
   assert.equal(
     observabilityProductionOnlyFor({
-      vercelEnv: "production",
+      appEnv: "prod",
       clientProductionFlag: undefined,
     }),
     true,
@@ -44,7 +44,7 @@ test("production gate requires both production and a DSN", () => {
   assert.equal(
     observabilityEnabledFor({
       dsn: undefined,
-      vercelEnv: "production",
+      appEnv: "prod",
       clientProductionFlag: undefined,
     }),
     false,
@@ -52,7 +52,7 @@ test("production gate requires both production and a DSN", () => {
   assert.equal(
     observabilityEnabledFor({
       dsn: "https://example@o0.ingest.sentry.io/0",
-      vercelEnv: "production",
+      appEnv: "prod",
       clientProductionFlag: undefined,
     }),
     true,
@@ -60,7 +60,7 @@ test("production gate requires both production and a DSN", () => {
   assert.equal(
     observabilityEnabledFor({
       dsn: "https://example@o0.ingest.sentry.io/0",
-      vercelEnv: undefined,
+      appEnv: null,
       clientProductionFlag: "1",
     }),
     true,
@@ -68,7 +68,7 @@ test("production gate requires both production and a DSN", () => {
   assert.equal(
     observabilityEnabledFor({
       dsn: "https://example@o0.ingest.sentry.io/0",
-      vercelEnv: undefined,
+      appEnv: null,
       clientProductionFlag: "0",
     }),
     false,
@@ -77,7 +77,11 @@ test("production gate requires both production and a DSN", () => {
 
 test("withObservabilityConfig bridges non-production flag as 0 and keeps other fields intact", () => {
   const prevVercelEnv = process.env.VERCEL_ENV;
-  process.env.VERCEL_ENV = "preview";
+  const prevAppEnv = process.env.APP_ENV;
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  process.env.VERCEL_ENV = "production";
+  process.env.APP_ENV = "dev";
   try {
     const input: { poweredByHeader: boolean; env: Record<string, string | undefined> } = {
       poweredByHeader: false,
@@ -90,5 +94,9 @@ test("withObservabilityConfig bridges non-production flag as 0 and keeps other f
   } finally {
     if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = prevVercelEnv;
+    if (prevAppEnv === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = prevAppEnv;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
   }
 });

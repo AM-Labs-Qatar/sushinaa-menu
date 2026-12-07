@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { isProductionDeployment } from "./src/lib/deploy-env";
+import { appEnvOrNull } from "./src/lib/runtime-env";
 import { withObservabilityConfig } from "./src/observability/build";
 
 const isDev = process.env.NODE_ENV !== "production";
@@ -26,7 +26,7 @@ const csp = [
 ].join("; ");
 
 const securityHeaders = [
-  ...(isProductionDeployment()
+  ...(appEnvOrNull() === "prod"
     ? []
     : [{ key: "X-Robots-Tag", value: "noindex, nofollow" }]),
   // Never HSTS on local HTTP — Safari caches it and then upgrades CSS/JS to

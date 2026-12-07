@@ -77,6 +77,6 @@ test('mock gateway cannot be enabled in production', () => {
     const response = await route.POST(new Request('http://localhost/api/orders/x/mock-pay', {method:'POST'}), {params:Promise.resolve({id:'x'})});
     assert.equal(response.status,404);
   })().catch(e => { console.error(e); process.exit(1); })`, {
-    VERCEL_ENV: 'production', PAYMENT_PROVIDER: 'mock', CMS_DATABASE_URL: 'file:/tmp/unused-mock-guard.db',
+    VERCEL: '1', VERCEL_ENV: 'production', APP_ENV: 'prod', PAYMENT_PROVIDER: 'mock', CMS_DATABASE_URL: 'file:/tmp/unused-mock-guard.db',
   });
 });

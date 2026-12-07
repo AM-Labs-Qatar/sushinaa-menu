@@ -47,11 +47,13 @@ test('dev name scripts refuse the live host, a production env and a database wit
 
     const missing = join(dir, 'missing.db');
     const production = run('scripts/dev-strip-dish-marker.ts', ['--allow-file-fixture'], {
+      VERCEL: '',
       VERCEL_ENV: 'production',
+      APP_ENV: 'prod',
       CMS_DATABASE_URL: `file:${missing}`,
     });
     assert.equal(production.status, 1, production.stderr);
-    assert.match(production.stderr, /production/);
+    assert.match(production.stderr, /APP_ENV is prod/);
     assert.equal(existsSync(missing), false);
 
     const unmarked = run('scripts/check-dev-dish-names.ts', ['--allow-file-fixture'], {

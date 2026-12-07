@@ -1,10 +1,11 @@
+import { appEnv } from "./runtime-env";
+
 /** Live Turso hostname. Hostnames are not secrets. Production must use this host. */
 export const LIVE_DATABASE_HOST =
   "sushinaa-cms-amlabsqatar.aws-ap-south-1.turso.io";
 
-/** True only for the Vercel production deployment. Local and preview are not production. */
 export function isProductionDeployment() {
-  return process.env.VERCEL_ENV === "production";
+  return appEnv() === "prod";
 }
 
 function stripTrailingDots(host: string) {

@@ -1,18 +1,16 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 // Relative imports: next.config loads this file outside the app path-alias graph.
-import { isProductionDeployment } from "../../../lib/deploy-env";
+import { appEnvOrNull } from "../../../lib/runtime-env";
 import { OBSERVABILITY_PRODUCTION_FLAG } from "../../options";
 import { SENTRY_ORG, SENTRY_PROJECT } from "./project";
 
 /**
  * Source-map / build wiring for Sentry and client production-gate bridging.
- * Outside Vercel Production, still stamps `NEXT_PUBLIC_OBSERVABILITY_PRODUCTION=0`
- * and skips uploading source maps or wrapping build plugins.
  */
 export function withObservabilityConfig<C extends { env?: Record<string, string | undefined> }>(
   nextConfig: C,
 ): C {
-  const production = isProductionDeployment();
+  const production = appEnvOrNull() === "prod";
   const bridged = {
     ...nextConfig,
     env: {

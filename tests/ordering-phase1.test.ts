@@ -572,7 +572,7 @@ test('CMS sign-in on a guarded database writes no staff rows', () => {
   })().catch((error) => { console.error(error); process.exit(1); })`], {
     encoding: 'utf8', timeout: 20000,
     env: {
-      ...process.env, VERCEL: '1', VERCEL_ENV: 'preview', CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report',
+      ...process.env, VERCEL: '1', VERCEL_ENV: 'preview', APP_ENV: 'dev', CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report',
       CMS_ADMIN_USERNAME: 'admin', CMS_ADMIN_PASSWORD: 'password',
       CMS_DATABASE_URL: `libsql://${LIVE_DATABASE_HOST}`,
     },
