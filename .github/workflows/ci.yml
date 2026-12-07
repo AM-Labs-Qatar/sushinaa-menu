@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches:
+      - dev
+      - main
 
 permissions:
   contents: read
@@ -150,3 +154,25 @@ jobs:
           fi
           echo "Playwright required but did not succeed ($BROWSER_RESULT)"
           exit 1
+
+  deploy-test-dev:
+    name: deploy-test-dev
+    needs: [check, browser-result]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      project_id: ${{ vars.VERCEL_PROJECT_ID_TEST_DEV }}
+      concurrency_group: deploy-test-dev
+    secrets:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+  deploy-sushinaa-menu:
+    name: deploy-sushinaa-menu
+    needs: [check, browser-result]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      project_id: ${{ vars.VERCEL_PROJECT_ID_PROD }}
+      concurrency_group: deploy-sushinaa-menu
+    secrets:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

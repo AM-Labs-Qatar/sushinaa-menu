@@ -1,14 +1,25 @@
+# Reusable CLI deploy + manual branch-head redeploy (skips the CI gate).
+# Push deploys are triggered from CI after check and browser-result succeed.
 name: Deploy
 
 on:
-  push:
-    branches:
-      - dev
-      - main
+  workflow_call:
+    inputs:
+      project_id:
+        description: Vercel project id to deploy
+        required: true
+        type: string
+      concurrency_group:
+        description: Concurrency group name (deploy-test-dev or deploy-sushinaa-menu)
+        required: true
+        type: string
+    secrets:
+      VERCEL_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
       target:
-        description: Environment to deploy
+        description: Environment to deploy (skips CI gate)
         required: true
         default: dev
         type: choice
@@ -19,47 +30,71 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
-    name: Trigger Vercel Deploy Hook
+    name: Deploy
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ inputs.concurrency_group || (inputs.target == 'main' && 'deploy-sushinaa-menu' || 'deploy-test-dev') }}
+      cancel-in-progress: false
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
-      - name: Trigger Vercel Deploy Hook
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve Vercel project
+        id: project
         env:
           EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TARGET: ${{ inputs.target }}
-          HOOK_DEV: ${{ secrets.VERCEL_DEPLOY_HOOK_DEV }}
-          HOOK_MAIN: ${{ secrets.VERCEL_DEPLOY_HOOK_MAIN }}
+          DISPATCH_TARGET: ${{ inputs.target }}
+          CALL_PROJECT_ID: ${{ inputs.project_id }}
+          ID_TEST_DEV: ${{ vars.VERCEL_PROJECT_ID_TEST_DEV }}
+          ID_PROD: ${{ vars.VERCEL_PROJECT_ID_PROD }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            TARGET="$INPUT_TARGET"
+            if [ "$DISPATCH_TARGET" = "main" ]; then
+              PROJECT_ID="$ID_PROD"
+            elif [ "$DISPATCH_TARGET" = "dev" ]; then
+              PROJECT_ID="$ID_TEST_DEV"
+            else
+              echo "Unsupported deploy target: $DISPATCH_TARGET"
+              exit 1
+            fi
           else
-            TARGET="$REF_NAME"
+            PROJECT_ID="$CALL_PROJECT_ID"
           fi
 
-          if [ "$TARGET" = "main" ]; then
-            HOOK_URL="$HOOK_MAIN"
-            SECRET_NAME="VERCEL_DEPLOY_HOOK_MAIN"
-          elif [ "$TARGET" = "dev" ]; then
-            HOOK_URL="$HOOK_DEV"
-            SECRET_NAME="VERCEL_DEPLOY_HOOK_DEV"
-          else
-            echo "Unsupported deploy target: $TARGET"
+          if [ -z "${PROJECT_ID:-}" ]; then
+            echo "Missing Vercel project id for this target."
+            echo "Set repository variable VERCEL_PROJECT_ID_TEST_DEV (dev) or VERCEL_PROJECT_ID_PROD (main)."
             exit 1
           fi
-
-          if [ -z "$HOOK_URL" ]; then
-            echo "Missing GitHub Actions secret $SECRET_NAME for target '$TARGET'."
-            echo "Create the Vercel Deploy Hook under amlabsqatar and add $SECRET_NAME in repository Secrets."
+          if [ -z "${VERCEL_ORG_ID:-}" ]; then
+            echo "Missing repository variable VERCEL_ORG_ID."
             exit 1
           fi
+          if [ -z "${VERCEL_TOKEN:-}" ]; then
+            echo "Missing repository secret VERCEL_TOKEN."
+            exit 1
+          fi
+          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
 
-          echo "Triggering Vercel Deploy Hook for '$TARGET'..."
-          curl --silent --show-error --fail-with-body -X POST "$HOOK_URL"
-          echo ""
+      - name: Install Vercel CLI
+        run: npm i -g vercel@68.6.0
+
+      - name: Pull, build, and deploy
+        env:
+          VERCEL_PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
