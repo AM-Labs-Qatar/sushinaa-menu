@@ -8,6 +8,7 @@ import type { CheckoutIntent, CheckoutLaunch } from '@/ordering/payment-gateway/
 export function createMockGateway(): HostedPaymentGateway {
   return {
     name: 'mock',
+    webhookAck: { status: 'success' },
     begin(intent: CheckoutIntent): Promise<CheckoutLaunch> {
       return Promise.resolve({
         action: `/api/orders/${intent.orderId}/mock-pay`,

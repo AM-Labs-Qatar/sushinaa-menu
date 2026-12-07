@@ -28,3 +28,7 @@ export function gateway(): HostedPaymentGateway {
   if (name === 'sadad') return createSadadGateway();
   return createMockGateway();
 }
+
+export function webhookAck(): Record<string, unknown> {
+  return resolvePaymentProvider() === 'sadad' ? gateway().webhookAck : { status: 'success' };
+}
