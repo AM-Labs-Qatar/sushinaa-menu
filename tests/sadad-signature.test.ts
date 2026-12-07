@@ -15,6 +15,7 @@ const config: SadadConfig = {
   publicOrigin: 'https://example.test',
   website: 'example.test',
   callbackUrl: 'https://example.test/api/payments/callback',
+  mode: 'test',
 };
 
 test('signature is secret + alphabetically sorted field values, excluding productdetail and signature', () => {
@@ -96,6 +97,7 @@ test('callback verify accepts a correctly signed paid payload', () => {
     TXNAMOUNT: '10.00',
     RESPCODE: '1',
     transaction_number: 'txn-9',
+    issandboxmode: '1',
   };
   body.checksumhash = sadadSignature(secret, body);
   const fact = verifySadadCallback(body, config);
@@ -118,6 +120,7 @@ test('webhook verify rejects a bad checksum and maps status 3 to paid', () => {
     txnAmount: '5.00',
     transactionStatus: '3',
     transactionNumber: 'w-1',
+    isTestMode: '1',
   };
   body.checksumhash = sadadSignature(secret, body);
   const fact = verifySadadWebhook(body, config);
@@ -135,6 +138,7 @@ test('webhook verify includes invoiceNumber in the signed field set', () => {
     transactionStatus: '3',
     transactionNumber: 'w-inv',
     invoiceNumber: 'INV-FAKE-1',
+    isTestMode: '1',
   };
   body.checksumhash = sadadSignature(secret, body);
   const fact = verifySadadWebhook(body, config);

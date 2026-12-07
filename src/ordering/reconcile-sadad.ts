@@ -1,4 +1,5 @@
 import { db } from '@/cms/db';
+import { assertRuntimeIdentity } from '@/cms/env-guard';
 import { auditInsert } from '@/cms/audit';
 import { initOrders } from './checkout/repository';
 import { afterChange } from './write';
@@ -266,6 +267,7 @@ export async function reconcileOneSadadOrder(
 }
 
 export async function runSadadReconcile(options: ReconcileSadadOptions = {}) {
+  await assertRuntimeIdentity();
   const now = options.now ?? new Date();
   const batchSize = options.batchSize ?? 25;
   const deadlineMs = options.deadlineMs ?? 20_000;

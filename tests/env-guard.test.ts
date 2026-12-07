@@ -4,249 +4,471 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createClient, type Client } from "@libsql/client";
-import { assertDatabaseAllowed, guardProblems } from "../src/cms/env-guard";
-import { LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
-import type { AppEnv } from "../src/lib/runtime-env";
+import { createClient } from "@libsql/client";
+import {
+  assertRuntimeIdentity,
+  evaluateRuntimeIdentity,
+  resetRuntimeIdentityCacheForTests,
+} from "../src/cms/env-guard";
+import { sadadKeyFingerprint } from "../src/lib/deploy-env";
+import { markEnv, MarkEnvRefused } from "../scripts/mark-env";
+import { markTestDb, migrateTestDb, prepareTestDb } from "./helpers/test-db";
 
-const live = `libsql://${LIVE_DATABASE_HOST}`;
+const LIVE_KEY = "sadad-live-secret-fixture-alpha";
+const TEST_KEY = "sadad-test-secret-fixture-beta";
+const OTHER_KEY = "sadad-other-secret-fixture-gamma";
+const LIVE_FP = sadadKeyFingerprint(LIVE_KEY);
+const TEST_FP = sadadKeyFingerprint(TEST_KEY);
 
-test("report and enforce agree on what is safe", () => {
-  assert.deepEqual(
-    guardProblems({
-      appEnv: "prod",
-      databaseUrl: live,
-      paymentProvider: undefined,
-      marker: null,
-    }),
-    [],
-  );
-  assert.deepEqual(
-    guardProblems({
-      appEnv: "prod",
-      databaseUrl: "file:./data/menu.db",
-      paymentProvider: "mock",
-      marker: null,
-    }),
-    [
-      "Production must use the live database hostname.",
-      "Production must not use a mock payment provider.",
-    ],
-  );
-  assert.deepEqual(
-    guardProblems({
-      appEnv: "dev",
-      databaseUrl: live,
-      paymentProvider: "mock",
-      marker: "development",
-    }),
-    ["Non-production must not use the live database hostname."],
-  );
-  assert.deepEqual(
-    guardProblems({
-      appEnv: "dev",
-      databaseUrl: "libsql://sushinaa-cms-dev.aws-ap-south-1.turso.io",
-      paymentProvider: "mock",
-      marker: "development",
-    }),
-    [],
-  );
-  assert.deepEqual(
-    guardProblems({
-      appEnv: "local",
-      databaseUrl: "file:/tmp/menu.db",
-      paymentProvider: undefined,
-      marker: null,
-    }),
-    ["Non-production must have the development marker."],
-  );
-});
+type MatrixAppEnv = "prod" | "dev" | "local" | "unset-on-Vercel";
+type MatrixMarker = "production" | "development" | "missing";
+type MatrixSadadMode = "live" | "test" | "missing";
+type MatrixFp = "matches_key_fp" | "matches_peer_fp" | "matches_neither" | "key_fp_equals_peer_fp" | "peer_missing";
+type MatrixProvider = "sadad" | "mock" | "pay_at_pickup";
 
-const devRemote = "libsql://sushinaa-cms-dev.aws-ap-south-1.turso.io";
-const otherRemote = "libsql://sushinaa-cms-other.aws-ap-south-1.turso.io";
+function isComboAllowed(
+  envKind: MatrixAppEnv,
+  markerKind: MatrixMarker,
+  sadadMode: MatrixSadadMode,
+  fpKind: MatrixFp,
+  provider: MatrixProvider,
+) {
+  if (envKind === "unset-on-Vercel") return false;
+  if (fpKind === "key_fp_equals_peer_fp" || fpKind === "peer_missing") return false;
+  if (fpKind !== "matches_key_fp") return false;
 
-type DbKind = "live" | "dev-remote" | "remote-unmarked" | "file";
-
-function allows(env: AppEnv, kind: DbKind) {
-  return (env === "prod" && kind === "live")
-    || (env === "dev" && kind === "dev-remote")
-    || (env === "local" && kind === "file");
-}
-
-async function markerClient(marked: boolean) {
-  const dir = mkdtempSync(join(tmpdir(), "sushinaa-guard-matrix-"));
-  const url = `file:${dir}/menu.db`;
-  const client = createClient({ url });
-  if (marked) {
-    await client.execute(
-      "CREATE TABLE env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL)",
+  if (envKind === "prod") {
+    return (
+      markerKind === "production" &&
+      sadadMode === "live" &&
+      (provider === "sadad" || provider === "pay_at_pickup")
     );
-    await client.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'development')");
   }
-  return { dir, url, client };
+  if (envKind === "dev") {
+    return markerKind === "development" && sadadMode === "test";
+  }
+  // local
+  if (markerKind !== "development") return false;
+  if (provider === "sadad") return sadadMode === "test";
+  return sadadMode === "test" || sadadMode === "missing";
 }
 
-test("APP_ENV and the database must match, and VERCEL_ENV does not decide", async () => {
-  const marked = await markerClient(true);
-  const unmarked = await markerClient(false);
-  const keys = [
-    "VERCEL",
-    "VERCEL_ENV",
-    "APP_ENV",
-    "CMS_ENV_GUARD",
-    "CMS_DATABASE_URL",
-    "CMS_DATABASE_AUTH_TOKEN",
-    "PAYMENT_PROVIDER",
-  ] as const;
-  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-  const cases: { kind: DbKind; url: string; client: Client; marker: string | null }[] = [
-    { kind: "live", url: live, client: unmarked.client, marker: null },
-    { kind: "dev-remote", url: devRemote, client: marked.client, marker: "development" },
-    { kind: "remote-unmarked", url: otherRemote, client: unmarked.client, marker: null },
-    { kind: "file", url: marked.url, client: marked.client, marker: "development" },
+test("full identity matrix enforces APP_ENV x marker x SADAD_MODE x fingerprint x provider against file: DBs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sn-identity-matrix-"));
+  const dbPath = join(dir, "matrix.db");
+  const dbUrl = `file:${dbPath}`;
+  await migrateTestDb(dbUrl);
+  const client = createClient({ url: dbUrl });
+
+  const envKinds: MatrixAppEnv[] = ["prod", "dev", "local", "unset-on-Vercel"];
+  const markerKinds: MatrixMarker[] = ["production", "development", "missing"];
+  const sadadModes: MatrixSadadMode[] = ["live", "test", "missing"];
+  const fpKinds: MatrixFp[] = [
+    "matches_key_fp",
+    "matches_peer_fp",
+    "matches_neither",
+    "key_fp_equals_peer_fp",
+    "peer_missing",
   ];
+  const providers: MatrixProvider[] = ["sadad", "mock", "pay_at_pickup"];
+
+  let checked = 0;
+  let passed = 0;
   try {
-    process.env.VERCEL = "1";
-    process.env.CMS_ENV_GUARD = "enforce";
-    process.env.PAYMENT_PROVIDER = "";
-    process.env.CMS_DATABASE_AUTH_TOKEN = "";
-    for (const vercelEnv of ["production", "preview"]) {
-      process.env.VERCEL_ENV = vercelEnv;
-      for (const app of ["prod", "dev", "local"] as const) {
-        process.env.APP_ENV = app;
-        for (const db of cases) {
-          process.env.CMS_DATABASE_URL = db.url;
-          const problems = guardProblems({
-            appEnv: app,
-            databaseUrl: db.url,
-            paymentProvider: "",
-            marker: db.marker,
+    for (const markerKind of markerKinds) {
+      for (const fpKind of fpKinds) {
+        if (markerKind === "missing") {
+          await client.execute("DELETE FROM env_marker");
+        } else {
+          const isProdMarker = markerKind === "production";
+          const expectedKeyFp = isProdMarker ? LIVE_FP : TEST_FP;
+          const peerFp =
+            fpKind === "key_fp_equals_peer_fp"
+              ? expectedKeyFp
+              : fpKind === "peer_missing"
+                ? null
+                : isProdMarker
+                  ? TEST_FP
+                  : LIVE_FP;
+          await markTestDb(dbUrl, {
+            environment: markerKind,
+            sadadMode: isProdMarker ? "live" : "test",
+            sadadKeyFp: expectedKeyFp,
+            sadadPeerFp: peerFp,
           });
-          const label = `${app} ${db.kind} ${vercelEnv}`;
-          if (allows(app, db.kind)) {
-            assert.deepEqual(problems, [], label);
-            await assertDatabaseAllowed(db.client);
-          } else {
-            assert.notEqual(problems.length, 0, label);
-            await assert.rejects(() => assertDatabaseAllowed(db.client), /cms-env-guard/, label);
+        }
+
+        for (const envKind of envKinds) {
+          for (const sadadMode of sadadModes) {
+            for (const provider of providers) {
+              checked += 1;
+              const isProdMarker = markerKind === "production";
+              const keyForEnv =
+                fpKind === "matches_key_fp" || fpKind === "key_fp_equals_peer_fp" || fpKind === "peer_missing"
+                  ? isProdMarker || envKind === "prod"
+                    ? envKind === "prod"
+                      ? LIVE_KEY
+                      : isProdMarker
+                        ? LIVE_KEY
+                        : TEST_KEY
+                    : TEST_KEY
+                  : fpKind === "matches_peer_fp"
+                    ? isProdMarker
+                      ? TEST_KEY
+                      : LIVE_KEY
+                    : OTHER_KEY;
+
+              const origin =
+                envKind === "prod"
+                  ? "https://order.sushinaa.qa"
+                  : envKind === "dev"
+                    ? "https://test-dev.vercel.app"
+                    : "http://localhost:3005";
+
+              const env: Record<string, string | undefined> = {
+                VERCEL: envKind === "unset-on-Vercel" ? "1" : "",
+                APP_ENV: envKind === "unset-on-Vercel" ? "" : envKind,
+                PAYMENT_PROVIDER: provider,
+                SADAD_MODE: sadadMode === "missing" ? "" : sadadMode,
+                SADAD_SECRET_KEY: keyForEnv,
+                SADAD_MERCHANT_ID: "7015085",
+                SADAD_PUBLIC_ORIGIN: origin,
+              };
+
+              const shouldPass = isComboAllowed(envKind, markerKind, sadadMode, fpKind, provider);
+              if (shouldPass) {
+                passed += 1;
+                const identity = await assertRuntimeIdentity(client, {
+                  bypassCache: true,
+                  env,
+                  databaseUrl: dbUrl,
+                });
+                assert.equal(identity.paymentProvider, provider);
+              } else {
+                await assert.rejects(
+                  assertRuntimeIdentity(client, {
+                    bypassCache: true,
+                    env,
+                    databaseUrl: dbUrl,
+                  }),
+                  (error: unknown) => {
+                    assert.ok(error instanceof Error);
+                    assert.equal(error.message.includes(LIVE_KEY), false);
+                    assert.equal(error.message.includes(TEST_KEY), false);
+                    assert.equal(error.message.includes(OTHER_KEY), false);
+                    assert.equal(error.message.includes(LIVE_FP), false);
+                    assert.equal(error.message.includes(TEST_FP), false);
+                    return true;
+                  },
+                  `Expected failure for ${envKind}/${markerKind}/${sadadMode}/${fpKind}/${provider}`,
+                );
+              }
+            }
           }
         }
       }
-      for (const db of cases) {
-        process.env.CMS_DATABASE_URL = db.url;
-        delete process.env.APP_ENV;
-        await assert.rejects(
-          () => assertDatabaseAllowed(db.client),
-          /APP_ENV is required on Vercel/,
-        );
-        process.env.APP_ENV = "https://not-a-secret.example/path";
-        await assert.rejects(() => assertDatabaseAllowed(db.client), (error: unknown) => {
-          assert.ok(error instanceof Error);
-          assert.match(error.message, /APP_ENV must be prod, dev, or local/);
-          assert.equal(error.message.includes("http"), false);
-          assert.equal(error.message.includes(db.url), false);
-          return true;
-        });
-      }
     }
-    delete process.env.VERCEL;
-    process.env.APP_ENV = "nope";
-    await assert.rejects(
-      () => assertDatabaseAllowed(marked.client),
-      /APP_ENV must be prod, dev, or local/,
-    );
+    assert.equal(checked, 4 * 3 * 3 * 5 * 3);
+    assert.ok(passed > 0);
   } finally {
-    marked.client.close();
-    unmarked.client.close();
-    rmSync(marked.dir, { recursive: true, force: true });
-    rmSync(unmarked.dir, { recursive: true, force: true });
-    for (const key of keys) {
-      const value = previous[key];
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    client.close();
+    resetRuntimeIdentityCacheForTests();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-function boot(mode: string) {
-  const dir = mkdtempSync(join(tmpdir(), "sushinaa-guard-"));
-  return spawnSync(
-    "npx",
-    [
-      "tsx",
-      "--eval",
-      "import { initDb } from './src/cms/db.ts'; initDb().then(() => process.exit(0), (error) => { process.stderr.write(String(error) + '\\n'); process.exit(1); });",
+test("evaluateRuntimeIdentity fails closed with SADAD_KEY_FINGERPRINT_MISMATCH without leaking key or full hash", () => {
+  assert.throws(
+    () =>
+      evaluateRuntimeIdentity({
+        databaseUrl: "file:/tmp/dev.db",
+        env: {
+          APP_ENV: "dev",
+          PAYMENT_PROVIDER: "sadad",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: LIVE_KEY,
+          SADAD_MERCHANT_ID: "7015085",
+          SADAD_PUBLIC_ORIGIN: "https://test-dev.vercel.app",
+        },
+        marker: {
+          environment: "development",
+          sadadMode: "test",
+          sadadKeyFp: TEST_FP,
+          sadadPeerFp: LIVE_FP,
+        },
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, "SADAD_KEY_FINGERPRINT_MISMATCH");
+      assert.equal(error.message.includes(LIVE_KEY), false);
+      assert.equal(error.message.includes(LIVE_FP), false);
+      assert.equal(error.message.includes(TEST_FP), false);
+      return true;
+    },
+  );
+});
+
+test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sadad call across entrypoints", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sn-fail-before-write-"));
+  const dbUrl = `file:${dir}/orders.db`;
+  await prepareTestDb(dbUrl, {
+    environment: "development",
+    sadadMode: "test",
+    sadadKeyFp: TEST_FP,
+    sadadPeerFp: null,
+  });
+
+  // Insert one placed order directly via SQL so beginHostedCheckout / applyVerifiedFact / reconcile can target it.
+  const client = createClient({ url: dbUrl });
+  const orderId = "SU-00000000-0000-4000-8000-000000000001";
+  const oldCreated = new Date(Date.now() - 60 * 60_000).toISOString();
+  await client.execute({
+    sql: `INSERT INTO orders (id,branch_id,status,payment_method,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_phone,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    args: [
+      orderId,
+      "down-town",
+      "placed",
+      "sadad",
+      "sess",
+      "idem-1",
+      "req-1",
+      JSON.stringify({ branchId: "down-town" }),
+      500,
+      "QAR",
+      "97455551234",
+      oldCreated,
+      oldCreated,
     ],
-    {
+  });
+  client.close();
+
+  const runProbe = (scenario: string, secretKey: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        `
+        import assert from 'node:assert/strict';
+        globalThis.fetch = () => { throw new Error('SADAD_OR_NETWORK_MUST_NOT_BE_CALLED'); };
+        const scenario = ${JSON.stringify(scenario)};
+        if (scenario === 'initDb') {
+          const { initDb } = await import('./src/cms/db.ts');
+          await assert.rejects(initDb(), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
+        } else if (scenario === 'begin') {
+          const { beginHostedCheckout } = await import('./src/ordering/checkout/begin-payment.ts');
+          await assert.rejects(beginHostedCheckout(${JSON.stringify(orderId)}, 'raw-session'), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
+        } else if (scenario === 'apply') {
+          const { applyVerifiedFact } = await import('./src/ordering/payments.ts');
+          await assert.rejects(applyVerifiedFact({
+            orderId: ${JSON.stringify(orderId)},
+            provider: 'sadad',
+            reference: 'ref-1',
+            amountMinor: 500,
+            outcome: 'paid',
+            eventKind: 'webhook',
+            ourStatus: 'paid',
+          }), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
+        } else if (scenario === 'reconcile') {
+          const { runSadadReconcile } = await import('./src/ordering/reconcile-sadad.ts');
+          await assert.rejects(runSadadReconcile(), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
+        }
+      `,
+      ],
+      {
+        encoding: "utf8",
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          VERCEL: "",
+          APP_ENV: "dev",
+          CMS_DATABASE_URL: dbUrl,
+          CMS_DATABASE_AUTH_TOKEN: "",
+          PAYMENT_PROVIDER: "sadad",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: secretKey,
+          SADAD_MERCHANT_ID: "7015085",
+          SADAD_PUBLIC_ORIGIN: "https://test-dev.vercel.app",
+          DEV_SADAD_ENABLED: "1",
+          DEV_SADAD_MAX_MINOR: "500",
+        },
+      },
+    );
+
+  try {
+    // 1. Peer missing
+    for (const scenario of ["initDb", "begin", "apply", "reconcile"]) {
+      const res = runProbe(scenario, TEST_KEY);
+      assert.equal(res.status, 0, `${scenario} (peer missing): ${res.stderr || res.stdout}`);
+    }
+
+    // 2. Equal fingerprints
+    await markTestDb(dbUrl, {
+      environment: "development",
+      sadadMode: "test",
+      sadadKeyFp: TEST_FP,
+      sadadPeerFp: TEST_FP,
+    });
+    for (const scenario of ["initDb", "begin", "apply", "reconcile"]) {
+      const res = runProbe(scenario, TEST_KEY);
+      assert.equal(res.status, 0, `${scenario} (equal fps): ${res.stderr || res.stdout}`);
+    }
+
+    // 3. Wrong key (matches peer_fp)
+    await markTestDb(dbUrl, {
+      environment: "development",
+      sadadMode: "test",
+      sadadKeyFp: TEST_FP,
+      sadadPeerFp: LIVE_FP,
+    });
+    for (const scenario of ["initDb", "begin", "apply", "reconcile"]) {
+      const res = runProbe(scenario, LIVE_KEY);
+      assert.equal(res.status, 0, `${scenario} (mismatch): ${res.stderr || res.stdout}`);
+    }
+
+    // Confirm zero DB mutations happened on the order
+    const verify = createClient({ url: dbUrl });
+    const row = (
+      await verify.execute({
+        sql: "SELECT status, paid_at, last_reconciled_at FROM orders WHERE id=?",
+        args: [orderId],
+      })
+    ).rows[0];
+    const events = (
+      await verify.execute({
+        sql: "SELECT COUNT(*) AS n FROM payment_events WHERE order_id=?",
+        args: [orderId],
+      })
+    ).rows[0];
+    verify.close();
+    assert.equal(String(row.status), "placed");
+    assert.equal(row.paid_at, null);
+    assert.equal(row.last_reconciled_at, null);
+    assert.equal(Number(events.n), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("db:mark-env sets key_fp then peer_fp, refuses mismatches and collisions, and never echoes the raw key", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sn-mark-env-"));
+  const dbUrl = `file:${dir}/mark.db`;
+  await migrateTestDb(dbUrl);
+
+  try {
+    // First run via CLI: key_fp only, echoes no raw key, prints key_fp
+    const first = spawnSync(process.execPath, ["--import", "tsx", "scripts/mark-env.ts"], {
       encoding: "utf8",
       cwd: process.cwd(),
       env: {
         ...process.env,
-        CMS_ENV_GUARD: mode,
-        CMS_DATABASE_URL: `file:${dir}/menu.db`,
+        APP_ENV: "dev",
+        CMS_DATABASE_URL: dbUrl,
         CMS_DATABASE_AUTH_TOKEN: "",
-        VERCEL: "",
-        VERCEL_ENV: "",
-        PAYMENT_PROVIDER: "",
+        SADAD_MODE: "test",
+        SADAD_SECRET_KEY: TEST_KEY,
       },
-    },
-  );
-}
+    });
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(first.stdout.includes(TEST_KEY), false);
+    assert.equal(first.stderr.includes(TEST_KEY), false);
+    assert.match(first.stdout, new RegExp(`sadad_key_fp=${TEST_FP}`));
+    assert.match(first.stdout, /peer_fp_set=false/);
 
-test("VERCEL_ENV=production with APP_ENV=dev keeps the dev database, noindex, and mock pay", () => {
-  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
-    import assert from "node:assert/strict";
-    const { createClient } = await import("@libsql/client");
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = mkdtempSync(join(tmpdir(), "sushinaa-app-env-"));
-    const client = createClient({ url: "file:" + dir + "/menu.db" });
-    try {
-      await client.execute("CREATE TABLE env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL)");
-      await client.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'development')");
-      const { isProductionDeployment } = await import("./src/lib/deploy-env.ts");
-      const { assertDatabaseAllowed } = await import("./src/cms/env-guard.ts");
-      assert.equal(isProductionDeployment(), false);
-      await assertDatabaseAllowed(client);
-      const robotsMod = await import("./src/app/robots.ts");
-      const robots = robotsMod.default.default ?? robotsMod.default;
-      assert.deepEqual(await robots(), { rules: { userAgent: "*", disallow: "/" } });
-      const route = await import("./src/app/api/orders/[id]/mock-pay/route.ts");
-      const response = await route.POST(
-        new Request("http://localhost/api/orders/x/mock-pay", { method: "POST" }),
-        { params: Promise.resolve({ id: "x" }) },
-      );
-      assert.equal(response.status, 403);
-      assert.deepEqual(await response.json(), { code: "FORBIDDEN" });
-    } finally {
-      client.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  `], {
-    encoding: "utf8",
-    cwd: process.cwd(),
-    env: {
-      ...process.env,
-      VERCEL: "1",
-      VERCEL_ENV: "production",
-      APP_ENV: "dev",
-      CMS_ENV_GUARD: "enforce",
-      CMS_DATABASE_URL: "libsql://sushinaa-cms-dev.aws-ap-south-1.turso.io",
-      CMS_DATABASE_AUTH_TOKEN: "",
-      PAYMENT_PROVIDER: "mock",
-    },
-  });
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  assert.match(result.stderr, /cms-env-guard ok/);
-});
+    // Serving still fails closed while peer_fp is unset
+    const client = createClient({ url: dbUrl });
+    await assert.rejects(
+      assertRuntimeIdentity(client, {
+        bypassCache: true,
+        databaseUrl: dbUrl,
+        env: {
+          APP_ENV: "dev",
+          PAYMENT_PROVIDER: "sadad",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: TEST_KEY,
+          SADAD_MERCHANT_ID: "7015085",
+          SADAD_PUBLIC_ORIGIN: "https://test-dev.vercel.app",
+        },
+      }),
+      { code: "SADAD_KEY_FINGERPRINT_MISSING" },
+    );
 
-test("initDb logs and continues in report mode, and refuses in enforce mode", () => {
-  const report = boot("report");
-  assert.equal(report.status, 0, report.stderr);
-  assert.match(report.stderr, /cms-env-guard report: Non-production must have the development marker/);
+    // Refuses equal hashes
+    await assert.rejects(
+      markEnv({
+        url: dbUrl,
+        appEnv: "dev",
+        secretKey: TEST_KEY,
+        peerFp: TEST_FP,
+        sadadModeEnv: "test",
+      }),
+      MarkEnvRefused,
+    );
 
-  const enforce = boot("enforce");
-  assert.notEqual(enforce.status, 0);
-  assert.match(enforce.stderr, /cms-env-guard: Non-production must have the development marker/);
+    // Refuses overwriting a different environment
+    await assert.rejects(
+      markEnv({
+        url: dbUrl,
+        appEnv: "prod",
+        secretKey: LIVE_KEY,
+        peerFp: TEST_FP,
+        sadadModeEnv: "live",
+      }),
+      MarkEnvRefused,
+    );
+
+    // Refuses malformed peer-fp
+    await assert.rejects(
+      markEnv({
+        url: dbUrl,
+        appEnv: "dev",
+        secretKey: TEST_KEY,
+        peerFp: "not-a-64-hex-hash",
+        sadadModeEnv: "test",
+      }),
+      MarkEnvRefused,
+    );
+
+    // Second run sets peer_fp
+    const second = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/mark-env.ts", "--peer-fp", LIVE_FP],
+      {
+        encoding: "utf8",
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          APP_ENV: "dev",
+          CMS_DATABASE_URL: dbUrl,
+          CMS_DATABASE_AUTH_TOKEN: "",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: TEST_KEY,
+        },
+      },
+    );
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stdout, /peer_fp_set=true/);
+
+    // Now runtime identity passes
+    const ok = await assertRuntimeIdentity(client, {
+      bypassCache: true,
+      databaseUrl: dbUrl,
+      env: {
+        APP_ENV: "dev",
+        PAYMENT_PROVIDER: "sadad",
+        SADAD_MODE: "test",
+        SADAD_SECRET_KEY: TEST_KEY,
+        SADAD_MERCHANT_ID: "7015085",
+        SADAD_PUBLIC_ORIGIN: "https://test-dev.vercel.app",
+      },
+    });
+    assert.equal(ok.appEnv, "dev");
+    assert.equal(ok.marker.sadadPeerFp, LIVE_FP);
+    client.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

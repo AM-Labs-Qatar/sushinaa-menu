@@ -2,17 +2,22 @@ import { readFileSync } from "node:fs";
 import { loadEnvConfig } from "@next/env";
 async function main() {
   loadEnvConfig(process.cwd());
-  const { seedMenu, readMenu } = await import("../src/cms/repository");
   const { db, databaseUrl } = await import("../src/cms/db");
+  const { migrate } = await import("./migrate");
   try {
     if (databaseUrl.startsWith("file:")) {
-      await db.execute(
-        "CREATE TABLE IF NOT EXISTS env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL)",
-      );
-      await db.execute(
-        "INSERT INTO env_marker (id, environment) VALUES (1, 'development') ON CONFLICT(id) DO UPDATE SET environment = 'development'",
-      );
+      await migrate(databaseUrl, process.env.CMS_DATABASE_AUTH_TOKEN);
+      const row = (await db.execute("SELECT environment FROM env_marker WHERE id = 1")).rows[0];
+      if (row && String(row.environment) !== "development") {
+        throw new Error(`Refusing to seed: env_marker is ${String(row.environment)}.`);
+      }
+      if (!row) {
+        await db.execute(
+          "INSERT INTO env_marker (id, environment) VALUES (1, 'development')",
+        );
+      }
     }
+    const { seedMenu, readMenu } = await import("../src/cms/repository");
     const result = await seedMenu(
       JSON.parse(readFileSync("data/initial-menu.json", "utf8")),
     );

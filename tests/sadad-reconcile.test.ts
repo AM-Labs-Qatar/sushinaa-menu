@@ -18,6 +18,7 @@ import {
   SADAD_PAYMENT_EXPIRY_MS,
   SADAD_RECONCILE_MIN_AGE_MS,
 } from '../src/ordering/payment-windows';
+import { prepareTestSadadDb } from './helpers/test-db';
 
 const secret = 'reconcile-test-secret';
 const sadadConfig: SadadConfig = {
@@ -26,6 +27,7 @@ const sadadConfig: SadadConfig = {
   publicOrigin: 'https://example.test',
   website: 'example.test',
   callbackUrl: 'https://example.test/api/payments/callback',
+  mode: 'test',
 };
 
 function fakeGateway(lookup: (orderId: string) => Promise<VerifiedPaymentFact>): HostedPaymentGateway {
@@ -76,12 +78,13 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
     process.env.VERCEL = '';
     process.env.VERCEL_ENV = 'preview';
     process.env.PAYMENT_PROVIDER = 'sadad';
-    process.env.CMS_ENV_GUARD = 'report';
     process.env.CRON_SECRET = randomUUID();
     process.env.SADAD_SECRET_KEY = secret;
     process.env.SADAD_MERCHANT_ID = '7015085';
     process.env.SADAD_PUBLIC_ORIGIN = 'https://example.test';
+    process.env.SADAD_MODE = 'test';
     delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+    await prepareTestSadadDb(process.env.CMS_DATABASE_URL, secret);
     repository = await import('../src/ordering/checkout/repository');
     coupons = await import('../src/ordering/coupons/repository');
     payments = await import('../src/ordering/payments');
@@ -375,6 +378,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
       transactionStatus: '3',
       transactionNumber: 'SD-inv-1',
       invoiceNumber: 'INV-EXTRA-1',
+      isTestMode: '1',
     };
     body.checksumhash = sadadSignature(secret, body);
     const fact = verifySadadWebhook(body, sadadConfig);

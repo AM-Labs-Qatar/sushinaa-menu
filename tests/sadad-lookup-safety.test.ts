@@ -23,6 +23,7 @@ import {
   SADAD_PAYMENT_EXPIRY_MS,
   SADAD_RECONCILE_MIN_AGE_MS,
 } from '../src/ordering/payment-windows';
+import { prepareTestSadadDb } from './helpers/test-db';
 
 const secret = 'lookup-safety-fake-secret';
 const sadadConfig: SadadConfig = {
@@ -31,6 +32,7 @@ const sadadConfig: SadadConfig = {
   publicOrigin: 'https://example.test',
   website: 'example.test',
   callbackUrl: 'https://example.test/api/payments/callback',
+  mode: 'test',
 };
 
 function jsonResponse(status: number, body: unknown) {
@@ -355,13 +357,14 @@ describe('reconcile safety: report mode, closed_at, starvation, unknown body', {
     process.env.VERCEL = '';
     process.env.VERCEL_ENV = 'preview';
     process.env.PAYMENT_PROVIDER = 'sadad';
-    process.env.CMS_ENV_GUARD = 'report';
     process.env.CRON_SECRET = randomUUID();
     process.env.SADAD_SECRET_KEY = secret;
     process.env.SADAD_MERCHANT_ID = '7015085';
     process.env.SADAD_PUBLIC_ORIGIN = 'https://example.test';
+    process.env.SADAD_MODE = 'test';
     delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
     delete process.env.RECONCILE_MODE;
+    await prepareTestSadadDb(process.env.CMS_DATABASE_URL, secret);
     repository = await import('../src/ordering/checkout/repository');
     payments = await import('../src/ordering/payments');
     reconcile = await import('../src/ordering/reconcile-sadad');

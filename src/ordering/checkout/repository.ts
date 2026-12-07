@@ -4,8 +4,7 @@ import { couponCheckoutError, type OrderSnapshot } from './quote';
 import type { CustomerReceiptDetails } from '../contracts';
 import { claimCouponOn } from '@/ordering/coupons/repository';
 import { CouponError } from '@/ordering/coupons/types';
-import { db, initDb, databaseUrl } from '@/cms/db';
-import { assertOrderDatabaseAllowed } from '@/ordering/guard';
+import { db, initDb } from '@/cms/db';
 import type { PaymentMethod } from '@/ordering/status';
 import { OrderError } from '@/ordering/http';
 import { NOT_VOIDED } from '../visibility';
@@ -22,7 +21,6 @@ import {
   type OrderSurface,
 } from '@/ordering/surface';
 export async function initOrders() {
-  assertOrderDatabaseAllowed(databaseUrl);
   await initDb();
 }
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');

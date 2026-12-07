@@ -63,6 +63,8 @@ function attentionLabel(attention: string | null) {
   if (attention === 'late_paid') return 'Late paid — needs manual refund';
   if (attention === 'voided_paid') return 'Paid on voided order — needs manual refund';
   if (attention === 'amount_mismatch') return 'Amount mismatch — review';
+  if (attention === 'mode_mismatch') return 'Mode mismatch — test payment in production';
+  if (attention === 'live_money_in_dev') return 'Live payment in dev — review & manual refund';
   return attention ? attention.replace(/_/g, ' ') : null;
 }
 

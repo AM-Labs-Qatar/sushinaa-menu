@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {operationsQuery} from '../src/ordering/operations-contracts';
 import {orderQuery} from '../src/ordering/contracts';
 import {stageTimes} from '../src/ordering/operations-time';
+import {prepareTestDb} from './helpers/test-db';
 let db:typeof import('../src/cms/db')['db'];let ops:typeof import('../src/ordering/operations');let orders:typeof import('../src/ordering/orders');let dir:string;
 const now=new Date('2026-11-05T18:00:00+03:00');const all={kind:'all' as const},town={kind:'branch' as const,branchId:'down-town' as const};
 const id=(n:number)=>`SU-00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -13,7 +14,7 @@ const at=(time:string,day='2026-11-05')=>new Date(`${day}T${time}:00+03:00`).toI
 const burger={dishId:'sushinaa-burger',name:'Burger',nameAr:'برجر',quantity:2,unitMinor:2500,selection:{},note:'Sauce aside'};
 const calamari={dishId:'crispy-calamari',name:'Calamari',nameAr:'كاليماري',quantity:1,unitMinor:4000,selection:{},note:''};
 before(async()=>{
- dir=mkdtempSync(join(tmpdir(),'sn-operations-'));process.env.CMS_DATABASE_URL=`file:${dir}/menu.db`;process.env.CMS_ENV_GUARD='report';process.env.VERCEL='';process.env.VERCEL_ENV='';
+ dir=mkdtempSync(join(tmpdir(),'sn-operations-'));process.env.CMS_DATABASE_URL=`file:${dir}/menu.db`;process.env.VERCEL='';process.env.VERCEL_ENV='';await prepareTestDb(process.env.CMS_DATABASE_URL);
  ({db}=await import('../src/cms/db'));const repo=await import('../src/ordering/checkout/repository');await repo.initOrders();ops=await import('../src/ordering/operations');orders=await import('../src/ordering/orders');
  async function order(n:number,branch:string,status:string,paid:boolean,total:number,created:string,lines:unknown[]){
   await db.execute({sql:'INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',args:[id(n),branch,status,n===5?'mock':paid?'mock':'pay_at_pickup',paid?created:null,'session',String(n),'request',JSON.stringify({lines,customer:{brand:'toyota'}}),total,'QAR',`Guest ${n}`,'55551234',`Q${n}23`,created,created,101100000+n,n===3?1:0]});

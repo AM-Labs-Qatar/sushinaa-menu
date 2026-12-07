@@ -3,7 +3,6 @@ import { auditContext } from '@/cms/audit';
 import { checkoutSchema } from '@/ordering/checkout/validation';
 import { quoteOrder } from '@/ordering/checkout/quote';
 import { checkoutRequestHash, existingOrder, persistPendingOrder, customerOrder } from '@/ordering/checkout/repository';
-import { orderingEnabled } from '@/ordering/config';
 import { menuHasOrderingMode } from '@/branches/ordering-modes';
 import { reply, failure, provider, writeAccess, jsonBody, OrderError } from '@/ordering/http';
 import { orderSession } from '@/ordering/session';
@@ -29,7 +28,6 @@ export async function POST(request: Request) {
     const key = request.headers.get('idempotency-key');
     if (!key || !/^[a-zA-Z0-9-]{16,80}$/.test(key)) throw new OrderError('INVALID', 400);
     const parsed = checkoutSchema.parse(await jsonBody(request));
-    if (!orderingEnabled(parsed.branchId)) throw new OrderError('BRANCH_UNAVAILABLE', 409);
     const session = await orderSession();
     if (!session) throw new OrderError('SESSION_REQUIRED', 401);
     if (!await rateAllowed('checkout', auditContext(request, null).ip)) throw new OrderError('RATE_LIMIT', 429);

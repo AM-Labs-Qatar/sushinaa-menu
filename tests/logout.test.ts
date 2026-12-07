@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { prepareTestDb } from "./helpers/test-db";
 
 // `next/headers` throws outside a request scope, so `logout` cannot be called
 // directly in a unit test. The tests run as CJS under tsx, so seed the require
@@ -35,9 +36,9 @@ after(() => {
 test("logout clears the cookie even when the session delete fails", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sn-logout-"));
   process.env.CMS_DATABASE_URL = `file:${dir}/menu.db`;
-  process.env.CMS_ENV_GUARD = "report";
   process.env.VERCEL = "";
   process.env.VERCEL_ENV = "";
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
 
   const { logout } = await import("../src/cms/auth");
   const { db, initDb } = await import("../src/cms/db");

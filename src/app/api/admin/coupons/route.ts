@@ -1,10 +1,8 @@
 import { z } from 'zod';
-import { databaseUrl } from '@/cms/db';
 import { currentStaff } from '@/cms/auth';
 import { generateCode } from '@/ordering/coupons/code';
 import { createCoupon, listCoupons } from '@/ordering/coupons/repository';
 import { CouponError, type CouponKind } from '@/ordering/coupons/types';
-import { assertOrderDatabaseAllowed } from '@/ordering/guard';
 import { OrderError, failure, jsonBody, reply, requireStaff, writeAccess } from '@/ordering/http';
 import { checkSupervisorApproval, consumeSupervisorApproval } from '@/ordering/supervisor-approval';
 
@@ -41,7 +39,6 @@ function asHttp(error: unknown) {
 
 export async function GET() {
   try {
-    assertOrderDatabaseAllowed(databaseUrl);
     await requireStaff(undefined, 'users');
     return reply(await listCoupons());
   } catch (error) { return asHttp(error); }
@@ -49,7 +46,6 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    assertOrderDatabaseAllowed(databaseUrl);
     writeAccess(request);
     const body = postBody.parse(await jsonBody(request));
     const generating = 'generate' in body;

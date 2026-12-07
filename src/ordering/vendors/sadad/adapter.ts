@@ -1,5 +1,6 @@
 import type { HostedPaymentGateway } from '@/ordering/payment-gateway/port';
 import type { CheckoutIntent, CheckoutLaunch, VerifiedPaymentFact } from '@/ordering/payment-gateway/types';
+import { assertDevSadadLaunchAllowed } from '@/cms/env-guard';
 import { buildSadadLaunch } from './begin';
 import { loadSadadConfig, type SadadConfig } from './config';
 import { lookupSadadByOrderId } from './lookup';
@@ -21,6 +22,7 @@ export function createSadadGateway(options: SadadGatewayOptions | SadadConfig = 
     name: 'sadad',
     webhookAck: WEBHOOK_ACK,
     begin(intent: CheckoutIntent): Promise<CheckoutLaunch> {
+      assertDevSadadLaunchAllowed(intent.amountMinor);
       return Promise.resolve(buildSadadLaunch(intent, config));
     },
     verifyCallback(raw: unknown): Promise<VerifiedPaymentFact> {

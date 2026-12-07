@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { randomUUID } from 'node:crypto';
 import { menuSchema } from '../src/cms/schema';
 import { checkoutSchema } from '../src/ordering/checkout/validation';
@@ -40,9 +41,9 @@ before(async () => {
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
   process.env.PAYMENT_PROVIDER = 'mock';
-  process.env.CMS_ENV_GUARD = 'report';
   process.env.CRON_SECRET = randomUUID();
   delete process.env.ORDER_RETENTION_DAYS;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   repository = await import('../src/ordering/checkout/repository');
   orders = await import('../src/ordering/orders');
   ({ voidOrder } = await import('../src/ordering/order-void'));

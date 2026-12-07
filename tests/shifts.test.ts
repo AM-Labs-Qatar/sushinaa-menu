@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { menuSchema } from '../src/cms/schema';
@@ -56,7 +57,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sushinaa-shifts-'));
   process.env.CMS_DATABASE_URL = `file:${dir}/test.db`;
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.CMS_ENV_GUARD = 'report';
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   ({ db, initDb } = await import('../src/cms/db'));
   ({ createStaffOrder } = await import('../src/ordering/staff-create'));
   ({ transitionOrder } = await import('../src/ordering/orders'));

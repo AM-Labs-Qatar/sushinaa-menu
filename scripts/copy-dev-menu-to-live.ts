@@ -1,5 +1,4 @@
 import { createClient, type Client, type InValue } from "@libsql/client";
-import { databaseHost, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
 import { CopyRefused, MEDIA_SQL, MENU_SQL, readOnlySource } from "./copy-to-dev";
 
 const CONFIRM_VALUE = "sushinaa-cms";
@@ -44,35 +43,27 @@ export async function copyDevMenuToLive(endpoints: PromoteEndpoints) {
     throw new CopyRefused("Source and target must be different databases.");
   }
 
-  const sourceHost = databaseHost(endpoints.sourceUrl);
-  const targetHost = databaseHost(endpoints.targetUrl);
   const fileFixture =
     endpoints.allowFileFixture &&
     endpoints.sourceUrl.startsWith("file:") &&
     endpoints.targetUrl.startsWith("file:");
 
-  if (!fileFixture) {
-    if (targetHost !== LIVE_DATABASE_HOST) {
-      throw new CopyRefused("The target must be the live database.");
-    }
-    if (!sourceHost || sourceHost === LIVE_DATABASE_HOST) {
-      throw new CopyRefused("The source must be the development database.");
-    }
+  if (!fileFixture && (endpoints.sourceUrl.startsWith("file:") || endpoints.targetUrl.startsWith("file:"))) {
+    throw new CopyRefused("Remote URLs are required unless allowFileFixture is enabled.");
   }
 
-  const sourceRaw = createClient({ url: endpoints.sourceUrl, authToken: endpoints.sourceToken });
-  const source = readOnlySource(sourceRaw);
+  const source = readOnlySource(
+    createClient({ url: endpoints.sourceUrl, authToken: endpoints.sourceToken }),
+  );
   const target = createClient({ url: endpoints.targetUrl, authToken: endpoints.targetToken });
   try {
-    if (!fileFixture) {
-      const sourceMarker = await marker(sourceRaw);
-      if (sourceMarker !== "development") {
-        throw new CopyRefused("Refusing. The source marker is not development.");
-      }
-      const targetMarker = await marker(target);
-      if (targetMarker === "development") {
-        throw new CopyRefused("Refusing. The live target unexpectedly has a development marker.");
-      }
+    const sourceMarker = await marker(source);
+    if (sourceMarker !== "development") {
+      throw new CopyRefused("Refusing. The source marker is not development.");
+    }
+    const targetMarker = await marker(target);
+    if (targetMarker !== "production") {
+      throw new CopyRefused("Refusing. The live target marker is not production.");
     }
 
     await target.batch(LIVE_SCHEMA, "write");

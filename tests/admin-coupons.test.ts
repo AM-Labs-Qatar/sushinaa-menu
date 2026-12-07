@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LIVE_DATABASE_HOST } from '../src/lib/deploy-env';
 import { validateManualCode } from '../src/ordering/coupons/code';
 import type { Coupon } from '../src/ordering/coupons/types';
+import { prepareTestDb } from './helpers/test-db';
 
 if (process.env.ADMIN_COUPONS_MOCKS !== '1') {
   test('admin coupon http', () => {
@@ -43,7 +43,6 @@ process.env.CMS_DATABASE_URL = `file:${dir}/coupons.db`;
 process.env.CMS_DATABASE_AUTH_TOKEN = '';
 process.env.VERCEL = '';
 process.env.VERCEL_ENV = 'preview';
-process.env.CMS_ENV_GUARD = 'report';
 delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
 
 let session: string | undefined = ADMIN;
@@ -92,6 +91,7 @@ async function insertStaff(id: string, username: string, role: string, token: st
 }
 
 before(async () => {
+  await prepareTestDb(process.env.CMS_DATABASE_URL!);
   const { initDb } = await import('../src/cms/db');
   ({ db } = await import('../src/cms/db'));
   await initDb();
@@ -301,41 +301,6 @@ test('coupon routes require an admin session', async () => {
     body: JSON.stringify({ generate: true }),
   }));
   assert.equal(bare.status, 415);
-});
-
-test('coupon routes refuse the live database host', () => {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', '--eval', `(async () => {
-    const assert = (await import('node:assert/strict')).default;
-    const list = await import('./src/app/api/admin/coupons/route.ts');
-    const one = await import('./src/app/api/admin/coupons/[id]/route.ts');
-    const listed = await list.GET();
-    const created = await list.POST(new Request('http://localhost/api/admin/coupons', {
-      method: 'POST',
-      headers: { origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json' },
-      body: JSON.stringify({ generate: true }),
-    }));
-    const disabled = await one.POST(new Request('http://localhost/api/admin/coupons/x', {
-      method: 'POST',
-      headers: { origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json' },
-      body: '{}',
-    }), { params: Promise.resolve({ id: 'x' }) });
-    for (const response of [listed, created, disabled]) {
-      assert.equal(response.status, 503);
-      assert.deepEqual(await response.json(), { code: 'ORDERING_UNAVAILABLE' });
-    }
-  })().catch((error) => { console.error(error); process.exit(1); })`], {
-    encoding: 'utf8',
-    timeout: 20000,
-    env: {
-      ...process.env,
-      VERCEL: '1',
-      VERCEL_ENV: 'preview',
-      CMS_DATABASE_AUTH_TOKEN: '',
-      CMS_ENV_GUARD: 'report',
-      CMS_DATABASE_URL: `libsql://${LIVE_DATABASE_HOST}`,
-    },
-  });
-  assert.equal(result.status, 0, result.stderr || String(result.error));
 });
 
 }

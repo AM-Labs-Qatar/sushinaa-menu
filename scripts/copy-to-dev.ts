@@ -1,5 +1,4 @@
 import { createClient, type Client, type InValue } from "@libsql/client";
-import { databaseHost, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
 
 /** Catalog tables only — transactional tables stay in NEVER_PROMOTE_TABLES. */
 export const CATALOG_TABLES = ["menu", "media"] as const;
@@ -27,20 +26,21 @@ export const NEVER_PROMOTE_TABLES = [
 
 export const MENU_SQL = "SELECT id, revision, content FROM menu WHERE id = 1";
 export const MEDIA_SQL = "SELECT id, content, type FROM media";
+const MARKER_SQL = "SELECT environment FROM env_marker WHERE id = 1";
 
 const TARGET_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS menu (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, content TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, content BLOB NOT NULL, type TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL, sadad_mode TEXT, sadad_key_fp TEXT, sadad_peer_fp TEXT)`,
 ];
 
 export class CopyRefused extends Error {}
 
-/** A source client that can only run the two allowlisted reads. */
+/** A source client that can only run the allowlisted catalog/marker reads. */
 export function readOnlySource(client: Client): Client {
   const read = async (sql: string) => {
     const text = sql.trim();
-    if (text !== MENU_SQL && text !== MEDIA_SQL) {
+    if (text !== MENU_SQL && text !== MEDIA_SQL && text !== MARKER_SQL) {
       throw new CopyRefused("The source database is read-only. Only menu and media may be read.");
     }
     return client.execute(text);
@@ -61,7 +61,7 @@ export function readOnlySource(client: Client): Client {
 
 async function marker(client: Client): Promise<string | null> {
   try {
-    const result = await client.execute("SELECT environment FROM env_marker WHERE id = 1");
+    const result = await client.execute(MARKER_SQL);
     const value = result.rows[0]?.environment;
     return typeof value === "string" ? value : null;
   } catch (error) {
@@ -81,11 +81,6 @@ export type CopyEndpoints = {
 };
 
 export async function copyMenuAndMedia(endpoints: CopyEndpoints) {
-  const sourceHost = databaseHost(endpoints.sourceUrl);
-  const targetHost = databaseHost(endpoints.targetUrl);
-  if (targetHost === LIVE_DATABASE_HOST) {
-    throw new CopyRefused("Refusing to write to the live database.");
-  }
   if (endpoints.sourceUrl === endpoints.targetUrl) {
     throw new CopyRefused("Source and target must be different databases.");
   }
@@ -93,8 +88,8 @@ export async function copyMenuAndMedia(endpoints: CopyEndpoints) {
     endpoints.allowFileFixture &&
     endpoints.sourceUrl.startsWith("file:") &&
     endpoints.targetUrl.startsWith("file:");
-  if (!fileFixture && sourceHost !== LIVE_DATABASE_HOST) {
-    throw new CopyRefused("The source must be the live database.");
+  if (!fileFixture && (endpoints.sourceUrl.startsWith("file:") || endpoints.targetUrl.startsWith("file:"))) {
+    throw new CopyRefused("Remote URLs are required unless allowFileFixture is enabled.");
   }
 
   const source = readOnlySource(
@@ -102,6 +97,10 @@ export async function copyMenuAndMedia(endpoints: CopyEndpoints) {
   );
   const target = createClient({ url: endpoints.targetUrl, authToken: endpoints.targetToken });
   try {
+    const sourceMarker = await marker(source);
+    if (sourceMarker !== "production") {
+      throw new CopyRefused("Refusing to read. The source marker is not production.");
+    }
     const current = await marker(target);
     if (current !== null && current !== "development") {
       throw new CopyRefused("Refusing to write. The target marker is not development.");
