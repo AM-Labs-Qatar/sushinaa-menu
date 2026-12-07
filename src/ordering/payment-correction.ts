@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SqlStatement } from "@/cms/sql";
-import { db } from "@/cms/db";
+import { withWriteTransaction } from "@/cms/transaction";
 import { auditInsert, type AuditContext } from "@/cms/audit";
 import type { Role } from "@/cms/permissions";
 import { OrderError } from "./http";
@@ -44,9 +44,7 @@ export async function correctPaymentMethod(
   if (!reason || reason.length > 200) throw new OrderError("INVALID", 400);
   await initOrders();
   const branch = branchClause(scope);
-  const tx = await db.transaction("write");
-  let committed = false;
-  try {
+  await withWriteTransaction(async (tx) => {
     const current = (
       await tx.execute({
         sql: `SELECT total_minor, payment_method, paid_at FROM orders WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN}`,
@@ -114,10 +112,5 @@ export async function correctPaymentMethod(
       { sql: `DELETE FROM order_tenders WHERE order_id=?`, args: [id] },
       ...tenderInserts,
     ]);
-    await tx.commit();
-    committed = true;
-  } finally {
-    if (!committed) await tx.rollback().catch(() => undefined);
-    tx.close();
-  }
+  });
 }
