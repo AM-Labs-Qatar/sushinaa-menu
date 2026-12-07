@@ -1,4 +1,5 @@
 # Reusable CLI deploy + manual branch-head redeploy (skips the CI gate).
+# Project is derived only from github.ref — never from a free-choice target.
 # Push deploys are triggered from CI after check and browser-result succeed.
 name: Deploy
 
@@ -6,26 +7,17 @@ on:
   workflow_call:
     inputs:
       project_id:
-        description: Vercel project id to deploy
+        description: Vercel project id (must match the id derived from github.ref)
         required: true
         type: string
       concurrency_group:
-        description: Concurrency group name (deploy-test-dev or deploy-sushinaa-menu)
+        description: Concurrency group (must match the group derived from github.ref)
         required: true
         type: string
     secrets:
       VERCEL_TOKEN:
         required: true
   workflow_dispatch:
-    inputs:
-      target:
-        description: Environment to deploy (skips CI gate)
-        required: true
-        default: dev
-        type: choice
-        options:
-          - dev
-          - main
 
 permissions:
   contents: read
@@ -33,48 +25,48 @@ permissions:
 jobs:
   deploy:
     name: Deploy
+    # Feature branches and other refs never reach the CLI.
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ inputs.concurrency_group || (inputs.target == 'main' && 'deploy-sushinaa-menu' || 'deploy-test-dev') }}
+      group: ${{ github.ref == 'refs/heads/main' && 'deploy-sushinaa-menu' || 'deploy-test-dev' }}
       cancel-in-progress: false
     env:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Resolve Vercel project
+      - name: Guard ref and project
         id: project
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          DISPATCH_TARGET: ${{ inputs.target }}
           CALL_PROJECT_ID: ${{ inputs.project_id }}
+          CALL_GROUP: ${{ inputs.concurrency_group }}
           ID_TEST_DEV: ${{ vars.VERCEL_PROJECT_ID_TEST_DEV }}
           ID_PROD: ${{ vars.VERCEL_PROJECT_ID_PROD }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$DISPATCH_TARGET" = "main" ]; then
-              PROJECT_ID="$ID_PROD"
-            elif [ "$DISPATCH_TARGET" = "dev" ]; then
-              PROJECT_ID="$ID_TEST_DEV"
-            else
-              echo "Unsupported deploy target: $DISPATCH_TARGET"
-              exit 1
-            fi
+          REF="${GITHUB_REF}"
+          if [ "$REF" = "refs/heads/main" ]; then
+            EXPECTED_ID="$ID_PROD"
+            EXPECTED_GROUP="deploy-sushinaa-menu"
+          elif [ "$REF" = "refs/heads/dev" ]; then
+            EXPECTED_ID="$ID_TEST_DEV"
+            EXPECTED_GROUP="deploy-test-dev"
           else
-            PROJECT_ID="$CALL_PROJECT_ID"
+            echo "Ref '$REF' is not allowed for deploy. Only refs/heads/dev and refs/heads/main."
+            exit 1
           fi
 
-          if [ -z "${PROJECT_ID:-}" ]; then
-            echo "Missing Vercel project id for this target."
+          if [ -z "${EXPECTED_ID:-}" ]; then
+            echo "Missing Vercel project id for '$REF'."
             echo "Set repository variable VERCEL_PROJECT_ID_TEST_DEV (dev) or VERCEL_PROJECT_ID_PROD (main)."
+            exit 1
+          fi
+          if [ -n "${CALL_PROJECT_ID:-}" ] && [ "$CALL_PROJECT_ID" != "$EXPECTED_ID" ]; then
+            echo "workflow_call project_id does not match the project derived from '$REF'."
+            exit 1
+          fi
+          if [ -n "${CALL_GROUP:-}" ] && [ "$CALL_GROUP" != "$EXPECTED_GROUP" ]; then
+            echo "workflow_call concurrency_group does not match the group derived from '$REF'."
             exit 1
           fi
           if [ -z "${VERCEL_ORG_ID:-}" ]; then
@@ -85,7 +77,17 @@ jobs:
             echo "Missing repository secret VERCEL_TOKEN."
             exit 1
           fi
-          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
+
+          echo "project_id=$EXPECTED_ID" >> "$GITHUB_OUTPUT"
+          echo "concurrency_group=$EXPECTED_GROUP" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Install Vercel CLI
         run: npm i -g vercel@68.6.0
