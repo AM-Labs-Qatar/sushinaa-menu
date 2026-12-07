@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import type { SqlStatement } from "@/cms/sql";
 import { withWriteTransaction } from "@/cms/transaction";
 import { auditInsert, type AuditContext } from "@/cms/audit";
 import type { Role } from "@/cms/permissions";
@@ -8,11 +6,11 @@ import { initOrders } from "./checkout/repository";
 import type { PaymentCorrectionInput } from "./contracts";
 import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
-import { afterChange } from "./write";
+import { afterChange, throwStaleOrNotFound } from "./write";
+import { orderTenders, storedTenderInserts } from "./counter-tender-settle";
 import {
   effectiveOrderTenders,
   isCounterPaymentMethod,
-  isStoredTenderKind,
   paymentMethodFromTenders,
   validateTenders,
   type TenderLine,
@@ -58,17 +56,7 @@ export async function correctPaymentMethod(
     const totalMinor = Number(current.total_minor);
     const tenders = validateTenders(input.tenders, totalMinor);
     const nextMethod = paymentMethodFromTenders(tenders);
-    const storedRows = (
-      await tx.execute({
-        sql: "SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY position, created_at, id",
-        args: [id],
-      })
-    ).rows;
-    const stored: TenderLine[] = storedRows.map((row) => ({
-      kind: String(row.kind) as TenderLine["kind"],
-      amountMinor: Number(row.amount_minor),
-      ...(typeof row.card_last4 === "string" && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
-    }));
+    const stored = await orderTenders(id, tx);
     const before = effectiveOrderTenders(method, paidAt, totalMinor, stored);
     if (sameTenders(before, tenders)) throw new OrderError("INVALID", 400);
 
@@ -76,25 +64,9 @@ export async function correctPaymentMethod(
       sql: `UPDATE orders SET payment_method=? WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED} AND payment_method=? AND paid_at IS NOT NULL`,
       args: [nextMethod, id, ...branch.args, method],
     });
-    if (updated.rowsAffected !== 1) {
-      const visible = (
-        await tx.execute({
-          sql: `SELECT id FROM orders WHERE id=? AND ${branch.sql}`,
-          args: [id, ...branch.args],
-        })
-      ).rows[0];
-      throw new OrderError(visible ? "STALE_STATUS" : "NOT_FOUND", visible ? 409 : 404);
-    }
+    if (updated.rowsAffected !== 1) await throwStaleOrNotFound(tx, scope, id);
 
     const at = new Date().toISOString();
-    const tenderInserts: SqlStatement[] = tenders
-      .map((line, position) => ({ line, position }))
-      .filter(({ line }) => isStoredTenderKind(line.kind))
-      .map(({ line, position }) => ({
-        sql: `INSERT INTO order_tenders (id, order_id, kind, amount_minor, card_last4, position, created_at)
-          VALUES (?,?,?,?,?,?,?)`,
-        args: [randomUUID(), id, line.kind, line.amountMinor, line.cardLast4 ?? null, position, at] as (string | number | null)[],
-      }));
     await tx.batch([
       afterChange(
         auditInsert(ctx, {
@@ -110,7 +82,7 @@ export async function correctPaymentMethod(
         }),
       ),
       { sql: `DELETE FROM order_tenders WHERE order_id=?`, args: [id] },
-      ...tenderInserts,
+      ...storedTenderInserts(id, at, tenders, false),
     ]);
   });
 }
