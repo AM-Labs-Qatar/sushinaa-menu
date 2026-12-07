@@ -4,8 +4,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { guardProblems } from "../src/cms/env-guard";
-import { LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
+import { createClient } from "@libsql/client";
+import { rmSync } from "node:fs";
+import { assertDatabaseAllowed, guardProblems } from "../src/cms/env-guard";
+import { isProductionDeployment, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
 
 const live = `libsql://${LIVE_DATABASE_HOST}`;
 
@@ -84,6 +86,54 @@ function boot(mode: string) {
     },
   );
 }
+
+test("VERCEL_ENV=production with APP_ENV=dev keeps the dev database, noindex, and mock pay", async () => {
+  const previous = {
+    VERCEL: process.env.VERCEL,
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    APP_ENV: process.env.APP_ENV,
+    CMS_ENV_GUARD: process.env.CMS_ENV_GUARD,
+    CMS_DATABASE_URL: process.env.CMS_DATABASE_URL,
+    CMS_DATABASE_AUTH_TOKEN: process.env.CMS_DATABASE_AUTH_TOKEN,
+    PAYMENT_PROVIDER: process.env.PAYMENT_PROVIDER,
+  };
+  const dir = mkdtempSync(join(tmpdir(), "sushinaa-app-env-"));
+  const client = createClient({ url: `file:${dir}/menu.db` });
+  try {
+    await client.execute(
+      "CREATE TABLE env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL)",
+    );
+    await client.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'development')");
+    process.env.VERCEL = "1";
+    process.env.VERCEL_ENV = "production";
+    process.env.APP_ENV = "dev";
+    process.env.CMS_ENV_GUARD = "enforce";
+    process.env.CMS_DATABASE_URL = "libsql://sushinaa-cms-dev.aws-ap-south-1.turso.io";
+    process.env.CMS_DATABASE_AUTH_TOKEN = "";
+    process.env.PAYMENT_PROVIDER = "mock";
+
+    assert.equal(isProductionDeployment(), false);
+    await assertDatabaseAllowed(client);
+
+    const robots = (await import("../src/app/robots")).default;
+    assert.deepEqual(await robots(), { rules: { userAgent: "*", disallow: "/" } });
+
+    const route = (await import("../src/app/api/orders/[id]/mock-pay/route")).default;
+    const response = await route.POST(
+      new Request("http://localhost/api/orders/x/mock-pay", { method: "POST" }),
+      { params: Promise.resolve({ id: "x" }) },
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { code: "FORBIDDEN" });
+  } finally {
+    client.close();
+    rmSync(dir, { recursive: true, force: true });
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
 
 test("initDb logs and continues in report mode, and refuses in enforce mode", () => {
   const report = boot("report");
