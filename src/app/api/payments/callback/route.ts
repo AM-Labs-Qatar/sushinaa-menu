@@ -101,34 +101,43 @@ async function handleCallback(request: Request, method: 'GET' | 'POST') {
         orderId: body.ORDERID || body.website_ref_no || undefined,
         fieldNames: Object.keys(body).sort(),
         ...gatewayNote,
+        websiteRefNo: gatewayNote.websiteRefNo,
+        invoiceNumber: gatewayNote.invoiceNumber,
       });
       return redirectTo(request, `${fallback}?pay=failed`);
     }
 
     const result = await applyVerifiedFact(fact);
     const returnKind = callbackReturnKind(fact.outcome, result);
+    await initOrders();
+    const order = (await db.execute({
+      sql: 'SELECT branch_id, order_number FROM orders WHERE id=?',
+      args: [fact.orderId],
+    })).rows[0];
+    const orderNumber = order?.order_number == null ? undefined : Number(order.order_number);
     paymentLog('info', {
       event: 'callback.applied',
       orderId: fact.orderId,
+      orderNumber,
       provider: fact.provider,
       outcome: fact.outcome,
       amountMinor: fact.amountMinor,
       settled: 'settled' in result ? Boolean(result.settled) : false,
       alreadyPaid: 'alreadyPaid' in result ? Boolean(result.alreadyPaid) : undefined,
+      latePaid: 'latePaid' in result ? Boolean(result.latePaid) : undefined,
       returnKind,
       reason: 'reason' in result ? String(result.reason) : undefined,
       ...gatewayNote,
     });
 
-    await initOrders();
-    const order = (await db.execute({
-      sql: 'SELECT branch_id FROM orders WHERE id=?',
-      args: [fact.orderId],
-    })).rows[0];
     const base = branchOrderPath(order ? String(order.branch_id) : null);
     // Failed Sadad returns still verify — never send ?paid= unless settled.
+    // Charged-but-late must not use ?pay=failed.
     if (returnKind === 'paid') {
       return redirectTo(request, `${base}?paid=${encodeURIComponent(fact.orderId)}`);
+    }
+    if (returnKind === 'received') {
+      return redirectTo(request, `${base}?pay=received&order=${encodeURIComponent(fact.orderId)}`);
     }
     return redirectTo(request, `${base}?pay=failed`);
   } catch (error) {

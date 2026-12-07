@@ -20,9 +20,10 @@ type PaymentRow = {
   recordedAt: string;
   customerName: string;
   customerPhone: string;
+  paymentAttention: string | null;
 };
 
-type List = { rows: PaymentRow[]; more: boolean };
+type List = { rows: PaymentRow[]; more: boolean; stuckSadadCount: number };
 type Detail = {
   orderId: string;
   orderNumber: number | null;
@@ -35,6 +36,7 @@ type Detail = {
   recordedAt: string;
   customerName: string;
   customerPhone: string;
+  paymentAttention: string | null;
   history: Array<{
     kind: string;
     status: string;
@@ -55,6 +57,12 @@ function localPhone(phone: string) {
 
 function statusLabel(status: string) {
   return status.replace(/_/g, ' ');
+}
+
+function attentionLabel(attention: string | null) {
+  if (attention === 'late_paid') return 'Late paid — needs manual refund';
+  if (attention === 'amount_mismatch') return 'Amount mismatch — review';
+  return attention ? attention.replace(/_/g, ' ') : null;
 }
 
 function capturedMinor(history: Detail['history']) {
@@ -94,6 +102,9 @@ function PaymentDetailDialog({
       <div className="admin-dialog-body payments-dialog-body">
         <dl className="payments-facts">
           <div><dt>Status</dt><dd><StatusBadge status={detail.status}>{statusLabel(detail.status)}</StatusBadge></dd></div>
+          {attentionLabel(detail.paymentAttention) && (
+            <div><dt>Attention</dt><dd className="staff-error" role="status">{attentionLabel(detail.paymentAttention)}</dd></div>
+          )}
           <div><dt>Order total</dt><dd dir="ltr">{money(detail.amountMinor)}</dd></div>
           {captured != null && captured !== detail.amountMinor && (
             <div><dt>Captured</dt><dd dir="ltr">{money(captured)}</dd></div>
@@ -111,7 +122,7 @@ function PaymentDetailDialog({
               <li key={`${h.at}-${i}`}>
                 <time>{formatQatarDateTime(h.at)}</time>
                 {' · '}<StatusBadge status={h.status}>{statusLabel(h.status)}</StatusBadge>
-                {' · '}{h.kind}
+                {' · '}{h.kind === 'late_paid' ? 'late paid — needs manual refund' : h.kind}
                 {h.provider ? ` · ${h.provider}` : ''}
                 {h.reference ? ` · ${h.reference}` : ''}
                 {h.amountMinor != null ? ` · ${money(h.amountMinor)}` : ''}
@@ -225,6 +236,12 @@ export function Payments({ active, intent }: { active: boolean; intent?: { order
         </div>
       )}
 
+      {data && data.stuckSadadCount > 0 && (
+        <div role="alert" className="staff-error" data-stuck-sadad={data.stuckSadadCount}>
+          Stuck Sadad orders: {data.stuckSadadCount} placed online payment{data.stuckSadadCount === 1 ? '' : 's'} older than 60 minutes with no paid fact.
+        </div>
+      )}
+
       {data && data.rows.length === 0 && (
         <p className="staff-empty">No online pickup payments yet.</p>
       )}
@@ -262,7 +279,12 @@ export function Payments({ active, intent }: { active: boolean; intent?: { order
                   <td className="staff-customer">{row.customerName}<br /><span dir="ltr">{localPhone(row.customerPhone)}</span></td>
                   <td dir="ltr">{money(row.amountMinor)}</td>
                   <td>{row.provider}</td>
-                  <td><StatusBadge status={row.status}>{statusLabel(row.status)}</StatusBadge></td>
+                  <td>
+                    <StatusBadge status={row.status}>{statusLabel(row.status)}</StatusBadge>
+                    {attentionLabel(row.paymentAttention) && (
+                      <div className="staff-error" style={{ marginTop: 4 }}>{attentionLabel(row.paymentAttention)}</div>
+                    )}
+                  </td>
                   <td><time dateTime={row.recordedAt}>{formatQatarDateTime(row.recordedAt)}</time></td>
                 </tr>
               ))}

@@ -28,13 +28,13 @@ export type CheckoutLaunch = {
 
 export type PaymentOutcome = 'paid' | 'failed' | 'cancelled';
 
-/** Normalized fact after cryptographic verify — never vendor wire vocabulary. */
+/** Normalized fact after cryptographic verify or authenticated lookup — never vendor wire vocabulary. */
 export type VerifiedPaymentFact = {
   orderId: string;
   provider: string;
   reference: string;
   amountMinor: number;
   outcome: PaymentOutcome;
-  eventKind: 'callback' | 'webhook';
+  eventKind: 'callback' | 'webhook' | 'lookup';
   ourStatus: PaymentStatus;
 };

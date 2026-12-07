@@ -22,5 +22,8 @@ export function createMockGateway(): HostedPaymentGateway {
     verifyWebhook() {
       return Promise.reject(new Error('MOCK_NO_WEBHOOK'));
     },
+    lookupByOrderId() {
+      return Promise.reject(new Error('MOCK_NO_LOOKUP'));
+    },
   };
 }

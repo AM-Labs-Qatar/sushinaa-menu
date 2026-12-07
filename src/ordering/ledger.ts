@@ -4,9 +4,18 @@ import { initOrders } from './checkout/repository';
 import type { PaymentStatus } from './payment-gateway/types';
 import type { BranchId } from '@/branches/branches';
 import { attemptFromPredicate, attemptStatusCoalesceSql, isAttemptStatus } from './payment-attempt';
+import { SADAD_STUCK_ALERT_AGE_MS } from './payment-windows';
 import { OrderError } from './http';
 
-export type PaymentEventKind = 'launch' | 'callback' | 'webhook' | 'settled' | 'failed';
+export type PaymentEventKind =
+  | 'launch'
+  | 'callback'
+  | 'webhook'
+  | 'lookup'
+  | 'settled'
+  | 'failed'
+  | 'late_paid'
+  | 'reconcile';
 
 export type LedgerEventInput = {
   orderId: string;
@@ -100,6 +109,13 @@ export type PaymentListRow = {
   recordedAt: string;
   customerName: string;
   customerPhone: string;
+  paymentAttention: string | null;
+};
+
+export type PaymentListResult = {
+  rows: PaymentListRow[];
+  more: boolean;
+  stuckSadadCount: number;
 };
 
 export type PaymentListQuery = {
@@ -134,7 +150,7 @@ export async function listPayments(query: PaymentListQuery = {}) {
   const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
   const offset = Math.max(query.offset ?? 0, 0);
   const sql = `SELECT o.id, o.order_number, o.branch_id, o.total_minor, o.currency, o.created_at, o.paid_at,
-      o.customer_name, o.customer_phone, o.payment_method,
+      o.customer_name, o.customer_phone, o.payment_method, o.payment_attention,
       a.provider, a.status AS attempt_status, a.reference, a.updated_at AS attempt_updated
     FROM orders o
     LEFT JOIN payment_attempts a ON a.order_id = o.id
@@ -156,8 +172,21 @@ export async function listPayments(query: PaymentListQuery = {}) {
     recordedAt: String(row.attempt_updated || row.created_at),
     customerName: String(row.customer_name || '—'),
     customerPhone: String(row.customer_phone || '—'),
+    paymentAttention: row.payment_attention == null ? null : String(row.payment_attention),
   }));
-  return { rows: mapped, more };
+  const stuckSadadCount = await countStuckSadadOrders();
+  return { rows: mapped, more, stuckSadadCount };
+}
+
+export async function countStuckSadadOrders(now = new Date()) {
+  await initOrders();
+  const cutoff = new Date(now.getTime() - SADAD_STUCK_ALERT_AGE_MS).toISOString();
+  const row = (await db.execute({
+    sql: `SELECT COUNT(*) AS n FROM orders
+      WHERE payment_method='sadad' AND status='placed' AND paid_at IS NULL AND created_at<=?`,
+    args: [cutoff],
+  })).rows[0];
+  return Number(row?.n ?? 0);
 }
 
 export async function paymentDetail(orderId: string) {
@@ -181,6 +210,7 @@ export async function paymentDetail(orderId: string) {
     recordedAt: String(attempt?.updated_at || order.created_at),
     customerName: String(order.customer_name || '—'),
     customerPhone: String(order.customer_phone || '—'),
+    paymentAttention: order.payment_attention == null ? null : String(order.payment_attention),
     history: events.map((e) => ({
       kind: String(e.kind),
       status: String(e.our_status),
