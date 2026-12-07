@@ -124,3 +124,17 @@ test('webhook verify rejects a bad checksum and maps status 3 to paid', () => {
   assert.equal(fact.outcome, 'paid');
   assert.equal(fact.eventKind, 'webhook');
 });
+
+test('webhook verify accepts status 3 payload that includes invoiceNumber', () => {
+  const body: Record<string, string> = {
+    websiteRefNo: 'SU-inv',
+    txnAmount: '9.00',
+    transactionStatus: '3',
+    transactionNumber: 'w-inv',
+    invoiceNumber: 'INV-29NOV',
+  };
+  body.checksumhash = sadadSignature(secret, body);
+  const fact = verifySadadWebhook(body, config);
+  assert.equal(fact.outcome, 'paid');
+  assert.equal(fact.orderId, 'SU-inv');
+});
