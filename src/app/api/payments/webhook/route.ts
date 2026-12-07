@@ -49,9 +49,11 @@ export async function POST(request: Request) {
       paymentLog('error', {
         event: 'webhook.verify_failed',
         reason,
-        orderId: orderHint,
+        orderId: orderHint || gatewayNote.websiteRefNo,
         fieldNames,
         ...gatewayNote,
+        websiteRefNo: gatewayNote.websiteRefNo,
+        invoiceNumber: gatewayNote.invoiceNumber,
       });
       return Response.json({ status: 'error' }, { status: 400 });
     }

@@ -11,7 +11,7 @@ import '../../order/order.css';
 
 type Props = {
   params: Promise<{ branch: string }>;
-  searchParams: Promise<{ paid?: string | string[]; pay?: string | string[] }>;
+  searchParams: Promise<{ paid?: string | string[]; pay?: string | string[]; order?: string | string[] }>;
 };
 
 export const dynamicParams = false;
@@ -36,9 +36,12 @@ export default async function BranchOrderReturn({ params, searchParams }: Props)
   if (!branch || storefront.mode !== 'pickup' || !orderingEnabled(branch.slug)) notFound();
   const sp = await searchParams;
   const paidRaw = Array.isArray(sp.paid) ? sp.paid[0] : sp.paid;
-  const returnPaidId = paidRaw && /^SU-[0-9a-f-]{36}$/.test(paidRaw) ? paidRaw : undefined;
+  const orderRaw = Array.isArray(sp.order) ? sp.order[0] : sp.order;
+  const paidCandidate = paidRaw || (sp.pay === 'received' || (Array.isArray(sp.pay) ? sp.pay[0] : sp.pay) === 'received' ? orderRaw : undefined);
+  const returnPaidId = paidCandidate && /^SU-[0-9a-f-]{36}$/.test(paidCandidate) ? paidCandidate : undefined;
   const payRaw = Array.isArray(sp.pay) ? sp.pay[0] : sp.pay;
   const payFailed = payRaw === 'failed';
+  const payReceived = payRaw === 'received';
   const { menu } = await getMenu();
   return (
     <MenuProvider menu={publicMenu(menu, "pickup")}>
@@ -47,6 +50,7 @@ export default async function BranchOrderReturn({ params, searchParams }: Props)
         branchId={branch.slug}
         returnPaidId={returnPaidId}
         payFailed={payFailed}
+        payReceived={payReceived}
       />
     </MenuProvider>
   );

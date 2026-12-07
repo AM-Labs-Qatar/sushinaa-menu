@@ -232,3 +232,13 @@ export const SHIFT_BUSINESS_DATE_SQL = [
   `ALTER TABLE cashier_shifts ADD COLUMN business_date TEXT`,
   `CREATE UNIQUE INDEX IF NOT EXISTS cashier_shifts_one_per_branch_day ON cashier_shifts(branch_id, business_date) WHERE business_date IS NOT NULL`,
 ];
+
+/** Keep identical to db/migrations/0022_payment_attention.sql. */
+export const PAYMENT_ATTENTION_SQL = [
+  `ALTER TABLE orders ADD COLUMN payment_attention TEXT`,
+];
+
+/** Keep identical to db/migrations/0023_last_reconciled_at.sql. */
+export const LAST_RECONCILED_AT_SQL = [
+  `ALTER TABLE orders ADD COLUMN last_reconciled_at TEXT`,
+];

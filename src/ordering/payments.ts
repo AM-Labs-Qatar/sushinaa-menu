@@ -12,6 +12,7 @@ import {
 } from './payment-attempt';
 import type { VerifiedPaymentFact } from './payment-gateway/types';
 import { NOT_VOIDED } from './visibility';
+import { paymentLog } from './payment-log';
 
 export type ProviderEvent = { provider: string; reference: string; type: string };
 
@@ -77,31 +78,84 @@ export async function settlePayment(
   return result[0].rowsAffected === 1;
 }
 
+async function flagPaidAttention(
+  fact: VerifiedPaymentFact,
+  orderNumber: number | null,
+  now: Date,
+  attention: 'late_paid' | 'voided_paid',
+) {
+  const at = now.toISOString();
+  const kind = attention;
+  await appendPaymentEvent({
+    orderId: fact.orderId,
+    provider: fact.provider,
+    kind,
+    ourStatus: 'paid',
+    providerReference: fact.reference,
+    amountMinor: fact.amountMinor,
+    eventKey: `${attention}:${fact.reference}`,
+  }, now);
+  await db.batch([
+    {
+      sql: `UPDATE orders SET payment_attention=?, updated_at=?
+        WHERE id=? AND paid_at IS NULL AND (payment_attention IS NULL OR payment_attention!=?)`,
+      args: [attention, at, fact.orderId, attention],
+    },
+    afterChange(auditInsert(
+      { actor: `${fact.provider}-gateway`, ip: null, userAgent: null },
+      {
+        action: `payment.${attention}`,
+        entityType: 'order',
+        entityId: fact.orderId,
+        label: 'manual_refund',
+        diff: { paymentAttention: { from: null, to: attention }, reference: fact.reference },
+      },
+    )),
+  ], 'write');
+  paymentLog('error', {
+    event: `payment.${attention}`,
+    orderId: fact.orderId,
+    orderNumber: orderNumber ?? undefined,
+    provider: fact.provider,
+    outcome: 'paid',
+    amountMinor: fact.amountMinor,
+    reason: attention === 'voided_paid' ? 'paid_on_voided_order' : 'paid_after_cancel_or_non_placed',
+  });
+}
+
 /** Apply a verified vendor fact: ledger first, settle only when paid + amount matches. */
 export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Date()) {
   await initOrders();
   const order = (await db.execute({
-    sql: 'SELECT id, total_minor, payment_method, paid_at, status FROM orders WHERE id=?',
+    sql: 'SELECT id, total_minor, payment_method, paid_at, status, order_number, voided_at FROM orders WHERE id=?',
     args: [fact.orderId],
   })).rows[0];
   if (!order) return { applied: false as const, reason: 'NOT_FOUND' as const };
+  const orderNumber = order.order_number == null ? null : Number(order.order_number);
   if (Number(order.total_minor) !== fact.amountMinor) {
     await appendPaymentEvent({
       orderId: fact.orderId,
       provider: fact.provider,
-      kind: fact.eventKind,
+      kind: fact.eventKind === 'lookup' ? 'lookup' : fact.eventKind,
       ourStatus: 'failed',
       providerReference: fact.reference,
       amountMinor: fact.amountMinor,
       eventKey: `${fact.eventKind}:amount-mismatch:${fact.reference}`,
     }, now);
+    if (fact.outcome === 'paid') {
+      await db.execute({
+        sql: `UPDATE orders SET payment_attention=COALESCE(payment_attention, 'amount_mismatch'), updated_at=?
+          WHERE id=? AND paid_at IS NULL`,
+        args: [now.toISOString(), fact.orderId],
+      });
+    }
     return { applied: false as const, reason: 'AMOUNT_MISMATCH' as const };
   }
 
   await appendPaymentEvent({
     orderId: fact.orderId,
     provider: fact.provider,
-    kind: fact.eventKind,
+    kind: fact.eventKind === 'lookup' ? 'lookup' : fact.eventKind,
     ourStatus: fact.ourStatus,
     providerReference: fact.reference,
     amountMinor: fact.amountMinor,
@@ -114,6 +168,17 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
   }
 
   if (order.paid_at) return { applied: true as const, settled: false as const, alreadyPaid: true as const };
+
+  if (order.voided_at) {
+    await flagPaidAttention(fact, orderNumber, now, 'voided_paid');
+    return { applied: true as const, settled: false as const, latePaid: true as const };
+  }
+
+  const status = String(order.status);
+  if (status !== 'placed') {
+    await flagPaidAttention(fact, orderNumber, now, 'late_paid');
+    return { applied: true as const, settled: false as const, latePaid: true as const };
+  }
 
   const method = String(order.payment_method);
   const settled = await settlePayment(
@@ -132,6 +197,20 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
       amountMinor: fact.amountMinor,
       eventKey: `settled:${fact.reference}`,
     }, now);
+  } else {
+    // Race: another writer cancelled/voided between our read and settle.
+    const latest = (await db.execute({
+      sql: 'SELECT status, paid_at, voided_at FROM orders WHERE id=?',
+      args: [fact.orderId],
+    })).rows[0];
+    if (latest && !latest.paid_at && latest.voided_at) {
+      await flagPaidAttention(fact, orderNumber, now, 'voided_paid');
+      return { applied: true as const, settled: false as const, latePaid: true as const };
+    }
+    if (latest && !latest.paid_at && String(latest.status) !== 'placed') {
+      await flagPaidAttention(fact, orderNumber, now, 'late_paid');
+      return { applied: true as const, settled: false as const, latePaid: true as const };
+    }
   }
   return { applied: true as const, settled };
 }

@@ -65,3 +65,20 @@ test('return with an unknown id keeps ?paid= and offers the menu',async({page})=
   await page.getByRole('button',{name:'Back to menu'}).click();
   await expect(page.locator('.feed')).toBeVisible();
 });
+
+test('late payment return shows received notice and never the failed-payment notice',async({page})=>{
+  await page.addInitScript(()=>{
+    try{
+      for (const store of [localStorage, sessionStorage]) {
+        const keys=[];
+        for (let i=0;i<store.length;i++){const k=store.key(i);if(k)keys.push(k);}
+        for (const k of keys) store.removeItem(k);
+      }
+    }catch{/* ignore */}
+  });
+  await page.goto('/down-town/order?pay=received');
+  const notice=page.locator('[data-pay-received="1"]');
+  await expect(notice).toContainText('Payment received');
+  await expect(page.locator('.checkout-notice-fail')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/pay=failed/);
+});

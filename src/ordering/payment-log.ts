@@ -7,6 +7,8 @@ export type PaymentLogLevel = 'info' | 'warn' | 'error';
 export type PaymentLogFields = {
   event: string;
   orderId?: string;
+  /** Internal display order number for log search. */
+  orderNumber?: number;
   provider?: string;
   outcome?: string;
   reason?: string;
@@ -18,7 +20,8 @@ export type PaymentLogFields = {
   httpStatus?: number;
   settled?: boolean;
   alreadyPaid?: boolean;
-  returnKind?: 'paid' | 'failed';
+  latePaid?: boolean;
+  returnKind?: 'paid' | 'failed' | 'received';
   /** Presence only — never the hash value. */
   hasChecksum?: boolean;
   /** Gateway response code (callback RESPCODE or webhook message). */
@@ -27,6 +30,9 @@ export type PaymentLogFields = {
   gatewayStatus?: string;
   /** Gateway message, at most 80 characters. Never a secret or checksum. */
   respMsg?: string;
+  /** Safe order references from a payload (ORDERID / websiteRefNo / invoiceNumber). */
+  websiteRefNo?: string;
+  invoiceNumber?: string;
 };
 
 function clip(value: string | undefined, max: number) {
@@ -38,18 +44,26 @@ function clip(value: string | undefined, max: number) {
 
 /** Safe Sadad browser-callback fields for payment logs. */
 export function sadadCallbackFields(body: Record<string, string | undefined>) {
+  const websiteRefNo = clip(body.ORDERID ?? body.website_ref_no ?? body.websiteRefNo, 80);
+  const invoiceNumber = clip(body.invoiceNumber ?? body.invoicenumber ?? body.invoice_number, 80);
   return {
     respCode: clip(body.RESPCODE, 32),
     gatewayStatus: clip(body.STATUS ?? body.transaction_status, 32),
     respMsg: clip(body.RESPMSG, 80),
+    ...(websiteRefNo ? { websiteRefNo } : {}),
+    ...(invoiceNumber ? { invoiceNumber } : {}),
   };
 }
 
 /** Safe Sadad webhook fields for payment logs. */
 export function sadadWebhookFields(body: Record<string, string | undefined>) {
+  const websiteRefNo = clip(body.websiteRefNo ?? body.website_ref_no ?? body.ORDERID, 80);
+  const invoiceNumber = clip(body.invoiceNumber ?? body.invoicenumber ?? body.invoice_number, 80);
   return {
     gatewayStatus: clip(body.transactionStatus, 32),
     respMsg: clip(body.message, 80),
+    ...(websiteRefNo ? { websiteRefNo } : {}),
+    ...(invoiceNumber ? { invoiceNumber } : {}),
   };
 }
 

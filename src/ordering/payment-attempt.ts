@@ -1,5 +1,6 @@
 import type { SqlStatement } from '@/cms/sql';
 import type { PaymentStatus } from './payment-gateway/types';
+import { SADAD_PAYMENT_EXPIRY_MS } from './payment-windows';
 
 export const attemptStatuses = [
   'awaiting_payment',
@@ -97,7 +98,7 @@ export function deriveCustomerPaymentStatus(input: {
   if (input.paymentMethod === 'pay_at_pickup') return 'pending';
   const created = Date.parse(input.createdAt);
   const now = input.nowMs ?? Date.now();
-  if (Number.isFinite(created) && created + 30 * 60_000 <= now) return 'expired';
+  if (Number.isFinite(created) && created + SADAD_PAYMENT_EXPIRY_MS <= now) return 'expired';
   return 'awaiting_payment';
 }
 
