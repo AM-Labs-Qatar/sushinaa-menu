@@ -4,9 +4,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OrderSnapshot } from '../src/ordering/checkout/quote';
+import { prepareTestDb } from './helpers/test-db';
 test('concurrent retries create one pending order; changed body conflicts; another session cannot reuse it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sushinaa-orders-'));
   process.env.CMS_DATABASE_URL = `file:${join(dir, 'orders.db')}`;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   const { persistPendingOrder } = await import('../src/ordering/checkout/repository');
   const snapshot: OrderSnapshot = { branchId: 'down-town', branchName: 'Down Town', collection: 'car', customer: { name: 'Test', phone: '97455551234', brand: 'toyota', plate: 'Q001', colour: '', car: '', instructions: '' }, lines: [], totalMinor: 100, currency: 'QAR' };
   try {
@@ -23,12 +25,13 @@ test('concurrent retries create one pending order; changed body conflicts; anoth
     assert.notEqual(second.id, first.id);
     const { db } = await import('../src/cms/db');
     const rows = (await db.execute({
-      sql: 'SELECT id, status, total_minor FROM orders WHERE id IN (?, ?) ORDER BY created_at',
+      sql: 'SELECT id, status, total_minor FROM orders WHERE id IN (?, ?)',
       args: [first.id, second.id],
     })).rows;
-    assert.equal(String(rows[0].status), 'cancelled');
-    assert.equal(Number(rows[0].total_minor), 100);
-    assert.equal(String(rows[1].status), 'placed');
-    assert.equal(Number(rows[1].total_minor), 250);
+    const byId = new Map(rows.map(r => [String(r.id), r]));
+    assert.equal(String(byId.get(first.id)?.status), 'cancelled');
+    assert.equal(Number(byId.get(first.id)?.total_minor), 100);
+    assert.equal(String(byId.get(second.id)?.status), 'placed');
+    assert.equal(Number(byId.get(second.id)?.total_minor), 250);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,6 +1,7 @@
 import type { VerifiedPaymentFact } from '@/ordering/payment-gateway/types';
 import type { SadadConfig } from './config';
 import { fromTransactionStatus, majorToMinor } from './map-status';
+import { assertSadadModeFlag } from './mode-flag';
 import { sadadSignature, signaturesMatch } from './signature';
 
 function asStringMap(raw: unknown): Record<string, string> {
@@ -27,6 +28,16 @@ export function verifySadadWebhook(raw: unknown, config: SadadConfig): VerifiedP
   const amountMinor = majorToMinor(body.txnAmount);
   if (amountMinor == null) throw new Error('INVALID_WEBHOOK');
 
+  const reference = body.transactionNumber || `sadad-webhook:${orderId}`;
+  assertSadadModeFlag({
+    expectedMode: config.mode,
+    signedFields: rest,
+    orderId,
+    reference,
+    amountMinor,
+    eventKind: 'webhook',
+  });
+
   const mapped = fromTransactionStatus(body.transactionStatus);
   // transactionStatus 1 = in progress — treat as non-settling for our ledger
   const outcome = Number(body.transactionStatus) === 1 ? 'failed' as const : mapped.outcome;
@@ -35,7 +46,7 @@ export function verifySadadWebhook(raw: unknown, config: SadadConfig): VerifiedP
   return {
     orderId,
     provider: 'sadad',
-    reference: body.transactionNumber || `sadad-webhook:${orderId}`,
+    reference,
     amountMinor,
     outcome: Number(body.transactionStatus) === 3 ? 'paid' : outcome,
     eventKind: 'webhook',

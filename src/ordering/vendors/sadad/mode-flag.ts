@@ -1,0 +1,91 @@
+import { PaymentModeMismatchError } from '@/ordering/payment-gateway/errors';
+import { loggedModeValue, paymentLog } from '@/ordering/payment-log';
+
+const MODE_KEYS = new Set(['istestmode', 'issandboxmode', 'is_test_mode', 'is_sandbox_mode']);
+const SIGNED_SKIP = new Set(['productdetail', 'signature', 'checksumhash']);
+
+function isSignedField(key: string) {
+  return !SIGNED_SKIP.has(key) && !key.startsWith('productdetail');
+}
+
+function parseModeFlagValue(raw: string): 'test' | 'live' | 'invalid' {
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '1' || normalized === 'true' || normalized === 'yes') return 'test';
+  if (normalized === '0' || normalized === 'false' || normalized === 'no') return 'live';
+  return 'invalid';
+}
+
+export function extractSignedModeFlag(
+  fields: Record<string, string>,
+): 'test' | 'live' | 'missing' | 'conflict' {
+  let detected: 'test' | 'live' | null = null;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!isSignedField(key)) continue;
+    if (!MODE_KEYS.has(key.toLowerCase())) continue;
+    const parsed = parseModeFlagValue(value);
+    if (parsed === 'invalid') return 'conflict';
+    if (detected !== null && detected !== parsed) return 'conflict';
+    detected = parsed;
+  }
+  return detected ?? 'missing';
+}
+
+export function assertSadadModeFlag(params: {
+  expectedMode: 'live' | 'test';
+  signedFields: Record<string, string>;
+  orderId: string;
+  reference: string;
+  amountMinor: number;
+  eventKind: 'callback' | 'webhook';
+}) {
+  const flag = extractSignedModeFlag(params.signedFields);
+  if (
+    (params.expectedMode === 'live' && flag === 'live') ||
+    (params.expectedMode === 'test' && flag === 'test')
+  ) {
+    return;
+  }
+
+  const isProd = params.expectedMode === 'live';
+  const attention = isProd ? ('mode_mismatch' as const) : ('live_money_in_dev' as const);
+  const event = isProd
+    ? ('payment.mode_mismatch' as const)
+    : ('payment.live_money_in_dev' as const);
+  const reason =
+    flag === 'conflict'
+      ? 'conflicting_mode_flags'
+      : flag === 'missing'
+        ? 'missing_mode_flag'
+        : isProd
+          ? 'test_flag_in_prod'
+          : 'live_flag_in_dev';
+
+  const isTestMode = isSignedField('isTestMode')
+    ? loggedModeValue(params.signedFields.isTestMode)
+    : undefined;
+  const issandboxmode = isSignedField('issandboxmode')
+    ? loggedModeValue(params.signedFields.issandboxmode)
+    : undefined;
+
+  paymentLog('error', {
+    event,
+    orderId: params.orderId,
+    provider: 'sadad',
+    outcome: 'rejected',
+    amountMinor: params.amountMinor,
+    reason,
+    ...(isTestMode ? { isTestMode } : {}),
+    ...(issandboxmode ? { issandboxmode } : {}),
+  });
+
+  throw new PaymentModeMismatchError({
+    orderId: params.orderId,
+    provider: 'sadad',
+    reference: params.reference,
+    amountMinor: params.amountMinor,
+    eventKind: params.eventKind,
+    attention,
+    event,
+    reason,
+  });
+}

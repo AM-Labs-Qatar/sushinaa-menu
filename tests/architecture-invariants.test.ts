@@ -37,6 +37,7 @@ test('next.config.ts keeps Sadad form-action CSP, payment logs in prod, and non-
     NODE_ENV: 'production',
     VERCEL: '1',
     VERCEL_ENV: 'preview',
+    APP_ENV: 'dev',
     SUSHINAA_LOCAL_HTTP_PREVIEW: '',
   });
   assert.deepEqual(preview.removeConsole, { exclude: ['error', 'warn'] });
@@ -53,16 +54,27 @@ test('next.config.ts keeps Sadad form-action CSP, payment logs in prod, and non-
     NODE_ENV: 'production',
     VERCEL: '1',
     VERCEL_ENV: 'production',
+    APP_ENV: 'prod',
     SUSHINAA_LOCAL_HTTP_PREVIEW: '',
   });
   const prodHdrs = rootHeaders(prod);
   assert.equal(prodHdrs['X-Robots-Tag'], undefined);
   assert.ok(prodHdrs['Strict-Transport-Security']);
 
+  const testDev = evalNextConfig({
+    NODE_ENV: 'production',
+    VERCEL: '1',
+    VERCEL_ENV: 'production',
+    APP_ENV: 'dev',
+    SUSHINAA_LOCAL_HTTP_PREVIEW: '',
+  });
+  assert.equal(rootHeaders(testDev)['X-Robots-Tag'], 'noindex, nofollow');
+
   const localHttp = evalNextConfig({
     NODE_ENV: 'production',
     VERCEL: '',
     VERCEL_ENV: '',
+    APP_ENV: 'local',
     SUSHINAA_LOCAL_HTTP_PREVIEW: '1',
   });
   const localHdrs = rootHeaders(localHttp);
@@ -74,6 +86,7 @@ test('next.config.ts keeps Sadad form-action CSP, payment logs in prod, and non-
     NODE_ENV: 'production',
     VERCEL: '1',
     VERCEL_ENV: 'preview',
+    APP_ENV: 'dev',
     SUSHINAA_LOCAL_HTTP_PREVIEW: '1',
   });
   assert.ok(rootHeaders(hostedWithLocalFlag)['Strict-Transport-Security']);

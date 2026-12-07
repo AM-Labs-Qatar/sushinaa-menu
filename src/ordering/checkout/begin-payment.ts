@@ -1,4 +1,5 @@
 import { db } from '@/cms/db';
+import { assertDevSadadLaunchAllowed, assertRuntimeIdentity } from '@/cms/env-guard';
 import { readMenu } from '@/cms/repository';
 import { OrderError } from '@/ordering/http';
 import { assertBranchOpen } from './quote';
@@ -18,6 +19,7 @@ export async function beginHostedCheckout(
   language: 'en' | 'ar' = 'en',
   now = new Date(),
 ): Promise<CheckoutLaunch> {
+  await assertRuntimeIdentity();
   await initOrders();
   if (!session) throw new OrderError('NOT_FOUND', 404);
   const row = (await db.execute({
@@ -50,6 +52,7 @@ export async function beginHostedCheckout(
 
   const gw = gateway();
   if (method === 'sadad' && gw.name !== 'sadad') throw new OrderError('PAYMENT_NOT_CONNECTED', 503);
+  if (method === 'sadad') assertDevSadadLaunchAllowed(intent.amountMinor);
   const launch = await gw.begin(intent);
   const attempt = await latestAttempt(orderId);
   await appendPaymentEvent({

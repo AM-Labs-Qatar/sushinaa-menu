@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { prepareTestDb } from "./helpers/test-db";
 import { sniffImage } from "../src/cms/media";
 import { menuSchema, normalizeStoredMenu, publicMenu } from "../src/cms/schema";
 
@@ -37,6 +38,7 @@ test("the public menu carries nothing admin-only", () => {
 test("sign-ins are limited per address and name, and a success clears the count", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-limit-"));
   process.env.CMS_DATABASE_URL = `file:${dir}/menu.db`;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   const { db, initDb } = await import("../src/cms/db");
   const { signInWait, recordFailure, clearFailures } = await import("../src/cms/login-limit");
   const fail = (ip: string, name: string, now: number) => db.batch(recordFailure(ip, name, now), "write");

@@ -1,6 +1,6 @@
 import { auditContext } from '@/cms/audit';
 import { openShiftBody, shiftsQuery } from '@/ordering/contracts';
-import { failure, jsonBody, OrderError, reply, requireStaff, writeAccess } from '@/ordering/http';
+import { failure, jsonBody, OrderError, reply, requireStaff } from '@/ordering/http';
 import { rateAllowed } from '@/ordering/rate-limit';
 import { getShiftState, listClosedShifts, openShift } from '@/ordering/shifts';
 
@@ -24,7 +24,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const staff = await requireStaff(request, 'orders');
-    writeAccess(request);
     const ctx = auditContext(request, staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT', 429);
     const input = openShiftBody.parse(await jsonBody(request));

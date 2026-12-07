@@ -1,6 +1,7 @@
 import type { VerifiedPaymentFact } from '@/ordering/payment-gateway/types';
 import type { SadadConfig } from './config';
 import { fromRespCode, fromTransactionStatus, majorToMinor } from './map-status';
+import { assertSadadModeFlag } from './mode-flag';
 import { sadadSignature, signaturesMatch } from './signature';
 
 function asRecord(raw: unknown): Record<string, string> {
@@ -27,6 +28,16 @@ export function verifySadadCallback(raw: unknown, config: SadadConfig): Verified
   const amountMinor = majorToMinor(body.TXNAMOUNT);
   if (amountMinor == null) throw new Error('INVALID_CALLBACK');
 
+  const reference = body.transaction_number || `sadad-callback:${orderId}`;
+  assertSadadModeFlag({
+    expectedMode: config.mode,
+    signedFields: rest,
+    orderId,
+    reference,
+    amountMinor,
+    eventKind: 'callback',
+  });
+
   const mapped = body.transaction_status != null
     ? fromTransactionStatus(body.transaction_status)
     : fromRespCode(body.RESPCODE);
@@ -34,7 +45,7 @@ export function verifySadadCallback(raw: unknown, config: SadadConfig): Verified
   return {
     orderId,
     provider: 'sadad',
-    reference: body.transaction_number || `sadad-callback:${orderId}`,
+    reference,
     amountMinor,
     outcome: mapped.outcome,
     eventKind: 'callback',

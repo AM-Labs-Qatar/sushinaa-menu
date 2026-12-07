@@ -4,9 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { prepareTestDb } from "./helpers/test-db";
 test("seed is idempotent; writes persist on a new connection; stale writes fail", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-test-"));
   process.env.CMS_DATABASE_URL = `file:${dir}/menu.db`;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   const { seedMenu, readMenu, saveMenu, ConflictError } =
     await import("../src/cms/repository");
   const { db } = await import("../src/cms/db");

@@ -10,6 +10,7 @@ import {branchStatus} from '../src/branches/hours';
 import { checkoutSchema } from '../src/ordering/checkout/validation';
 import { quoteOrder } from '../src/ordering/checkout/quote';
 import {defaultSelection,unitPrice} from '../src/ordering/price';
+import { prepareTestDb } from './helpers/test-db';
 const legacy=()=>JSON.parse(readFileSync('data/initial-menu.json','utf8'));
 test('older menus retain all four branch defaults; editing details preserves routing/maps/codes',()=>{
   const menu=menuSchema.parse(legacy());assert.equal(menu.branches.length,4);const first=menu.branches[0];first.name='Aspire';first.nameAr='أسباير';first.phone='+97455070000';
@@ -40,7 +41,8 @@ test('checkout enforces published hours and snapshots the published branch name'
   menu.branches[0].hours[0].closed=true;await assert.rejects(()=>quoteOrder(input,menu,new Date('2026-11-01T15:00:00+03:00')),/CLOSED/);
 });
 test('branch changes persist with audit/revision protection, including saves from older clients',async()=>{
-  const dir=mkdtempSync(join(tmpdir(),'sn-branches-'));process.env.CMS_DATABASE_URL=`file:${dir}/menu.db`;process.env.CMS_ENV_GUARD='report';process.env.VERCEL='';process.env.VERCEL_ENV='';
+  const dir=mkdtempSync(join(tmpdir(),'sn-branches-'));process.env.CMS_DATABASE_URL=`file:${dir}/menu.db`;process.env.VERCEL='';process.env.VERCEL_ENV='';
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   const {seedMenu,readMenu,saveMenu,ConflictError}=await import('../src/cms/repository');const {db}=await import('../src/cms/db');
   try {await seedMenu(legacy());const initial=await readMenu();initial.menu.branches[1].name='Thumama updated';initial.menu.branches[1].hours[5]={open:840,close:1620};
     const saved=await saveMenu(initial.menu,initial.revision,{actor:'owner',ip:null,userAgent:null});assert.equal((await readMenu()).menu.branches[1].name,'Thumama updated');

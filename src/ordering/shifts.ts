@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DbRow } from '@/cms/sql';
 import { db } from '@/cms/db';
+import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { BRANCHES, type BranchId } from '@/branches/branches';
 import type { Role } from '@/cms/permissions';
@@ -185,42 +186,40 @@ export async function openShift(
   const businessDate = qatarBusinessDate(now);
   const actor = ctx.actor ?? 'staff';
 
-  const tx = await db.transaction('write');
-  let committed = false;
   try {
-    const existingOpen = await tx.execute({
-      sql: `SELECT id FROM cashier_shifts WHERE branch_id=? AND status='open' LIMIT 1`,
-      args: [branch],
-    });
-    if (existingOpen.rows[0]) throw new OrderError('SHIFT_ALREADY_OPEN', 409);
+    await withWriteTransaction(async (tx) => {
+      const existingOpen = await tx.execute({
+        sql: `SELECT id FROM cashier_shifts WHERE branch_id=? AND status='open' LIMIT 1`,
+        args: [branch],
+      });
+      if (existingOpen.rows[0]) throw new OrderError('SHIFT_ALREADY_OPEN', 409);
 
-    const existingToday = await tx.execute({
-      sql: `SELECT id, status FROM cashier_shifts WHERE branch_id=? AND business_date=? LIMIT 1`,
-      args: [branch, businessDate],
-    });
-    if (existingToday.rows[0]) {
-      throw new OrderError(
-        String(existingToday.rows[0].status) === 'open' ? 'SHIFT_ALREADY_OPEN' : 'SHIFT_ALREADY_CLOSED_TODAY',
-        409,
-      );
-    }
+      const existingToday = await tx.execute({
+        sql: `SELECT id, status FROM cashier_shifts WHERE branch_id=? AND business_date=? LIMIT 1`,
+        args: [branch, businessDate],
+      });
+      if (existingToday.rows[0]) {
+        throw new OrderError(
+          String(existingToday.rows[0].status) === 'open' ? 'SHIFT_ALREADY_OPEN' : 'SHIFT_ALREADY_CLOSED_TODAY',
+          409,
+        );
+      }
 
-    await tx.batch([
-      {
-        sql: `INSERT INTO cashier_shifts (id, branch_id, business_date, status, opened_at, opened_by, opening_float_minor)
-          VALUES (?, ?, ?, 'open', ?, ?, ?)`,
-        args: [id, branch, businessDate, at, actor, input.openingFloatMinor],
-      },
-      afterChange(auditInsert(ctx, {
-        action: 'shift.opened',
-        entityType: 'shift',
-        entityId: id,
-        label: branch,
-        diff: { branchId: branch, businessDate, openingFloatMinor: input.openingFloatMinor },
-      })),
-    ]);
-    await tx.commit();
-    committed = true;
+      await tx.batch([
+        {
+          sql: `INSERT INTO cashier_shifts (id, branch_id, business_date, status, opened_at, opened_by, opening_float_minor)
+            VALUES (?, ?, ?, 'open', ?, ?, ?)`,
+          args: [id, branch, businessDate, at, actor, input.openingFloatMinor],
+        },
+        afterChange(auditInsert(ctx, {
+          action: 'shift.opened',
+          entityType: 'shift',
+          entityId: id,
+          label: branch,
+          diff: { branchId: branch, businessDate, openingFloatMinor: input.openingFloatMinor },
+        })),
+      ]);
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (/unique/i.test(message)) {
@@ -230,9 +229,6 @@ export async function openShift(
       throw new OrderError('SHIFT_ALREADY_OPEN', 409);
     }
     throw error;
-  } finally {
-    if (!committed) await tx.rollback().catch(() => undefined);
-    tx.close();
   }
 
   return {
@@ -263,9 +259,7 @@ export async function closeShift(
     throw new OrderError('INVALID', 400);
   }
   const branch = branchClause(scope);
-  const tx = await db.transaction('write');
-  let committed = false;
-  try {
+  return withWriteTransaction(async (tx) => {
     const row = (await tx.execute({
       sql: `SELECT * FROM cashier_shifts WHERE id=? AND ${branch.sql}`,
       args: [shiftId, ...branch.args],
@@ -311,8 +305,6 @@ export async function closeShift(
       })),
     ]);
     if (result[0].rowsAffected !== 1) throw new OrderError('SHIFT_ALREADY_CLOSED', 409);
-    await tx.commit();
-    committed = true;
 
     return {
       ...shift,
@@ -323,10 +315,7 @@ export async function closeShift(
       closeNote: note,
       summary,
     };
-  } finally {
-    if (!committed) await tx.rollback().catch(() => undefined);
-    tx.close();
-  }
+  });
 }
 
 /** Admin-only: list closed shifts (newest first). Staff cannot view shift history. */

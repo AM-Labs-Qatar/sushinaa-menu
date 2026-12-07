@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { randomUUID } from 'node:crypto';
 
 let staff: typeof import('../src/cms/staff');
@@ -17,10 +18,10 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sn-staff-disable-'));
   process.env.CMS_DATABASE_URL = `file:${join(dir, 'test.db')}`;
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.CMS_ENV_GUARD = 'report';
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
   delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   staff = await import('../src/cms/staff');
   auth = await import('../src/cms/auth');
   const cmsDb = await import('../src/cms/db');

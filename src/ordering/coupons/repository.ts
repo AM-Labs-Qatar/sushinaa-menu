@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { db, initDb } from '@/cms/db';
 import type { DbRow, SqlStatement } from '@/cms/sql';
+import { withWriteTransaction } from '@/cms/transaction';
 import { validateManualCode } from './code';
 import { applyOrderDiscount, couponOffer } from './discount';
 import { sadadTxnSql } from '@/ordering/ledger';
@@ -132,20 +133,6 @@ async function expireHeldByTtl(executor: Queryable, now: Date, ttlMs: number, co
   return Number(result.rowsAffected);
 }
 
-async function withWrite<T>(run: (tx: Queryable) => Promise<T>): Promise<T> {
-  const tx = await db.transaction('write');
-  let committed = false;
-  try {
-    const value = await run(tx);
-    await tx.commit();
-    committed = true;
-    return value;
-  } finally {
-    if (!committed) await tx.rollback().catch(() => undefined);
-    tx.close();
-  }
-}
-
 export async function createCoupon(input: CreateCouponInput, now = new Date()): Promise<Coupon> {
   await initDb();
   const code = validateManualCode(input.code);
@@ -194,8 +181,7 @@ const UNPAID_ONLINE_ORDER = `paid_at IS NULL AND status='placed' AND payment_met
 export async function releaseHeldCoupon(id: string, now = new Date()): Promise<Coupon> {
   await initDb();
   const at = now.toISOString();
-  const purgeAt = new Date(now.getTime() + 90 * 86400000).toISOString();
-  return withWrite(async (tx) => {
+  return withWriteTransaction(async (tx) => {
     const current = await readWhere(tx, 'id=?', [id]);
     if (!current) throw new CouponError('NOT_FOUND');
     if (!canCouponTransition(current.status, 'available')) throw new CouponError('CONFLICT');
@@ -207,8 +193,8 @@ export async function releaseHeldCoupon(id: string, now = new Date()): Promise<C
       const alreadyCancelled = order != null && order.paid_at == null && order.status === 'cancelled';
       if (order && !alreadyCancelled) {
         const cancelled = await tx.execute({
-          sql: `UPDATE orders SET status='cancelled', updated_at=?, purge_after=? WHERE id=? AND ${UNPAID_ONLINE_ORDER}`,
-          args: [at, purgeAt, current.heldOrderId],
+          sql: `UPDATE orders SET status='cancelled', updated_at=?, closed_at=COALESCE(closed_at, ?) WHERE id=? AND ${UNPAID_ONLINE_ORDER}`,
+          args: [at, at, current.heldOrderId],
         });
         if (Number(cancelled.rowsAffected) !== 1) throw new CouponError('CONFLICT');
         await tx.execute(cancelOpenAttemptsStatement(current.heldOrderId, at));
@@ -283,7 +269,7 @@ export async function claimCouponOn(executor: Queryable, code: string, orderId: 
 
 export async function claimCoupon(code: string, orderId: string, now = new Date()): Promise<Coupon> {
   await initDb();
-  return withWrite((tx) => claimCouponOn(tx, code, orderId, now));
+  return withWriteTransaction((tx) => claimCouponOn(tx, code, orderId, now));
 }
 
 /** Last statement in a paid batch. A missing payment attempt updates zero rows, so this does not read changes(). */

@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches:
+      - dev
+      - main
 
 permissions:
   contents: read
@@ -109,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           tests="$(npx playwright test --list --shard=${{ matrix.shard }}/4 || true)"
-          if [ -z "$tests" ] || printf '%s' "$tests" | grep -q 'printing.spec.ts'; then
+          if [ -z "$tests" ] || grep -q 'printing.spec.ts' <<< "$tests"; then
             echo "needs-poppler=true" >> "$GITHUB_OUTPUT"
           else
             echo "needs-poppler=false" >> "$GITHUB_OUTPUT"
@@ -150,3 +154,23 @@ jobs:
           fi
           echo "Playwright required but did not succeed ($BROWSER_RESULT)"
           exit 1
+
+  deploy-test-dev:
+    name: deploy-test-dev
+    needs: [check, browser-result]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      project_id: ${{ vars.VERCEL_PROJECT_ID_TEST_DEV }}
+      concurrency_group: deploy-test-dev
+    secrets: inherit
+
+  deploy-sushinaa-menu:
+    name: deploy-sushinaa-menu
+    needs: [check, browser-result]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      project_id: ${{ vars.VERCEL_PROJECT_ID_PROD }}
+      concurrency_group: deploy-sushinaa-menu
+    secrets: inherit

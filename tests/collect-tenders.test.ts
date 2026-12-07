@@ -9,6 +9,7 @@ import { createClient } from '@libsql/client';
 import { menuSchema } from '../src/cms/schema';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
 import { withOrderingMode } from '../src/branches/ordering-modes';
+import { prepareTestDb } from './helpers/test-db';
 import { statusBody } from '../src/ordering/contracts';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -60,10 +61,10 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sn-collect-'));
   process.env.CMS_DATABASE_URL = `file:${dir}/orders.db`;
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.CMS_ENV_GUARD = 'report';
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
   delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   installStaffCookie(TOKEN);
   const repository = await import('../src/ordering/checkout/repository');
   await repository.initOrders();

@@ -12,22 +12,26 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestSadadDb } from './helpers/test-db';
 
-test('unsigned callback and webhook verify failures do not raise failedPaymentCount', () => {
+test('unsigned callback and webhook verify failures do not raise failedPaymentCount', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sn-verify-fail-'));
   const dbPath = join(dir, 'orders.db');
+  const testSecret = 'test-secret-key-not-real';
+  await prepareTestSadadDb(`file:${dbPath}`, testSecret);
   const code = `
     import assert from 'node:assert/strict';
     import { createHash, randomUUID } from 'node:crypto';
     process.env.CMS_DATABASE_URL = ${JSON.stringify(`file:${dbPath}`)};
     process.env.CMS_DATABASE_AUTH_TOKEN = '';
-    process.env.CMS_ENV_GUARD = 'report';
     process.env.VERCEL = '';
     process.env.VERCEL_ENV = '';
     process.env.PAYMENT_PROVIDER = 'sadad';
-    process.env.SADAD_SECRET_KEY = 'test-secret-key-not-real';
+    const key = ${JSON.stringify(testSecret)};
+    process.env.SADAD_SECRET_KEY = key;
     process.env.SADAD_MERCHANT_ID = 'test-merchant';
     process.env.SADAD_PUBLIC_ORIGIN = 'https://example.test';
+    process.env.SADAD_MODE = 'test';
 
     const { db, initDb } = await import('./src/cms/db.ts');
     const { initOrders, customerOrder, hash } = await import('./src/ordering/checkout/repository.ts');
@@ -101,7 +105,6 @@ test('unsigned callback and webhook verify failures do not raise failedPaymentCo
       ...process.env,
       CMS_DATABASE_AUTH_TOKEN: '',
       CMS_PUBLIC_MENU_SOURCE_URL: '',
-      CMS_ENV_GUARD: 'report',
     },
   });
   rmSync(dir, { recursive: true, force: true });

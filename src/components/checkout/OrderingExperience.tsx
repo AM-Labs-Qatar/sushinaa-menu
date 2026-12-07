@@ -45,16 +45,25 @@ export function OrderingExperience({
   branchId,
   returnPaidId,
   payFailed: initialPayFailed = false,
+  payReceived: initialPayReceived = false,
 }: {
   initialNow: string;
   branchId: BranchId;
   /** Set on `/{branch}/order?paid=` so we never paint the menu before the receipt. */
   returnPaidId?: string;
   payFailed?: boolean;
+  /** Charged after cancel/expiry — never show the failed-payment notice. */
+  payReceived?: boolean;
 }) {
   return (
     <CartProvider storageKey="sushinaa-curbside-basket-v1">
-      <Experience initialNow={initialNow} branchId={branchId} returnPaidId={returnPaidId} payFailed={initialPayFailed} />
+      <Experience
+        initialNow={initialNow}
+        branchId={branchId}
+        returnPaidId={returnPaidId}
+        payFailed={initialPayFailed}
+        payReceived={initialPayReceived}
+      />
     </CartProvider>
   );
 }
@@ -63,11 +72,13 @@ function Experience({
   branchId: initialBranch,
   returnPaidId,
   payFailed: initialPayFailed,
+  payReceived: initialPayReceived,
 }: {
   initialNow: string;
   branchId: BranchId;
   returnPaidId?: string;
   payFailed: boolean;
+  payReceived: boolean;
 }) {
   const { lang, t } = useLocale();
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodUi>('mock');
@@ -78,13 +89,22 @@ function Experience({
   const branches = configuredBranches(menu.branches);
   const router = useRouter();
   const cart = useCart();
-  const returnMode = Boolean(returnPaidId || initialPayFailed);
+  const returnMode = Boolean(returnPaidId || initialPayFailed || initialPayReceived);
   const [recovering, setRecovering] = useState(returnMode);
   /** The Sadad return fetch failed: show a retry screen, never the plain menu. */
   const [receiptError, setReceiptError] = useState<'not-found' | 'load-failed' | null>(null);
+  const [lateReceivedNotice, setLateReceivedNotice] = useState(initialPayReceived);
   /** Order number of the order being recovered, for the retry screen. */
   const [storedOrderNumber, setStoredOrderNumber] = useState<number | null>(null);
-  const [step, setStep] = useState<Step>(returnMode ? 'receipt' : 'menu');
+  const [step, setStep] = useState<Step>(
+    returnPaidId || initialPayFailed
+      ? 'receipt'
+      : initialPayReceived
+        ? 'review'
+        : returnMode
+          ? 'receipt'
+          : 'menu',
+  );
   const [motion, setMotion] = useState<'forward' | 'back'>('forward');
   const [branchId] = useState<BranchId>(initialBranch);
   const [now, setNow] = useState(() => new Date(initialNow));
@@ -174,6 +194,7 @@ function Experience({
       const url = new URL(window.location.href);
       url.searchParams.delete('paid');
       url.searchParams.delete('pay');
+      url.searchParams.delete('order');
       window.history.replaceState({}, '', url.pathname + url.search);
     } catch { /* Keep recovery via localStorage. */ }
   }
@@ -210,7 +231,13 @@ function Experience({
    *  retry screen share it, so a retry is the same path as the first attempt.
    *  A failed return never deletes the stored order: the customer can retry,
    *  and a reload (the id is still in the URL) retries too. */
-  async function recoverOrder(id: string, fromPay: boolean, payFailed: boolean, isCurrent: () => boolean = () => true) {
+  async function recoverOrder(
+    id: string,
+    fromPay: boolean,
+    payFailed: boolean,
+    isCurrent: () => boolean = () => true,
+    payReceived = false,
+  ) {
     setRecovering(true);
     setReceiptError(null);
     setStoredOrderNumber(null);
@@ -219,7 +246,7 @@ function Experience({
       response = await fetch(`/api/orders/${id}`, { cache: 'no-store' });
     } catch {
       if (!isCurrent()) return;
-      if (fromPay || payFailed) {
+      if (fromPay || payFailed || payReceived) {
         setStoredOrderNumber(readStoredOrderNumber());
         setReceiptError('load-failed');
       } else {
@@ -230,7 +257,7 @@ function Experience({
     }
     if (!isCurrent()) return;
     if (!response.ok) {
-      if (fromPay || payFailed) {
+      if (fromPay || payFailed || payReceived) {
         setStoredOrderNumber(readStoredOrderNumber());
         setReceiptError(response.status === 404 || response.status === 401 ? 'not-found' : 'load-failed');
       } else {
@@ -248,7 +275,7 @@ function Experience({
       // An unparsable return body is a failed load, not a stuck spinner:
       // the retry screen in return mode, the menu on a cold visit.
       if (!isCurrent()) return;
-      if (fromPay || payFailed) {
+      if (fromPay || payFailed || payReceived) {
         setStoredOrderNumber(readStoredOrderNumber());
         setReceiptError('load-failed');
       } else {
@@ -258,6 +285,20 @@ function Experience({
       return;
     }
     if (!isCurrent()) return;
+    if (payReceived) {
+      setLateReceivedNotice(true);
+      setReceipt(saved);
+      rememberStoredOrder(saved.id, saved.orderNumber);
+      clearReturnParams();
+      if (saved.details?.customer) {
+        const restored = { ...emptyCustomer, ...saved.details.customer };
+        setCustomer(restored);
+        customerDraft.current = restored;
+      }
+      setStep('review');
+      setRecovering(false);
+      return;
+    }
     if (!resumeReceipt(saved)) {
       forgetStoredOrder();
       clearReturnParams();
@@ -305,11 +346,15 @@ function Experience({
     let cancelled = false;
     let paidId: string | null = returnPaidId ?? null;
     let payFailed = initialPayFailed;
+    let payReceived = initialPayReceived;
     try {
       const params = new URLSearchParams(window.location.search);
       const paid = params.get('paid');
+      const orderParam = params.get('order');
       if (!paidId && paid && /^SU-[0-9a-f-]{36}$/.test(paid)) paidId = paid;
       if (!payFailed) payFailed = params.get('pay') === 'failed';
+      if (!payReceived) payReceived = params.get('pay') === 'received';
+      if (payReceived && !paidId && orderParam && /^SU-[0-9a-f-]{36}$/.test(orderParam)) paidId = orderParam;
       // ?paid= / ?pay= stay in the URL until the receipt is confirmed loaded,
       // so a failed return can be retried from the same address.
       if (paidId) clearReceiptDismissed(paidId);
@@ -325,13 +370,13 @@ function Experience({
     };
     if (!stored) stored = readStoredOrderId();
     if (!stored || !/^SU-[0-9a-f-]{36}$/.test(stored)) {
-      finish(returnMode ? (payFailed ? 'review' : 'menu') : undefined);
+      finish(returnMode ? (payFailed || payReceived ? 'review' : 'menu') : undefined);
       return () => { cancelled = true; };
     }
     // Deferred like finish(): recoverOrder sets state, so it runs off the effect body.
     void Promise.resolve().then(() => {
       if (cancelled) return;
-      void recoverOrder(stored, Boolean(storedFromPay), payFailed, () => !cancelled);
+      void recoverOrder(stored, Boolean(storedFromPay), payFailed, () => !cancelled, payReceived);
     });
     return () => { cancelled = true; };
   }, []);
@@ -557,7 +602,16 @@ function Experience({
             <h1 ref={heading} tabIndex={-1}>{title}</h1>
             {(viewStep === 'details' || viewStep === 'review') && <p className="checkout-branch">{text('Pickup', 'استلام')} · <strong>{branchName}</strong></p>}
             {viewStep !== 'payment' && viewStep !== 'receipt' && closedNotice}
-            {viewStep === 'review' && payFailCopyShown && (
+            {viewStep === 'review' && lateReceivedNotice && (
+              <div className="checkout-notice" role="status" data-pay-received="1">
+                <strong>{text('Payment received', 'تم استلام الدفع')}</strong>
+                <p>{text(
+                  'We recorded your payment. The restaurant will confirm your order shortly. If anything looks wrong, contact the branch with your order number.',
+                  'سجّلنا دفعتك. سيؤكّد المطعم طلبك قريباً. إذا لاحظت أي مشكلة، تواصل مع الفرع برقم طلبك.',
+                )}</p>
+              </div>
+            )}
+            {viewStep === 'review' && payFailCopyShown && !lateReceivedNotice && (
               <div className="checkout-notice checkout-notice-fail" role="alert">
                 <strong>{payFailCopyShown.title}</strong>
                 <p>{payFailCopyShown.body}</p>

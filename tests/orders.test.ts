@@ -10,6 +10,7 @@ import { checkoutSchema } from '../src/ordering/checkout/validation';
 import { quoteOrder, type OrderSnapshot } from '../src/ordering/checkout/quote';
 import { menuSchema } from '../src/cms/schema';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
+import { prepareTestDb } from './helpers/test-db';
 
 let repository: typeof import('../src/ordering/checkout/repository');
 let orders: typeof import('../src/ordering/orders');
@@ -23,7 +24,8 @@ const snapshot: OrderSnapshot = { branchId:'down-town', branchName:'Down Town',c
 before(async () => {
   dir = mkdtempSync(join(tmpdir(),'sn-order-suite-'));
   process.env.CMS_DATABASE_URL = `file:${dir}/orders.db`; process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.VERCEL = ''; process.env.VERCEL_ENV = 'preview'; process.env.PAYMENT_PROVIDER = 'mock'; process.env.CMS_ENV_GUARD='report';
+  process.env.VERCEL = ''; process.env.VERCEL_ENV = 'preview'; process.env.PAYMENT_PROVIDER = 'mock';
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   repository = await import('../src/ordering/checkout/repository');
   orders = await import('../src/ordering/orders'); http = await import('../src/ordering/http');
   rate = await import('../src/ordering/rate-limit'); ({db} = await import('../src/cms/db'));
@@ -129,7 +131,7 @@ test('pay at pickup completion records payment atomically and sets retention',as
   await rejected(orders.transitionOrder(admin, order.id,{expected:'ready',to:'completed'},ctx),'INVALID_TRANSITION');
   assert.equal((await row(order.id)).paid_at,null);
   const at=new Date('2026-10-23T12:00:00Z');await orders.transitionOrder(admin, order.id,{expected:'ready',to:'completed',recordPayment:true},ctx,at);
-  const done=await row(order.id);assert.equal(done.paid_at,at.toISOString());assert.equal(Date.parse(String(done.purge_after))-at.getTime(),90*86400000);
+  const done=await row(order.id);assert.equal(done.paid_at,at.toISOString());assert.equal(done.closed_at,at.toISOString());
 });
 test('mock settlement is server-side, idempotent and publishes one event/outbox row',async()=>{
   const session=randomUUID();const order=await repository.persistPendingOrder(session,randomUUID(),'same',snapshot,1,'mock');

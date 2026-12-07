@@ -1,9 +1,16 @@
 {
   "regions": ["bom1"],
+  "git": {
+    "deploymentEnabled": false
+  },
   "crons": [
     {
       "path": "/api/cron/purge-orders",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/reconcile-sadad",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

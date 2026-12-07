@@ -15,11 +15,11 @@ import { branchClause, type BranchScope } from './scope';
 import { operationScope } from './operations-calendar';
 import { counterSettlementStatements, mockProvider, settlePayment } from './payments';
 import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
-import { counterTenderSettlementStatements } from './counter-tender-settle';
+import { counterTenderSettlementStatements, orderTenders } from './counter-tender-settle';
 import { releaseCouponStatement } from './coupons/repository';
 import { consumeSupervisorApproval } from './supervisor-approval';
-import { AUTO_PRINT_WINDOW_MS } from './config';
-import { afterChange } from './write';
+import { AUTO_PRINT_WINDOW_MS, retentionCutoffIso } from './config';
+import { afterChange, throwStaleOrNotFound } from './write';
 import { CMS_KITCHEN, IS_VOIDED, NOT_VOIDED } from './visibility';
 import { isOrderSurface, ORDER_SURFACE_PICKUP } from './surface';
 import { clampHistoryFrom, historyLatestDate } from './history-window';
@@ -55,16 +55,6 @@ export async function orderEditMeta(orderId: string) {
   return { edits, owedBackMinor: Number(owed?.n ?? 0), adjustments };
 }
 
-export async function orderTenders(orderId: string) {
-  return (await db.execute({
-    sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY position, created_at, id',
-    args: [orderId],
-  })).rows.map((row) => ({
-    kind: String(row.kind) as 'cash' | 'card',
-    amountMinor: Number(row.amount_minor),
-    ...(typeof row.card_last4 === 'string' && row.card_last4 ? { cardLast4: row.card_last4 } : {}),
-  }));
-}
 const printableSql = statusInSql(printableStatuses);
 const activePrintableSql = statusInSql(activePrintableStatuses);
 /** Last kitchen status change; falls back to paid/created for rows without audit. */
@@ -303,25 +293,21 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
   if (completed && !nullable(current.paid_at) && !needsTender && !recordPickupPayment) {
     throw new OrderError('INVALID_TRANSITION', 409);
   }
-  const purge = new Date(now.getTime() + 90 * 86400000).toISOString();
   const allowUnpaidComplete = Number(Boolean(recordPickupPayment || tenderLines));
   const result = await db.batch([
     { sql: `UPDATE orders SET status=?, updated_at=?,
-        purge_after=CASE WHEN ? IN ('completed','cancelled') THEN ? ELSE purge_after END
+        closed_at=CASE WHEN ? IN ('completed','cancelled','refunded') THEN COALESCE(closed_at, ?) ELSE closed_at END
         WHERE id=? AND ${branch.sql} AND status=? AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
         AND total_minor=?
         AND (?!='refunded' OR paid_at IS NOT NULL)
         AND (?!='completed' OR paid_at IS NOT NULL OR ?=1)`,
-      args: [input.to, at, input.to, purge, id, ...branch.args, input.expected, totalMinor, input.to, input.to, allowUnpaidComplete] },
+      args: [input.to, at, input.to, at, id, ...branch.args, input.expected, totalMinor, input.to, input.to, allowUnpaidComplete] },
     afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(completed ? { settledMinor: totalMinor } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
     ...(recordPickupPayment ? counterSettlementStatements(id, at) : []),
     ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
     ...(input.to === 'cancelled' ? [releaseCouponStatement(id, at)] : []),
   ], 'write');
-  if (result[0].rowsAffected !== 1) {
-    const visible = (await db.execute({ sql: `SELECT id FROM orders WHERE id=? AND ${branch.sql}`, args: [id, ...branch.args] })).rows[0];
-    throw new OrderError(visible ? 'STALE_STATUS' : 'NOT_FOUND', visible ? 409 : 404);
-  }
+  if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);
 }
 
 export async function payMock(id: string, session: string | null, now = new Date()) {
@@ -337,20 +323,26 @@ export async function payMock(id: string, session: string | null, now = new Date
   return latest;
 }
 
-/** Removes retained customer data. Reads do not call this. TODO(owner): confirm 90 days. */
+/** Removes retained customer data. Reads do not call this. Eligibility uses closed_at + ORDER_RETENTION_DAYS. */
 export async function purgeOrders(now = new Date(), limit = 100) {
   await initOrders();
+  const cutoff = retentionCutoffIso(now);
   const rows = (await db.execute({
-    sql: `SELECT id,snapshot FROM orders WHERE purge_after<=? AND ${statusInSql(terminalStatuses)} AND customer_phone IS NOT NULL LIMIT ?`,
-    args: [now.toISOString(), limit],
+    sql: `SELECT id,snapshot FROM orders
+      WHERE closed_at<=?
+        AND (${statusInSql(terminalStatuses)} OR voided_at IS NOT NULL)
+        AND customer_phone IS NOT NULL
+      LIMIT ?`,
+    args: [cutoff, limit],
   })).rows;
   for (const row of rows) {
     const snapshot = JSON.parse(String(row.snapshot));
     snapshot.customer = null;
     snapshot.lines = snapshot.lines.map((line: Record<string, unknown>) => ({ ...line, note: '' }));
     await db.execute({
-      sql: 'UPDATE orders SET customer_name=NULL,customer_phone=NULL,car_plate=NULL,car_colour=NULL,car_model=NULL,instructions=NULL,snapshot=? WHERE id=? AND purge_after<=?',
-      args: [JSON.stringify(snapshot), String(row.id), now.toISOString()],
+      sql: `UPDATE orders SET customer_name=NULL,customer_phone=NULL,car_plate=NULL,car_colour=NULL,car_model=NULL,instructions=NULL,snapshot=?
+        WHERE id=? AND closed_at<=? AND customer_phone IS NOT NULL`,
+      args: [JSON.stringify(snapshot), String(row.id), cutoff],
     });
   }
   return rows.length;

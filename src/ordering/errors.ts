@@ -4,3 +4,9 @@ export class OrderError extends Error {
     super(code);
   }
 }
+
+export class OrderingUnavailable extends Error {
+  constructor() {
+    super('ORDERING_UNAVAILABLE');
+  }
+}

@@ -1,8 +1,10 @@
-import { applyVerifiedFact } from '@/ordering/payments';
+import { applyVerifiedFact, recordPaymentModeMismatch } from '@/ordering/payments';
+import { PaymentModeMismatchError } from '@/ordering/payment-gateway/errors';
+import { assertRuntimeIdentity } from '@/cms/env-guard';
 import { gateway, resolvePaymentProvider, webhookAck } from '@/ordering/payment-gateway/resolve';
 import { rateAllowed } from '@/ordering/rate-limit';
 import { auditContext } from '@/cms/audit';
-import { paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
+import { loggedModeValue, paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,26 +34,35 @@ export async function POST(request: Request) {
     }
     const gatewayNote = sadadWebhookFields(asStrings);
     const orderHint = asStrings.websiteRefNo || undefined;
+    const isTestMode = loggedModeValue(asStrings.isTestMode);
     paymentLog('info', {
       event: 'webhook.received',
       fieldNames,
       orderId: orderHint,
       ...gatewayNote,
+      ...(isTestMode ? { isTestMode } : {}),
     });
 
     let fact;
     try {
+      await assertRuntimeIdentity();
       fact = await gateway().verifyWebhook(raw);
     } catch (error) {
+      if (error instanceof PaymentModeMismatchError) {
+        await recordPaymentModeMismatch(error.details);
+        return Response.json({ status: 'error' }, { status: 400 });
+      }
       const reason = error instanceof Error ? error.message : 'VERIFY_FAILED';
       // Log only: never write payment_events for unverified payloads. Those rows
       // feed failedPaymentCount and would let anyone with an order id lock the pay CTA.
       paymentLog('error', {
         event: 'webhook.verify_failed',
         reason,
-        orderId: orderHint,
+        orderId: orderHint || gatewayNote.websiteRefNo,
         fieldNames,
         ...gatewayNote,
+        websiteRefNo: gatewayNote.websiteRefNo,
+        invoiceNumber: gatewayNote.invoiceNumber,
       });
       return Response.json({ status: 'error' }, { status: 400 });
     }

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { menuSchema } from '../src/cms/schema';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
 import { withOrderingMode } from '../src/branches/ordering-modes';
+import { prepareTestDb } from './helpers/test-db';
 
 const nodeRequire = createRequire(import.meta.url);
 const ADMIN_TOKEN = 'supervisor-gates-admin-token';
@@ -74,10 +75,10 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sn-gates-'));
   process.env.CMS_DATABASE_URL = `file:${join(dir, 'test.db')}`;
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.CMS_ENV_GUARD = 'report';
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
   delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   installStaffCookie(ADMIN_TOKEN);
   // The menu route revalidates the cache tag on save; outside Next that is a no-op here.
   (nodeRequire('next/cache') as { revalidateTag: unknown }).revalidateTag = () => {};
