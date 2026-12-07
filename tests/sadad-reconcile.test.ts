@@ -125,7 +125,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
       eventKind: 'lookup',
       ourStatus: 'paid',
     }));
-    const first = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 });
+    const first = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' });
     assert.equal(first.settled, 1);
     const row = (await db.execute({ sql: 'SELECT status, paid_at FROM orders WHERE id=?', args: [order.id] })).rows[0];
     assert.equal(String(row.status), 'paid');
@@ -147,7 +147,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
     assert.equal(String(coupon.status), 'redeemed');
     assert.equal(String(coupon.redeemed_order_id), order.id);
 
-    const second = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 });
+    const second = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' });
     assert.equal(second.settled, 0);
     const outbox2 = (await db.execute({
       sql: "SELECT COUNT(*) AS n FROM order_outbox WHERE order_id=? AND event='order.paid'",
@@ -170,11 +170,11 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
       ourStatus: 'paid',
     }));
     for (let i = 0; i < 8; i += 1) {
-      await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 });
+      await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' });
     }
     await Promise.all([
-      reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 }),
-      reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 }),
+      reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' }),
+      reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' }),
     ]);
     const outbox = (await db.execute({
       sql: "SELECT COUNT(*) AS n FROM order_outbox WHERE order_id=? AND event='order.paid'",
@@ -204,7 +204,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
       eventKind: 'lookup',
       ourStatus: 'failed',
     }));
-    const result = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 });
+    const result = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' });
     assert.ok(result.cancelled >= 1);
     const cancelled = (await db.execute({ sql: 'SELECT status, purge_after FROM orders WHERE id=?', args: [old.order.id] })).rows[0];
     assert.equal(String(cancelled.status), 'cancelled');
@@ -231,7 +231,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
     const gw = fakeGateway(async () => {
       throw new Error('SADAD_LOOKUP_TIMEOUT');
     });
-    const result = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 });
+    const result = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' });
     assert.ok(result.errors >= 1);
     const row = (await db.execute({ sql: 'SELECT status FROM orders WHERE id=?', args: [order.id] })).rows[0];
     assert.equal(String(row.status), 'placed');
@@ -249,7 +249,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
       eventKind: 'lookup',
       ourStatus: 'failed',
     }));
-    await reconcile.runSadadReconcile({ gateway: notPaid, now: when, batchSize: 50 });
+    await reconcile.runSadadReconcile({ gateway: notPaid, now: when, batchSize: 50, mode: 'apply' });
     const cancelled = (await db.execute({ sql: 'SELECT status FROM orders WHERE id=?', args: [order.id] })).rows[0];
     assert.equal(String(cancelled.status), 'cancelled');
 
@@ -301,7 +301,7 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
       eventKind: 'lookup',
       ourStatus: 'paid',
     }));
-    const result = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50 });
+    const result = await reconcile.runSadadReconcile({ gateway: gw, now: when, batchSize: 50, mode: 'apply' });
     assert.equal(result.settled, 0);
     const row = (await db.execute({
       sql: 'SELECT status, paid_at, payment_attention FROM orders WHERE id=?',
