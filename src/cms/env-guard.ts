@@ -44,18 +44,69 @@ export function guardProblems(facts: GuardFacts): string[] {
   return problems;
 }
 
-async function readMarker(client: DbClient): Promise<string | null> {
-  try {
-    const result = await client.execute(
-      "SELECT environment FROM env_marker WHERE id = 1",
+class StartupDbCheckTimeout extends Error {}
+
+function withStartupTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new StartupDbCheckTimeout("startup db check timed out")),
+      timeoutMs,
     );
-    const value = result.rows[0]?.environment;
-    return typeof value === "string" ? value : null;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/no such table/i.test(message)) return null;
-    throw error;
+  });
+  // If the timeout wins, the query may still fail later; keep that rejection handled.
+  work.catch(() => {});
+  // Promise.race only stops waiting. @libsql/client's custom `fetch` could abort the
+  // request, but a separate check client built from CMS_DATABASE_URL would dial that
+  // URL even when the caller passed a file client (tests do this), so the underlying
+  // request may outlive the timeout.
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Startup DB check budget: two attempts of 4s each, so a hung Turso connection
+ * fails in about 8s instead of running into the platform's 300s limit.
+ */
+export const STARTUP_DB_CHECK_TIMEOUT_MS = 4_000;
+export const STARTUP_DB_CHECK_ATTEMPTS = 2;
+
+type AttemptOutcome = "timed out" | "failed";
+
+/**
+ * Clear startup error. Names the database host only, never the URL or token.
+ * The underlying error is not attached, because driver errors can quote the URL.
+ * The wording follows the last attempt's outcome.
+ */
+function startupDbCheckError(outcomes: AttemptOutcome[]) {
+  const host =
+    databaseHost(process.env.CMS_DATABASE_URL || "file:./data/menu.db")
+    ?? "local file database";
+  const last = outcomes[outcomes.length - 1] ?? "failed";
+  return new Error(
+    "cms-env-guard: startup database check " + last + " for database host " + host
+    + " after " + outcomes.length + " attempts (" + outcomes.join(", ") + ").",
+  );
+}
+
+async function readMarker(client: DbClient): Promise<string | null> {
+  const outcomes: AttemptOutcome[] = [];
+  for (let attempt = 1; attempt <= STARTUP_DB_CHECK_ATTEMPTS; attempt++) {
+    try {
+      const result = await withStartupTimeout(
+        Promise.resolve().then(() =>
+          client.execute("SELECT environment FROM env_marker WHERE id = 1"),
+        ),
+        STARTUP_DB_CHECK_TIMEOUT_MS,
+      );
+      const value = result.rows[0]?.environment;
+      return typeof value === "string" ? value : null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/no such table/i.test(message)) return null;
+      outcomes.push(error instanceof StartupDbCheckTimeout ? "timed out" : "failed");
+    }
   }
+  throw startupDbCheckError(outcomes);
 }
 
 let logged = false;
