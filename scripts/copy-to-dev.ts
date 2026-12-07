@@ -1,7 +1,7 @@
 import { createClient, type Client, type InValue } from "@libsql/client";
 import { databaseHost, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
 
-/** Catalog only — see `docs/data-kinds.md`. */
+/** Catalog tables only — transactional tables stay in NEVER_PROMOTE_TABLES. */
 export const CATALOG_TABLES = ["menu", "media"] as const;
 
 /**
