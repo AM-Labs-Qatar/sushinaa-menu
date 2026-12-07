@@ -34,7 +34,7 @@ export type PromoteEndpoints = {
 /**
  * Promote catalog (menu + media) from the development Turso database onto live.
  * Does not touch orders, payments, sessions, audit, login_attempts, staff,
- * coupons, or env_marker on live. See `docs/data-kinds.md`.
+ * coupons, or env_marker on live.
  */
 export async function copyDevMenuToLive(endpoints: PromoteEndpoints) {
   if (endpoints.confirm !== CONFIRM_VALUE) {

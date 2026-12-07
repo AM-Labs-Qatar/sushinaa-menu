@@ -3,11 +3,12 @@ import type { CheckoutIntent, CheckoutLaunch, VerifiedPaymentFact } from '@/orde
 import { buildSadadLaunch } from './begin';
 import { loadSadadConfig, type SadadConfig } from './config';
 import { verifySadadCallback } from './verify-callback';
-import { verifySadadWebhook } from './verify-webhook';
+import { verifySadadWebhook, WEBHOOK_ACK } from './verify-webhook';
 
 export function createSadadGateway(config: SadadConfig = loadSadadConfig()): HostedPaymentGateway {
   return {
     name: 'sadad',
+    webhookAck: WEBHOOK_ACK,
     begin(intent: CheckoutIntent): Promise<CheckoutLaunch> {
       return Promise.resolve(buildSadadLaunch(intent, config));
     },

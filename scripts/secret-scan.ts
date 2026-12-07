@@ -9,6 +9,7 @@ const PATTERNS: { name: string; pattern: RegExp }[] = [
   { name: "libsql credential", pattern: /libsql:\/\/[^/\s"'`]*@/ },
   { name: "jwt", pattern: /eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/ },
   { name: "assigned database token", pattern: /(?:AUTH_TOKEN|SECRET|PASSWORD)\s*=\s*['"][^'"]{12,}['"]/ },
+  { name: "public secret env var", pattern: /\bNEXT_PUBLIC_[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|DATABASE_URL)\b/ },
 ];
 
 const TEXT = /\.(?:ts|tsx|js|mjs|cjs|json|md|yml|yaml|css|sql|toml|txt|html|example)$/;
