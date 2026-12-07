@@ -1,5 +1,12 @@
 import { BRANCHES, type BranchId } from '@/branches/branches';
 
+export {
+  DEFAULT_ORDER_RETENTION_DAYS,
+  MAX_ORDER_RETENTION_DAYS,
+  orderRetentionDays,
+  retentionCutoffIso,
+} from './retention';
+
 /** Every published branch takes orders. The order is stored on the branch the customer chose. */
 export const ORDERING_BRANCHES: readonly BranchId[] = BRANCHES.map((branch) => branch.slug);
 

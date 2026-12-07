@@ -129,7 +129,7 @@ test('pay at pickup completion records payment atomically and sets retention',as
   await rejected(orders.transitionOrder(admin, order.id,{expected:'ready',to:'completed'},ctx),'INVALID_TRANSITION');
   assert.equal((await row(order.id)).paid_at,null);
   const at=new Date('2026-10-23T12:00:00Z');await orders.transitionOrder(admin, order.id,{expected:'ready',to:'completed',recordPayment:true},ctx,at);
-  const done=await row(order.id);assert.equal(done.paid_at,at.toISOString());assert.equal(Date.parse(String(done.purge_after))-at.getTime(),90*86400000);
+  const done=await row(order.id);assert.equal(done.paid_at,at.toISOString());assert.equal(done.closed_at,at.toISOString());
 });
 test('mock settlement is server-side, idempotent and publishes one event/outbox row',async()=>{
   const session=randomUUID();const order=await repository.persistPendingOrder(session,randomUUID(),'same',snapshot,1,'mock');

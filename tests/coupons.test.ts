@@ -206,7 +206,6 @@ test('disable refuses a held code', async () => {
 });
 
 const AT = NOW.toISOString();
-const PURGE_AT = new Date(NOW.getTime() + 90 * 86400000).toISOString();
 
 async function insertOrder(id: string, method: string, patch?: { status?: string; paidAt?: string | null }) {
   await db.execute({
@@ -238,7 +237,7 @@ async function insertAttempt(orderId: string, provider: string, status: string) 
 
 async function orderOf(id: string) {
   const row = (await db.execute({
-    sql: 'SELECT status, paid_at, purge_after FROM orders WHERE id=?',
+    sql: 'SELECT status, paid_at, closed_at FROM orders WHERE id=?',
     args: [id],
   })).rows[0];
   assert.ok(row);
@@ -267,7 +266,7 @@ test('releaseHeldCoupon frees a held code and cancels its unpaid sadad or mock o
   const sadadOrder = await orderOf('order-sadad-hold');
   assert.equal(sadadOrder.status, 'cancelled');
   assert.equal(sadadOrder.paid_at, null);
-  assert.equal(String(sadadOrder.purge_after), PURGE_AT);
+  assert.equal(String(sadadOrder.closed_at), AT);
   assert.equal(await attemptStatus('order-sadad-hold'), 'cancelled');
   const reclaimed = await coupons.claimCoupon('FREESADAD', 'order-sadad-next', NOW);
   assert.equal(reclaimed.status, 'held');
@@ -290,7 +289,7 @@ test('releaseHeldCoupon frees a held code and cancels its unpaid sadad or mock o
   assert.equal(freed.status, 'available');
   assert.equal(freed.heldOrderId, null);
   assert.equal((await orderOf('order-already-cancelled')).status, 'cancelled');
-  assert.equal((await orderOf('order-already-cancelled')).purge_after, null);
+  assert.equal((await orderOf('order-already-cancelled')).closed_at, null);
 });
 
 test('releaseHeldCoupon leaves a paid order in place and disable of an available code is unchanged', async () => {
@@ -301,7 +300,7 @@ test('releaseHeldCoupon leaves a paid order in place and disable of an available
   const paidOrder = await orderOf('order-paid-hold');
   assert.equal(paidOrder.status, 'paid');
   assert.equal(paidOrder.paid_at, AT);
-  assert.equal(paidOrder.purge_after, null);
+  assert.equal(paidOrder.closed_at, null);
   const stillHeld = (await coupons.listCoupons()).find((row) => row.id === paid.id);
   assert.equal(stillHeld?.status, 'held');
   assert.equal(stillHeld?.heldOrderId, 'order-paid-hold');

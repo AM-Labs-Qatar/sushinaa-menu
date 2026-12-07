@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 import { AUDIT_SCHEMA } from "./audit";
 import type { DbClient } from "./sql";
 export type { DbClient, DbRow, SqlStatement } from "./sql";
-import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, SHIFT_BUSINESS_DATE_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL, TENDER_POSITION_SQL } from "@/ordering/schema";
+import { AMENDED_PRINT_SQL, ARRIVED_SQL, CASHIER_SHIFTS_SQL, CLOSED_AT_SQL, COUPONS_SQL, EDIT_SQL, ORDER_NUMBER_SQL, ORDER_SCHEMA, ORDER_SURFACE_SQL, ORDER_VOID_SQL, OXIPOS_SQL, PAYMENT_EVENTS_SQL, PRINT_SQL, SHIFT_BUSINESS_DATE_SQL, STAFF_POS_SQL, STAFF_SCHEMA, SUPERVISOR_PIN_SQL, TENDER_CARD_LAST4_SQL, TENDER_POSITION_SQL } from "@/ordering/schema";
+import { inferClosedAt } from "@/ordering/retention";
 
 import { orderDatabaseAllowed } from "@/ordering/guard";
 // Capture configuration once, but create no connection or files during route imports.
@@ -85,11 +86,33 @@ async function applyMissingColumnAlters(table: string, statements: string[]) {
   if (alters.length) await db.batch(alters, "write");
 }
 
+async function backfillClosedAt() {
+  const rows = (await db.execute({
+    sql: `SELECT id, purge_after, voided_at, updated_at, status FROM orders WHERE closed_at IS NULL`,
+    args: [],
+  })).rows;
+  for (const row of rows) {
+    const closed = inferClosedAt({
+      purge_after: row.purge_after,
+      voided_at: row.voided_at,
+      updated_at: row.updated_at,
+      status: row.status,
+    });
+    if (!closed) continue;
+    await db.execute({
+      sql: `UPDATE orders SET closed_at=? WHERE id=? AND closed_at IS NULL`,
+      args: [closed, String(row.id)],
+    });
+  }
+}
+
 async function ensureOrderColumns() {
-  await applyMissingColumnAlters("orders", [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...ORDER_VOID_SQL, ...AMENDED_PRINT_SQL]);
-  const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...SUPERVISOR_PIN_SQL, ...CASHIER_SHIFTS_SQL].filter((sql) => sql.startsWith("CREATE"));
+  await applyMissingColumnAlters("orders", [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...ARRIVED_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...ORDER_VOID_SQL, ...AMENDED_PRINT_SQL, ...CLOSED_AT_SQL]);
+  const creates = [...ORDER_NUMBER_SQL, ...PRINT_SQL, ...EDIT_SQL, ...PAYMENT_EVENTS_SQL, ...ARRIVED_SQL, ...COUPONS_SQL, ...OXIPOS_SQL, ...ORDER_SURFACE_SQL, ...STAFF_POS_SQL, ...SUPERVISOR_PIN_SQL, ...CASHIER_SHIFTS_SQL, ...CLOSED_AT_SQL].filter((sql) => sql.startsWith("CREATE"));
 
   if (creates.length) await db.batch(creates, "write");
+  // Idempotent: closed_at from purge_after−90d, else voided_at, else terminal updated_at.
+  await backfillClosedAt();
   // order_tenders gains columns only after its CREATE TABLE has run (see 0013).
   await applyMissingColumnAlters("order_tenders", [...TENDER_CARD_LAST4_SQL, ...TENDER_POSITION_SQL]);
   // cashier_shifts gains business_date + unique index after CREATE TABLE has run (see 0018).
