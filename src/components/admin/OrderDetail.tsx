@@ -96,6 +96,60 @@ function splitHintFor(parse: SplitPortionParse | null, value: string, text: (en:
 }
 
 /**
+ * One owner for a split-tender draft (collect and correction panels each
+ * keep one): the portion amount, each portion's method, card last 4 and
+ * cash received, plus the parses derived from them. `active` is true while
+ * the panel's mode is split; the parse is null otherwise.
+ */
+function useSplitTenderDraft(totalMinor: number | null, active: boolean, text: (en: string, ar?: string) => string) {
+  const [portionMajor, setPortionMajor] = useState('');
+  const [firstKind, setFirstKind] = useState<SplitPortionKind>('cash');
+  const [secondKind, setSecondKind] = useState<SplitPortionKind>('card');
+  const [firstLast4, setFirstLast4] = useState('');
+  const [secondLast4, setSecondLast4] = useState('');
+  const [firstReceived, setFirstReceived] = useState('');
+  const [secondReceived, setSecondReceived] = useState('');
+  const input: SplitTenderInput = { portionMajor, firstKind, secondKind, firstLast4, secondLast4 };
+  const parse = totalMinor != null && active ? parseSplitPortionMajor(portionMajor, totalMinor) : null;
+  const shares = totalMinor != null && parse?.ok ? formatSplitShares(parse.firstMinor, totalMinor) : null;
+  const hint = splitHintFor(parse, portionMajor, text);
+  const receivedParses = splitCashReceivedParses({
+    firstReceived, secondReceived, firstKind, secondKind,
+    firstMinor: parse?.ok ? parse.firstMinor : undefined,
+    secondMinor: parse?.ok ? parse.secondMinor : undefined,
+  });
+  return {
+    input,
+    receivedParses,
+    setPortionMajor,
+    /** Fresh split config: the amount and the per-portion cash received go together. */
+    clear() { setPortionMajor(''); setFirstReceived(''); setSecondReceived(''); },
+    /** Forget both portions' card last 4 digits. */
+    clearLast4() { setFirstLast4(''); setSecondLast4(''); },
+    /** Seed kinds and last 4 digits from stored tenders. Cash received is never stored, so it starts empty. */
+    seed(tenders: readonly TenderLine[]) {
+      const [first, second] = tenders;
+      if (first && (first.kind === 'cash' || first.kind === 'card')) setFirstKind(first.kind);
+      if (second && (second.kind === 'cash' || second.kind === 'card')) setSecondKind(second.kind);
+      setFirstLast4(first?.kind === 'card' ? first.cardLast4 ?? '' : '');
+      setSecondLast4(second?.kind === 'card' ? second.cardLast4 ?? '' : '');
+      setFirstReceived(''); setSecondReceived('');
+    },
+    /** Props for SplitPortionField. */
+    field: {
+      firstKind, secondKind,
+      onKindChange: (portion: 0 | 1, kind: SplitPortionKind) => { if (portion === 0) setFirstKind(kind); else setSecondKind(kind); },
+      value: portionMajor, onChange: setPortionMajor, parse, shares, hint,
+      firstLast4, secondLast4,
+      onLast4Change: (portion: 0 | 1, next: string) => { if (portion === 0) setFirstLast4(next); else setSecondLast4(next); },
+      firstReceived, secondReceived,
+      onReceivedChange: (portion: 0 | 1, next: string) => { if (portion === 0) setFirstReceived(next); else setSecondReceived(next); },
+      firstReceivedParse: receivedParses.first, secondReceivedParse: receivedParses.second,
+    },
+  };
+}
+
+/**
  * One owner for the split input in the collect and correction panels: the
  * method of each portion, the first portion's amount (the second takes the
  * rest), the last 4 digits of each card portion, and the cash received and
@@ -274,14 +328,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [voidRefundHandled, setVoidRefundHandled] = useState(false);
   const [tenderOpen, setTenderOpen] = useState(false);
   const [tenderMode, setTenderMode] = useState<CounterPaymentMethod>('cash');
-  const [splitMajor, setSplitMajor] = useState('');
   const [cashReceivedMajor, setCashReceivedMajor] = useState('');
-  const [splitFirstKind, setSplitFirstKind] = useState<SplitPortionKind>('cash');
-  const [splitSecondKind, setSplitSecondKind] = useState<SplitPortionKind>('card');
-  const [splitFirstLast4, setSplitFirstLast4] = useState('');
-  const [splitSecondLast4, setSplitSecondLast4] = useState('');
-  const [splitFirstReceived, setSplitFirstReceived] = useState('');
-  const [splitSecondReceived, setSplitSecondReceived] = useState('');
   const [cardLast4, setCardLast4] = useState('');
   const [discountOpen, setDiscountOpen] = useState(false);
   const [discountMode, setDiscountMode] = useState<'percent' | 'amount'>('percent');
@@ -291,15 +338,10 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [pinForDiscount, setPinForDiscount] = useState(false);
   const [pinForCancel, setPinForCancel] = useState(false);
   const [correctMode, setCorrectMode] = useState<CounterPaymentMethod>('cash');
-  const [correctSplitMajor, setCorrectSplitMajor] = useState('');
-  const [correctSplitFirstKind, setCorrectSplitFirstKind] = useState<SplitPortionKind>('cash');
-  const [correctSplitSecondKind, setCorrectSplitSecondKind] = useState<SplitPortionKind>('card');
-  const [correctSplitFirstLast4, setCorrectSplitFirstLast4] = useState('');
-  const [correctSplitSecondLast4, setCorrectSplitSecondLast4] = useState('');
-  const [correctSplitFirstReceived, setCorrectSplitFirstReceived] = useState('');
-  const [correctSplitSecondReceived, setCorrectSplitSecondReceived] = useState('');
   const [correctReason, setCorrectReason] = useState('');
   const [correctCardLast4, setCorrectCardLast4] = useState('');
+  const collectSplit = useSplitTenderDraft(data?.totalMinor ?? null, tenderMode === 'split', text);
+  const correctSplit = useSplitTenderDraft(data?.totalMinor ?? null, correctMode === 'split', text);
   async function load() {
     const response = await fetch(`/api/admin/orders/${id}`, { cache: 'no-store', ...(approvalToken ? { headers: { 'x-supervisor-approval': approvalToken } } : {}) });
     const body = await response.json();
@@ -361,33 +403,19 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   }
   function tendersForCollect(): TenderLine[] | null {
     if (!data) return null;
-    return tendersForMode(tenderMode, cardLast4, data.totalMinor, splitInput);
+    return tendersForMode(tenderMode, cardLast4, data.totalMinor, collectSplit.input);
   }
 
-  const splitInput: SplitTenderInput = { portionMajor: splitMajor, firstKind: splitFirstKind, secondKind: splitSecondKind, firstLast4: splitFirstLast4, secondLast4: splitSecondLast4 };
-  const splitParse = data && tenderMode === 'split' ? parseSplitPortionMajor(splitMajor, data.totalMinor) : null;
-  const splitShares = data && splitParse?.ok ? formatSplitShares(splitParse.firstMinor, data.totalMinor) : null;
-  const splitHint = splitHintFor(splitParse, splitMajor, text);
-  const splitReceivedParses = splitCashReceivedParses({
-    firstReceived: splitFirstReceived, secondReceived: splitSecondReceived,
-    firstKind: splitFirstKind, secondKind: splitSecondKind,
-    firstMinor: splitParse?.ok ? splitParse.firstMinor : undefined,
-    secondMinor: splitParse?.ok ? splitParse.secondMinor : undefined,
-  });
-  /** Fresh split config: the amount and the per-portion cash received go together. */
-  function clearSplitInputs() {
-    setSplitMajor(''); setSplitFirstReceived(''); setSplitSecondReceived('');
-  }
   const cashReceivedParse = data && tenderMode === 'cash' && data.totalMinor > 0 ? parseCashReceivedMajor(cashReceivedMajor, data.totalMinor) : null;
   const cashReceivedHint = data ? cashReceivedHintFor(cashReceivedParse, cashReceivedMajor, data.totalMinor, text, lang) : '';
-  const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)) && (tenderMode !== 'split' || splitReceivedParses.allOk));
+  const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)) && (tenderMode !== 'split' || collectSplit.receivedParses.allOk));
 
   async function change(to: OrderStatus, extra: Record<string, unknown> = {}) {
     if (!data || busy) return;
     if (to === 'completed' && data.tendersRequired && !extra.tenders) {
       setTenderOpen(true);
       setTenderMode('cash');
-      clearSplitInputs();
+      collectSplit.clear();
       setCashReceivedMajor('');
       return;
     }
@@ -445,7 +473,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'BELOW_ZERO' ? 'BELOW_ZERO' : body.code === 'APPROVAL_REQUIRED' || body.code === 'APPROVAL_INVALID' ? body.code : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Discount applied', 'تم تطبيق الخصم') });
       setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote('');
-      clearSplitInputs(); setCashReceivedMajor(''); setCardLast4('');
+      collectSplit.clear(); setCashReceivedMajor(''); setCardLast4('');
       await load(); onChange();
     } catch (e) { setError(e instanceof Error && (e.message === 'STALE_STATUS' || e.message === 'BELOW_ZERO' || e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); }
     finally { setBusy(false); }
@@ -459,35 +487,16 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
 
   function tendersForCorrection(): TenderLine[] | null {
     if (!data) return null;
-    return tendersForMode(correctMode, correctCardLast4, data.totalMinor, correctSplitInput);
+    return tendersForMode(correctMode, correctCardLast4, data.totalMinor, correctSplit.input);
   }
 
-  const correctSplitInput: SplitTenderInput = { portionMajor: correctSplitMajor, firstKind: correctSplitFirstKind, secondKind: correctSplitSecondKind, firstLast4: correctSplitFirstLast4, secondLast4: correctSplitSecondLast4 };
-  const correctSplitParse = data && correctMode === 'split' ? parseSplitPortionMajor(correctSplitMajor, data.totalMinor) : null;
-  const correctSplitShares = data && correctSplitParse?.ok ? formatSplitShares(correctSplitParse.firstMinor, data.totalMinor) : null;
-  const correctSplitHint = splitHintFor(correctSplitParse, correctSplitMajor, text);
-  const correctReceivedParses = splitCashReceivedParses({
-    firstReceived: correctSplitFirstReceived, secondReceived: correctSplitSecondReceived,
-    firstKind: correctSplitFirstKind, secondKind: correctSplitSecondKind,
-    firstMinor: correctSplitParse?.ok ? correctSplitParse.firstMinor : undefined,
-    secondMinor: correctSplitParse?.ok ? correctSplitParse.secondMinor : undefined,
-  });
   /** One owner for the correction gate: tenders, a reason, and received cash for every cash portion. */
-  const canConfirmCorrection = Boolean(tendersForCorrection() && correctReason.trim() && (correctMode !== 'split' || correctReceivedParses.allOk));
+  const canConfirmCorrection = Boolean(tendersForCorrection() && correctReason.trim() && (correctMode !== 'split' || correctSplit.receivedParses.allOk));
 
   function currentCardLast4(): string {
     return data?.tenders.find((t) => t.kind === 'card')?.cardLast4 ?? '';
   }
 
-  /** Seed the correction split from the stored tenders: kinds and last 4 digits per portion. Cash received is never stored, so it starts empty. */
-  function seedSplitCorrection() {
-    const [first, second] = data?.tenders ?? [];
-    if (first && (first.kind === 'cash' || first.kind === 'card')) setCorrectSplitFirstKind(first.kind);
-    if (second && (second.kind === 'cash' || second.kind === 'card')) setCorrectSplitSecondKind(second.kind);
-    setCorrectSplitFirstLast4(first?.kind === 'card' ? first.cardLast4 ?? '' : '');
-    setCorrectSplitSecondLast4(second?.kind === 'card' ? second.cardLast4 ?? '' : '');
-    setCorrectSplitFirstReceived(''); setCorrectSplitSecondReceived('');
-  }
 
   function tenderKindLabel(kind: CounterPaymentMethod) {
     if (kind === 'cash') return text('Cash', 'نقد');
@@ -510,7 +519,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Payment method corrected', 'تم تصحيح طريقة الدفع') });
-      setCorrectMode('cash'); setCorrectSplitMajor(''); setCorrectReason(''); setCorrectCardLast4(''); setCorrectSplitFirstLast4(''); setCorrectSplitSecondLast4(''); setCorrectSplitFirstReceived(''); setCorrectSplitSecondReceived('');
+      setCorrectMode('cash'); correctSplit.clear(); setCorrectReason(''); setCorrectCardLast4(''); correctSplit.clearLast4();
       await load(); onChange();
     } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : 'UPDATE_FAILED'); await load(); }
     finally { setBusy(false); }
@@ -588,7 +597,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => void change('ready')}>{text('Mark ready', 'جاهز')}</button>
             )}
             {data.tendersRequired && !tenderOpen && !data.voidedAt && (
-              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); clearSplitInputs(); setCashReceivedMajor(''); setCardLast4(''); setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote(''); }}>
+              <button type="button" className="primary accept-order staff-action-slot" disabled={busy} onClick={() => { setTenderOpen(true); setTenderMode('cash'); collectSplit.clear(); setCashReceivedMajor(''); setCardLast4(''); setDiscountOpen(false); setDiscountRaw('10'); setDiscountMode('percent'); setDiscountReason('goodwill'); setDiscountNote(''); }}>
                 {text('Collect payment', 'تحصيل الدفع')} · <span dir="ltr">{formatMinor(data.totalMinor, lang)}</span>
               </button>
             )}
@@ -647,7 +656,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       onSelect={(nextMode) => {
                         setTenderMode(nextMode);
                         setCashReceivedMajor('');
-                        if (nextMode === 'split') clearSplitInputs();
+                        if (nextMode === 'split') collectSplit.clear();
                       }}
                       text={text}
                     />
@@ -655,7 +664,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                       <CashReceivedField label={text('Amount received (QAR)', 'المبلغ المستلم (ر.ق)')} idPrefix="staff-tender-cash" value={cashReceivedMajor} onChange={setCashReceivedMajor} busy={busy} parse={cashReceivedParse} hint={cashReceivedHint} text={text} lang={lang} autoFocus />
                     )}
                     {tenderMode === 'split' && (
-                      <SplitPortionField totalMinor={data.totalMinor} firstKind={splitFirstKind} secondKind={splitSecondKind} onKindChange={(portion, kind) => { if (portion === 0) setSplitFirstKind(kind); else setSplitSecondKind(kind); }} value={splitMajor} onChange={setSplitMajor} busy={busy} parse={splitParse} shares={splitShares} hint={splitHint} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} firstLast4={splitFirstLast4} secondLast4={splitSecondLast4} onLast4Change={(portion, next) => { if (portion === 0) setSplitFirstLast4(next); else setSplitSecondLast4(next); }} firstReceived={splitFirstReceived} secondReceived={splitSecondReceived} onReceivedChange={(portion, next) => { if (portion === 0) setSplitFirstReceived(next); else setSplitSecondReceived(next); }} firstReceivedParse={splitReceivedParses.first} secondReceivedParse={splitReceivedParses.second} />
+                      <SplitPortionField totalMinor={data.totalMinor} {...collectSplit.field} busy={busy} idPrefix="staff-tender-split" autoFocus text={text} lang={lang} />
                     )}
                     {tenderMode === 'card' && (
                       <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={cardLast4} disabled={busy} onChange={setCardLast4} />
@@ -765,7 +774,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                   busy={busy}
                   onSelect={(nextMode) => {
                     setCorrectMode(nextMode);
-                    if (nextMode === 'split') { setCorrectSplitMajor(''); seedSplitCorrection(); }
+                    if (nextMode === 'split') { correctSplit.setPortionMajor(''); correctSplit.seed(data?.tenders ?? []); }
                     if (nextMode === 'card' && !correctCardLast4) {
                       setCorrectCardLast4(currentCardLast4());
                     }
@@ -773,7 +782,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                   text={text}
                 />
                 {correctMode === 'split' && (
-                  <SplitPortionField totalMinor={data.totalMinor} firstKind={correctSplitFirstKind} secondKind={correctSplitSecondKind} onKindChange={(portion, kind) => { if (portion === 0) setCorrectSplitFirstKind(kind); else setCorrectSplitSecondKind(kind); }} value={correctSplitMajor} onChange={setCorrectSplitMajor} busy={busy} parse={correctSplitParse} shares={correctSplitShares} hint={correctSplitHint} idPrefix="staff-correct-split" text={text} lang={lang} firstLast4={correctSplitFirstLast4} secondLast4={correctSplitSecondLast4} onLast4Change={(portion, next) => { if (portion === 0) setCorrectSplitFirstLast4(next); else setCorrectSplitSecondLast4(next); }} firstReceived={correctSplitFirstReceived} secondReceived={correctSplitSecondReceived} onReceivedChange={(portion, next) => { if (portion === 0) setCorrectSplitFirstReceived(next); else setCorrectSplitSecondReceived(next); }} firstReceivedParse={correctReceivedParses.first} secondReceivedParse={correctReceivedParses.second} />
+                  <SplitPortionField totalMinor={data.totalMinor} {...correctSplit.field} busy={busy} idPrefix="staff-correct-split" text={text} lang={lang} />
                 )}
                 {correctMode === 'card' && (
                   <CardLast4Field label={text('Last 4 digits of the card', 'آخر ٤ أرقام من البطاقة')} value={correctCardLast4} disabled={busy} onChange={setCorrectCardLast4} />
