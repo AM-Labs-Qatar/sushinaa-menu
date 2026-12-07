@@ -243,7 +243,7 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
   });
   client.close();
 
-  const runProbe = (scenario: string, secretKey: string) =>
+  const runProbe = (scenario: string, secretKey: string, expectBootPass = false) =>
     spawnSync(
       process.execPath,
       [
@@ -255,9 +255,17 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
         import assert from 'node:assert/strict';
         globalThis.fetch = () => { throw new Error('SADAD_OR_NETWORK_MUST_NOT_BE_CALLED'); };
         const scenario = ${JSON.stringify(scenario)};
+        const expectBootPass = ${JSON.stringify(expectBootPass)};
         if (scenario === 'initDb') {
           const { initDb } = await import('./src/cms/db.ts');
-          await assert.rejects(initDb(), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
+          const { assertRuntimeIdentity } = await import('./src/cms/env-guard.ts');
+          if (expectBootPass) {
+            await initDb();
+            // Boot cache must never satisfy a full payment identity check when peer_fp is missing.
+            await assert.rejects(assertRuntimeIdentity(), (e) => e instanceof Error && 'code' in e && String(e.code) === 'SADAD_KEY_FINGERPRINT_MISSING');
+          } else {
+            await assert.rejects(initDb(), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
+          }
         } else if (scenario === 'begin') {
           const { beginHostedCheckout } = await import('./src/ordering/checkout/begin-payment.ts');
           await assert.rejects(beginHostedCheckout(${JSON.stringify(orderId)}, 'raw-session'), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
@@ -299,8 +307,10 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     );
 
   try {
-    // 1. Peer missing
-    for (const scenario of ["initDb", "begin", "apply", "reconcile"]) {
+    // 1. Peer missing: initDb allows boot when sadad_key_fp matches, while payments stay fail-closed
+    const bootRes = runProbe("initDb", TEST_KEY, true);
+    assert.equal(bootRes.status, 0, `initDb (peer missing): ${bootRes.stderr || bootRes.stdout}`);
+    for (const scenario of ["begin", "apply", "reconcile"]) {
       const res = runProbe(scenario, TEST_KEY);
       assert.equal(res.status, 0, `${scenario} (peer missing): ${res.stderr || res.stdout}`);
     }
@@ -468,6 +478,75 @@ test("db:mark-env sets key_fp then peer_fp, refuses mismatches and collisions, a
     assert.equal(ok.appEnv, "dev");
     assert.equal(ok.marker.sadadPeerFp, LIVE_FP);
     client.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("db:mark-env --vercel-build is a no-op outside Vercel and writes key_fp on Vercel builds without echoing key", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sn-mark-env-vercel-"));
+  const dbUrl = `file:${dir}/mark.db`;
+  await migrateTestDb(dbUrl);
+
+  try {
+    const localBuild = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/mark-env.ts", "--vercel-build"],
+      {
+        encoding: "utf8",
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          VERCEL: "",
+          APP_ENV: "dev",
+          CMS_DATABASE_URL: dbUrl,
+          CMS_DATABASE_AUTH_TOKEN: "",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: TEST_KEY,
+        },
+      },
+    );
+    assert.equal(localBuild.status, 0, localBuild.stderr);
+    assert.equal(localBuild.stdout.trim(), "");
+
+    const checkLocal = createClient({ url: dbUrl });
+    const beforeRows = (
+      await checkLocal.execute("SELECT sadad_key_fp FROM env_marker WHERE id = 1")
+    ).rows;
+    checkLocal.close();
+    assert.equal(beforeRows[0]?.sadad_key_fp ?? null, null);
+
+    const vercelBuild = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/mark-env.ts", "--vercel-build"],
+      {
+        encoding: "utf8",
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          VERCEL: "1",
+          APP_ENV: "dev",
+          CMS_DATABASE_URL: dbUrl,
+          CMS_DATABASE_AUTH_TOKEN: "",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: TEST_KEY,
+        },
+      },
+    );
+    assert.equal(vercelBuild.status, 0, vercelBuild.stderr);
+    assert.equal(vercelBuild.stdout.includes(TEST_KEY), false);
+    assert.equal(vercelBuild.stderr.includes(TEST_KEY), false);
+    assert.match(vercelBuild.stdout, new RegExp(`sadad_key_fp=${TEST_FP}`));
+    assert.match(vercelBuild.stdout, /peer_fp_set=false/);
+
+    const checkAfter = createClient({ url: dbUrl });
+    const afterRow = (
+      await checkAfter.execute("SELECT sadad_mode, sadad_key_fp, sadad_peer_fp FROM env_marker WHERE id = 1")
+    ).rows[0];
+    checkAfter.close();
+    assert.equal(afterRow?.sadad_mode, "test");
+    assert.equal(afterRow?.sadad_key_fp, TEST_FP);
+    assert.equal(afterRow?.sadad_peer_fp, null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

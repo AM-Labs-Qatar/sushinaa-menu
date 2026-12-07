@@ -17,6 +17,7 @@ export type IdentityFacts = {
   env: Record<string, string | undefined>;
   databaseUrl: string;
   marker: EnvMarkerRow | null;
+  requirePeerFingerprint?: boolean;
 };
 
 export type RuntimeIdentity = {
@@ -167,21 +168,44 @@ function checkPreDbEnv(env: Record<string, string | undefined>, databaseUrl: str
   return { resolvedEnv, provider, sadadModeEnv };
 }
 
-function assertMarkerFingerprints(marker: EnvMarkerRow, currentFp: string | null, requireCurrent: boolean) {
-  if (!isValidFingerprint(marker.sadadKeyFp) || !isValidFingerprint(marker.sadadPeerFp)) {
-    const missing = marker.sadadKeyFp == null || marker.sadadPeerFp == null;
+function assertMarkerFingerprints(
+  marker: EnvMarkerRow,
+  currentFp: string | null,
+  requireCurrent: boolean,
+  requirePeerFingerprint: boolean,
+) {
+  if (marker.sadadKeyFp == null) {
     throw new RuntimeIdentityError(
-      missing ? "SADAD_KEY_FINGERPRINT_MISSING" : "SADAD_KEY_FINGERPRINT_INVALID",
-      missing
-        ? "Sadad key fingerprints must both be configured in env_marker."
-        : "Sadad key fingerprints in env_marker are malformed.",
+      "SADAD_KEY_FINGERPRINT_MISSING",
+      "Sadad key fingerprint must be configured in env_marker.",
     );
   }
-  if (marker.sadadKeyFp === marker.sadadPeerFp) {
+  if (!isValidFingerprint(marker.sadadKeyFp)) {
     throw new RuntimeIdentityError(
-      "SADAD_KEY_FINGERPRINT_COLLISION",
-      "Sadad key fingerprint and peer fingerprint must differ.",
+      "SADAD_KEY_FINGERPRINT_INVALID",
+      "Sadad key fingerprints in env_marker are malformed.",
     );
+  }
+  if (marker.sadadPeerFp == null) {
+    if (requirePeerFingerprint) {
+      throw new RuntimeIdentityError(
+        "SADAD_KEY_FINGERPRINT_MISSING",
+        "Sadad key fingerprints must both be configured in env_marker.",
+      );
+    }
+  } else {
+    if (!isValidFingerprint(marker.sadadPeerFp)) {
+      throw new RuntimeIdentityError(
+        "SADAD_KEY_FINGERPRINT_INVALID",
+        "Sadad key fingerprints in env_marker are malformed.",
+      );
+    }
+    if (marker.sadadKeyFp === marker.sadadPeerFp) {
+      throw new RuntimeIdentityError(
+        "SADAD_KEY_FINGERPRINT_COLLISION",
+        "Sadad key fingerprint and peer fingerprint must differ.",
+      );
+    }
   }
   if (requireCurrent || currentFp !== null) {
     if (!currentFp || currentFp !== marker.sadadKeyFp) {
@@ -203,6 +227,7 @@ export function evaluateRuntimeIdentity(facts: IdentityFacts): RuntimeIdentity {
 
   const secretKey = trim(facts.env.SADAD_SECRET_KEY);
   const currentFp = secretKey ? sadadKeyFingerprint(secretKey) : null;
+  const requirePeer = facts.requirePeerFingerprint ?? true;
 
   if (resolvedEnv === "prod") {
     if (marker.environment !== "production") {
@@ -211,7 +236,7 @@ export function evaluateRuntimeIdentity(facts: IdentityFacts): RuntimeIdentity {
     if (marker.sadadMode !== "live") {
       throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Production marker requires sadad_mode=live.");
     }
-    assertMarkerFingerprints(marker, currentFp, true);
+    assertMarkerFingerprints(marker, currentFp, true, requirePeer);
     return { appEnv: resolvedEnv, databaseUrl: facts.databaseUrl, paymentProvider: provider, sadadMode: sadadModeEnv, marker };
   }
 
@@ -222,7 +247,7 @@ export function evaluateRuntimeIdentity(facts: IdentityFacts): RuntimeIdentity {
     if (marker.sadadMode !== "test") {
       throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Dev marker requires sadad_mode=test.");
     }
-    assertMarkerFingerprints(marker, currentFp, provider === "sadad");
+    assertMarkerFingerprints(marker, currentFp, provider === "sadad", requirePeer);
     return { appEnv: resolvedEnv, databaseUrl: facts.databaseUrl, paymentProvider: provider, sadadMode: sadadModeEnv, marker };
   }
 
@@ -237,9 +262,9 @@ export function evaluateRuntimeIdentity(facts: IdentityFacts): RuntimeIdentity {
     if (marker.sadadMode !== "test") {
       throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Local Sadad requires sadad_mode=test.");
     }
-    assertMarkerFingerprints(marker, currentFp, true);
+    assertMarkerFingerprints(marker, currentFp, true, requirePeer);
   } else if (marker.sadadKeyFp !== null || marker.sadadPeerFp !== null || currentFp !== null) {
-    assertMarkerFingerprints(marker, currentFp, false);
+    assertMarkerFingerprints(marker, currentFp, false, requirePeer);
   }
 
   return { appEnv: resolvedEnv, databaseUrl: facts.databaseUrl, paymentProvider: provider, sadadMode: sadadModeEnv, marker };
@@ -319,9 +344,11 @@ async function readEnvMarker(client: DbClient, databaseUrl: string): Promise<Env
 }
 
 let cachedIdentity: Promise<RuntimeIdentity> | undefined;
+let cachedBootIdentity: Promise<RuntimeIdentity> | undefined;
 
 export function resetRuntimeIdentityCacheForTests() {
   cachedIdentity = undefined;
+  cachedBootIdentity = undefined;
 }
 
 /** Synchronous pre-DB check for payment provider and Vercel APP_ENV rules. */
@@ -342,10 +369,18 @@ export async function assertRuntimeIdentity(
     bypassCache?: boolean;
     env?: Record<string, string | undefined>;
     databaseUrl?: string;
+    requirePeerFingerprint?: boolean;
   } = {},
 ): Promise<RuntimeIdentity> {
-  if (!options.bypassCache && !client && !options.env && !options.databaseUrl && cachedIdentity) {
-    return cachedIdentity;
+  const requirePeerFingerprint = options.requirePeerFingerprint ?? true;
+  if (!options.bypassCache && !client && !options.env && !options.databaseUrl) {
+    if (requirePeerFingerprint && cachedIdentity) {
+      return cachedIdentity;
+    }
+    if (!requirePeerFingerprint) {
+      const existing = cachedIdentity ?? cachedBootIdentity;
+      if (existing) return existing;
+    }
   }
 
   const run = async (): Promise<RuntimeIdentity> => {
@@ -354,18 +389,26 @@ export async function assertRuntimeIdentity(
     checkPreDbEnv(env, databaseUrl);
     const activeClient = client ?? (await import("./db")).db;
     const marker = await readEnvMarker(activeClient, databaseUrl);
-    return evaluateRuntimeIdentity({ env, databaseUrl, marker });
+    return evaluateRuntimeIdentity({ env, databaseUrl, marker, requirePeerFingerprint });
   };
 
   if (options.bypassCache || client || options.env || options.databaseUrl) {
     return run();
   }
 
-  cachedIdentity = run().catch((error) => {
-    cachedIdentity = undefined;
+  if (requirePeerFingerprint) {
+    cachedIdentity = run().catch((error) => {
+      cachedIdentity = undefined;
+      throw error;
+    });
+    return cachedIdentity;
+  }
+
+  cachedBootIdentity = run().catch((error) => {
+    cachedBootIdentity = undefined;
     throw error;
   });
-  return cachedIdentity;
+  return cachedBootIdentity;
 }
 
 /** Server-side fail-closed limits before launching Sadad in APP_ENV=dev. */

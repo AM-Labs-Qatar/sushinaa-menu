@@ -121,8 +121,14 @@ function readArg(argv: string[], flag: string): string | undefined {
 
 async function main() {
   const argv = process.argv.slice(2);
-  const envArg = readArg(argv, "--env");
   const rawAppEnv = process.env.APP_ENV?.trim();
+  if (argv.includes("--vercel-build")) {
+    if (process.env.VERCEL !== "1") return;
+    const normalizedEnv = rawAppEnv?.toLowerCase();
+    if (normalizedEnv !== "prod" && normalizedEnv !== "dev") return;
+    if (!process.env.SADAD_SECRET_KEY?.trim()) return;
+  }
+  const envArg = readArg(argv, "--env");
   if (envArg && rawAppEnv && envArg.toLowerCase() !== rawAppEnv.toLowerCase()) {
     throw new MarkEnvRefused("CLI --env disagrees with APP_ENV.");
   }

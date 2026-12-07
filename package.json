@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 3005",
-    "build": "next build",
+    "build": "tsx scripts/mark-env.ts --vercel-build && next build",
     "start": "next start --port 3005",
     "lint": "eslint && tsx scripts/design-tokens-lint.ts",
     "cms:seed": "tsx scripts/seed.ts",

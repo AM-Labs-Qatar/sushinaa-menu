@@ -59,7 +59,7 @@ let ready: Promise<unknown> | undefined;
 export function initDb() {
   return (ready ??= (async () => {
     const { assertRuntimeIdentity } = await import("./env-guard");
-    await assertRuntimeIdentity();
+    await assertRuntimeIdentity(undefined, { requirePeerFingerprint: false });
   })().catch((e) => {
     ready = undefined;
     throw e;
