@@ -61,6 +61,7 @@ function statusLabel(status: string) {
 
 function attentionLabel(attention: string | null) {
   if (attention === 'late_paid') return 'Late paid — needs manual refund';
+  if (attention === 'voided_paid') return 'Paid on voided order — needs manual refund';
   if (attention === 'amount_mismatch') return 'Amount mismatch — review';
   return attention ? attention.replace(/_/g, ' ') : null;
 }

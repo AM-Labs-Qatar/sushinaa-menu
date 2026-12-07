@@ -1,6 +1,8 @@
 import type { SadadConfig } from './config';
 
 export const SADAD_API_BASE = 'https://api-s.sadad.qa/api';
+/** Warm-instance login cache. Cap at 15 minutes. */
+export const SADAD_TOKEN_TTL_MS = 15 * 60_000;
 
 export type SadadFetch = typeof fetch;
 
@@ -19,6 +21,23 @@ export class SadadApiError extends Error {
     super(message);
     this.name = 'SadadApiError';
   }
+}
+
+type TokenCache = {
+  merchantKey: string;
+  token: string;
+  expiresAt: number;
+};
+
+let tokenCache: TokenCache | null = null;
+
+function merchantKey(config: SadadConfig) {
+  return `${config.merchantId}\0${config.website}`;
+}
+
+/** Test / 401-refresh seam. Production code clears via getSadadAccessToken. */
+export function clearSadadTokenCache() {
+  tokenCache = null;
 }
 
 async function withTimeout(fetchImpl: SadadFetch, url: string, init: RequestInit, timeoutMs: number) {
@@ -99,7 +118,47 @@ export async function loginSadadApi(options: SadadApiClientOptions): Promise<str
   return token;
 }
 
+/** Cached login for the warm instance. Force bypasses a still-valid cache. */
+export async function getSadadAccessToken(
+  options: SadadApiClientOptions,
+  force = false,
+): Promise<string> {
+  const key = merchantKey(options.config);
+  const now = Date.now();
+  if (!force && tokenCache && tokenCache.merchantKey === key && tokenCache.expiresAt > now) {
+    return tokenCache.token;
+  }
+  const token = await loginSadadApi(options);
+  tokenCache = {
+    merchantKey: key,
+    token,
+    expiresAt: now + SADAD_TOKEN_TTL_MS,
+  };
+  return token;
+}
+
 export type SadadListedTransaction = Record<string, unknown>;
+
+const LIST_KEYS = ['transactions', 'data', 'result', 'items'] as const;
+
+function extractTransactionList(body: unknown): SadadListedTransaction[] {
+  if (Array.isArray(body)) return body as SadadListedTransaction[];
+  if (!body || typeof body !== 'object') {
+    throw new SadadApiError('SADAD_LOOKUP_PARSE', 'parse');
+  }
+  const record = body as Record<string, unknown>;
+  if ('error' in record || 'message' in record) {
+    // Explicit error envelope — never treat as an empty list.
+    throw new SadadApiError('SADAD_LOOKUP_PARSE', 'parse');
+  }
+  for (const key of LIST_KEYS) {
+    if (!(key in record)) continue;
+    const value = record[key];
+    if (Array.isArray(value)) return value as SadadListedTransaction[];
+    throw new SadadApiError('SADAD_LOOKUP_PARSE', 'parse');
+  }
+  throw new SadadApiError('SADAD_LOOKUP_PARSE', 'parse');
+}
 
 /** List transactions for our website_ref_no (order id). */
 export async function listSadadTransactionsByOrderId(
@@ -129,13 +188,5 @@ export async function listSadadTransactionsByOrderId(
     timeoutMs,
     retries,
   );
-  if (Array.isArray(body)) return body as SadadListedTransaction[];
-  if (body && typeof body === 'object') {
-    const record = body as Record<string, unknown>;
-    for (const key of ['transactions', 'data', 'result', 'items']) {
-      const value = record[key];
-      if (Array.isArray(value)) return value as SadadListedTransaction[];
-    }
-  }
-  return [];
+  return extractTransactionList(body);
 }

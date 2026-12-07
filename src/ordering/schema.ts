@@ -237,3 +237,8 @@ export const SHIFT_BUSINESS_DATE_SQL = [
 export const PAYMENT_ATTENTION_SQL = [
   `ALTER TABLE orders ADD COLUMN payment_attention TEXT`,
 ];
+
+/** Keep identical to db/migrations/0023_last_reconciled_at.sql. */
+export const LAST_RECONCILED_AT_SQL = [
+  `ALTER TABLE orders ADD COLUMN last_reconciled_at TEXT`,
+];

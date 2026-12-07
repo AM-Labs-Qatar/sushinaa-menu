@@ -15,6 +15,7 @@ export type PaymentEventKind =
   | 'settled'
   | 'failed'
   | 'late_paid'
+  | 'voided_paid'
   | 'reconcile';
 
 export type LedgerEventInput = {

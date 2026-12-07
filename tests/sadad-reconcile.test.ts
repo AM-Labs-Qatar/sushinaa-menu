@@ -381,5 +381,9 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
     assert.equal(fact.outcome, 'paid');
     assert.equal(fact.orderId, 'SU-invoice-1');
     assert.equal(fact.reference, 'SD-inv-1');
+    // Dropping invoiceNumber while keeping the old checksum must fail (field is signed).
+    const stale = { ...body };
+    delete stale.invoiceNumber;
+    assert.throws(() => verifySadadWebhook(stale, sadadConfig));
   });
 });

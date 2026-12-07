@@ -7,8 +7,9 @@ import { reply, failure } from '@/ordering/http';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-// Production: CRON_SECRET must be set on sushinaa-menu Production (currently missing).
-// Do not write the value here; set it via Vercel env with Abu's approval.
+// Production: CRON_SECRET is set on the sushinaa-menu Production project.
+// Default RECONCILE_MODE=report (log only). Set RECONCILE_MODE=apply after
+// checking Sadad panel orders 031206002 and 011130002. Never commit the secret.
 
 function authorized(request: Request) {
   const secret = process.env.CRON_SECRET;

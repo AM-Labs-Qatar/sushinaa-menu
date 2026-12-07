@@ -78,42 +78,48 @@ export async function settlePayment(
   return result[0].rowsAffected === 1;
 }
 
-async function flagLatePaid(fact: VerifiedPaymentFact, orderNumber: number | null, now: Date) {
+async function flagPaidAttention(
+  fact: VerifiedPaymentFact,
+  orderNumber: number | null,
+  now: Date,
+  attention: 'late_paid' | 'voided_paid',
+) {
   const at = now.toISOString();
+  const kind = attention;
   await appendPaymentEvent({
     orderId: fact.orderId,
     provider: fact.provider,
-    kind: 'late_paid',
+    kind,
     ourStatus: 'paid',
     providerReference: fact.reference,
     amountMinor: fact.amountMinor,
-    eventKey: `late_paid:${fact.reference}`,
+    eventKey: `${attention}:${fact.reference}`,
   }, now);
   await db.batch([
     {
-      sql: `UPDATE orders SET payment_attention='late_paid', updated_at=?
-        WHERE id=? AND paid_at IS NULL AND (payment_attention IS NULL OR payment_attention!='late_paid')`,
-      args: [at, fact.orderId],
+      sql: `UPDATE orders SET payment_attention=?, updated_at=?
+        WHERE id=? AND paid_at IS NULL AND (payment_attention IS NULL OR payment_attention!=?)`,
+      args: [attention, at, fact.orderId, attention],
     },
     afterChange(auditInsert(
       { actor: `${fact.provider}-gateway`, ip: null, userAgent: null },
       {
-        action: 'payment.late_paid',
+        action: `payment.${attention}`,
         entityType: 'order',
         entityId: fact.orderId,
         label: 'manual_refund',
-        diff: { paymentAttention: { from: null, to: 'late_paid' }, reference: fact.reference },
+        diff: { paymentAttention: { from: null, to: attention }, reference: fact.reference },
       },
     )),
   ], 'write');
   paymentLog('error', {
-    event: 'payment.late_paid',
+    event: `payment.${attention}`,
     orderId: fact.orderId,
     orderNumber: orderNumber ?? undefined,
     provider: fact.provider,
     outcome: 'paid',
     amountMinor: fact.amountMinor,
-    reason: 'paid_after_cancel_or_non_placed',
+    reason: attention === 'voided_paid' ? 'paid_on_voided_order' : 'paid_after_cancel_or_non_placed',
   });
 }
 
@@ -121,7 +127,7 @@ async function flagLatePaid(fact: VerifiedPaymentFact, orderNumber: number | nul
 export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Date()) {
   await initOrders();
   const order = (await db.execute({
-    sql: 'SELECT id, total_minor, payment_method, paid_at, status, order_number FROM orders WHERE id=?',
+    sql: 'SELECT id, total_minor, payment_method, paid_at, status, order_number, voided_at FROM orders WHERE id=?',
     args: [fact.orderId],
   })).rows[0];
   if (!order) return { applied: false as const, reason: 'NOT_FOUND' as const };
@@ -163,9 +169,14 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
 
   if (order.paid_at) return { applied: true as const, settled: false as const, alreadyPaid: true as const };
 
+  if (order.voided_at) {
+    await flagPaidAttention(fact, orderNumber, now, 'voided_paid');
+    return { applied: true as const, settled: false as const, latePaid: true as const };
+  }
+
   const status = String(order.status);
   if (status !== 'placed') {
-    await flagLatePaid(fact, orderNumber, now);
+    await flagPaidAttention(fact, orderNumber, now, 'late_paid');
     return { applied: true as const, settled: false as const, latePaid: true as const };
   }
 
@@ -187,13 +198,17 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
       eventKey: `settled:${fact.reference}`,
     }, now);
   } else {
-    // Race: another writer cancelled between our read and settle.
+    // Race: another writer cancelled/voided between our read and settle.
     const latest = (await db.execute({
-      sql: 'SELECT status, paid_at FROM orders WHERE id=?',
+      sql: 'SELECT status, paid_at, voided_at FROM orders WHERE id=?',
       args: [fact.orderId],
     })).rows[0];
+    if (latest && !latest.paid_at && latest.voided_at) {
+      await flagPaidAttention(fact, orderNumber, now, 'voided_paid');
+      return { applied: true as const, settled: false as const, latePaid: true as const };
+    }
     if (latest && !latest.paid_at && String(latest.status) !== 'placed') {
-      await flagLatePaid(fact, orderNumber, now);
+      await flagPaidAttention(fact, orderNumber, now, 'late_paid');
       return { applied: true as const, settled: false as const, latePaid: true as const };
     }
   }

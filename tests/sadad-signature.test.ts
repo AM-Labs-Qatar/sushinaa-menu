@@ -125,16 +125,23 @@ test('webhook verify rejects a bad checksum and maps status 3 to paid', () => {
   assert.equal(fact.eventKind, 'webhook');
 });
 
-test('webhook verify accepts status 3 payload that includes invoiceNumber', () => {
+test('webhook verify includes invoiceNumber in the signed field set', () => {
+  // Coverage that invoiceNumber participates in the checksum — not a claim that a
+  // specific live 29 Nov panel payload was reverse-engineered. A captured KEY SET
+  // golden fixture (values faked, re-signed) is still outstanding.
   const body: Record<string, string> = {
     websiteRefNo: 'SU-inv',
     txnAmount: '9.00',
     transactionStatus: '3',
     transactionNumber: 'w-inv',
-    invoiceNumber: 'INV-29NOV',
+    invoiceNumber: 'INV-FAKE-1',
   };
   body.checksumhash = sadadSignature(secret, body);
   const fact = verifySadadWebhook(body, config);
   assert.equal(fact.outcome, 'paid');
   assert.equal(fact.orderId, 'SU-inv');
+  const withoutInvoice = { ...body };
+  delete withoutInvoice.invoiceNumber;
+  withoutInvoice.checksumhash = body.checksumhash;
+  assert.throws(() => verifySadadWebhook(withoutInvoice, config));
 });

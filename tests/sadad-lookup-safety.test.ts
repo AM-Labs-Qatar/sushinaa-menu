@@ -235,8 +235,14 @@ describe('lookupSadadByOrderId golden cases with fake fetch', () => {
         config: sadadConfig,
         retries: 0,
         timeoutMs: 20,
-        fetchImpl: async () => {
-          await new Promise((r) => setTimeout(r, 80));
+        fetchImpl: async (_url, init) => {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => resolve(), 200);
+            init?.signal?.addEventListener('abort', () => {
+              clearTimeout(timer);
+              reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            });
+          });
           return jsonResponse(200, []);
         },
       }),
