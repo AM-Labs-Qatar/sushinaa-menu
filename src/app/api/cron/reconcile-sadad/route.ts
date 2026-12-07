@@ -1,6 +1,4 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { databaseUrl } from '@/cms/db';
-import { assertOrderDatabaseAllowed } from '@/ordering/guard';
 import { runSadadReconcile } from '@/ordering/reconcile-sadad';
 import { reply, failure } from '@/ordering/http';
 
@@ -21,7 +19,6 @@ function authorized(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    assertOrderDatabaseAllowed(databaseUrl);
     if (!authorized(request)) {
       return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });
     }

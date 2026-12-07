@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { generateCode, normalizeCode, validateManualCode } from '../src/ordering/coupons/code';
 import { applyOrderDiscount } from '../src/ordering/coupons/discount';
 import { CouponError } from '../src/ordering/coupons/types';
@@ -26,8 +27,8 @@ before(async () => {
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
-  process.env.CMS_ENV_GUARD = 'report';
   delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   coupons = await import('../src/ordering/coupons/repository');
   ({ db } = await import('../src/cms/db'));
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
@@ -28,11 +29,11 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sn-env-admin-'));
   process.env.CMS_DATABASE_URL = `file:${join(dir, 'test.db')}`;
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.CMS_ENV_GUARD = 'report';
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
   process.env.CMS_ADMIN_PASSWORD = ENV_PASSWORD;
   delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   installCookies();
   auth = await import('../src/cms/auth');
   passwords = await import('../src/cms/passwords');

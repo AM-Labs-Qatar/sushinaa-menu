@@ -1,8 +1,6 @@
 import { z } from 'zod';
-import { databaseUrl } from '@/cms/db';
 import { disableCoupon, releaseHeldCoupon } from '@/ordering/coupons/repository';
 import { CouponError } from '@/ordering/coupons/types';
-import { assertOrderDatabaseAllowed } from '@/ordering/guard';
 import { OrderError, failure, jsonBody, reply, requireStaff } from '@/ordering/http';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +19,6 @@ function asHttp(error: unknown) {
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertOrderDatabaseAllowed(databaseUrl);
     await requireStaff(request, 'users');
     const body = postBody.parse(await jsonBody(request));
     const id = (await params).id;

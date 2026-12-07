@@ -3,8 +3,8 @@ import { auditContext, auditInsert } from '@/cms/audit';
 import { currentStaff, sameOrigin, type StaffPrincipal } from '@/cms/auth';
 import { allows, type Permission } from '@/cms/permissions';
 import { assertPaymentProviderAllowed } from '@/cms/env-guard';
-import { db, databaseUrl } from '@/cms/db';
-import { assertOrderDatabaseAllowed, OrderingUnavailable } from './guard';
+import { db } from '@/cms/db';
+import { OrderingUnavailable } from './errors';
 import { CheckoutError } from './checkout/validation';
 import { resolvePaymentProvider } from './payment-gateway/resolve';
 import { OrderError } from './errors';
@@ -18,7 +18,6 @@ export function failure(error: unknown) {
   return reply({ code: 'TEMPORARILY_UNAVAILABLE' }, 503);
 }
 export function provider() {
-  assertOrderDatabaseAllowed(databaseUrl);
   assertPaymentProviderAllowed();
   return resolvePaymentProvider();
 }
@@ -34,7 +33,6 @@ export async function requireStaff(request: Request | undefined, permission: Per
     }
     throw new OrderError('FORBIDDEN', 403);
   }
-  if (permission === 'orders') assertOrderDatabaseAllowed(databaseUrl);
   return user;
 }
 export function writeAccess(request: Request) {

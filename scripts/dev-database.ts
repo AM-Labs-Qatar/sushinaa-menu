@@ -1,4 +1,4 @@
-import { databaseHost, isProductionDeployment, LIVE_DATABASE_HOST } from "../src/lib/deploy-env";
+import { databaseHost, isProductionDeployment } from "../src/lib/deploy-env";
 
 export function allowFileFixture(argv = process.argv) {
   return argv.includes("--allow-file-fixture");
@@ -20,10 +20,6 @@ export function assertDevDatabase(argv = process.argv) {
   const url = process.env.CMS_DATABASE_URL || "";
   if (!url) {
     console.error("Refusing to run: CMS_DATABASE_URL is missing.");
-    process.exit(1);
-  }
-  if (databaseHost(url) === LIVE_DATABASE_HOST) {
-    console.error("Refusing to run: live database host.");
     process.exit(1);
   }
   if (url.startsWith("file:")) {

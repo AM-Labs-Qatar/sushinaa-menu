@@ -7,6 +7,7 @@ import { menuSchema } from '../src/cms/schema';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
 import { withOrderingMode } from '../src/branches/ordering-modes';
 import { orderQuery } from '../src/ordering/contracts';
+import { prepareTestDb } from './helpers/test-db';
 
 let db: (typeof import('../src/cms/db'))['db'];
 let initDb: (typeof import('../src/cms/db'))['initDb'];
@@ -71,7 +72,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sushinaa-amended-print-'));
   process.env.CMS_DATABASE_URL = `file:${dir}/test.db`;
   process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.CMS_ENV_GUARD = 'report';
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   ({ db, initDb } = await import('../src/cms/db'));
   ({ saveMenu } = await import('../src/cms/repository'));
   ({ createStaffOrder } = await import('../src/ordering/staff-create'));

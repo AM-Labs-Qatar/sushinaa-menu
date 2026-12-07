@@ -1,5 +1,5 @@
 # Reusable CLI deploy + manual branch-head redeploy (skips the CI gate).
-# Project is derived only from github.ref — never from a free-choice target.
+# Project and environment are derived only from github.ref — never from a free-choice target.
 # Push deploys are triggered from CI after check and browser-result succeed.
 name: Deploy
 
@@ -14,9 +14,6 @@ on:
         description: Concurrency group (must match the group derived from github.ref)
         required: true
         type: string
-    secrets:
-      VERCEL_TOKEN:
-        required: true
   workflow_dispatch:
 
 permissions:
@@ -28,12 +25,10 @@ jobs:
     # Feature branches and other refs never reach the CLI.
     if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && 'Production' || 'test-dev' }}
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && 'deploy-sushinaa-menu' || 'deploy-test-dev' }}
       cancel-in-progress: false
-    env:
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - name: Guard ref and project
         id: project
@@ -42,15 +37,18 @@ jobs:
           CALL_GROUP: ${{ inputs.concurrency_group }}
           ID_TEST_DEV: ${{ vars.VERCEL_PROJECT_ID_TEST_DEV }}
           ID_PROD: ${{ vars.VERCEL_PROJECT_ID_PROD }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
         run: |
           set -euo pipefail
           REF="${GITHUB_REF}"
           if [ "$REF" = "refs/heads/main" ]; then
             EXPECTED_ID="$ID_PROD"
             EXPECTED_GROUP="deploy-sushinaa-menu"
+            EXPECTED_APP_ENV="prod"
           elif [ "$REF" = "refs/heads/dev" ]; then
             EXPECTED_ID="$ID_TEST_DEV"
             EXPECTED_GROUP="deploy-test-dev"
+            EXPECTED_APP_ENV="dev"
           else
             echo "Ref '$REF' is not allowed for deploy. Only refs/heads/dev and refs/heads/main."
             exit 1
@@ -73,13 +71,12 @@ jobs:
             echo "Missing repository variable VERCEL_ORG_ID."
             exit 1
           fi
-          if [ -z "${VERCEL_TOKEN:-}" ]; then
-            echo "Missing repository secret VERCEL_TOKEN."
-            exit 1
-          fi
 
-          echo "project_id=$EXPECTED_ID" >> "$GITHUB_OUTPUT"
-          echo "concurrency_group=$EXPECTED_GROUP" >> "$GITHUB_OUTPUT"
+          {
+            echo "project_id=$EXPECTED_ID"
+            echo "concurrency_group=$EXPECTED_GROUP"
+            echo "app_env=$EXPECTED_APP_ENV"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
         with:
@@ -88,9 +85,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Install Vercel CLI
         run: npm i -g vercel@68.6.0
+
+      - name: Run database migrations
+        env:
+          APP_ENV: ${{ steps.project.outputs.app_env }}
+          CMS_DATABASE_URL: ${{ secrets.CMS_DATABASE_URL }}
+          CMS_DATABASE_AUTH_TOKEN: ${{ secrets.CMS_DATABASE_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CMS_DATABASE_URL:-}" ]; then
+            echo "Missing environment secret CMS_DATABASE_URL."
+            exit 1
+          fi
+          if [ -z "${CMS_DATABASE_AUTH_TOKEN:-}" ]; then
+            echo "Missing environment secret CMS_DATABASE_AUTH_TOKEN."
+            exit 1
+          fi
+          npm ci
+          npm run db:migrate
 
       # Remote build: Vercel builds the deployment itself, like the Git-built
       # deploys that run in bom1. Prebuilt uploads (--prebuilt) were observed
@@ -98,9 +114,15 @@ jobs:
       - name: Deploy (remote build)
         id: deploy
         env:
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ steps.project.outputs.project_id }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${VERCEL_TOKEN:-}" ]; then
+            echo "Missing repository secret VERCEL_TOKEN."
+            exit 1
+          fi
           url="$(vercel deploy --prod --yes --token="$VERCEL_TOKEN")"
           {
             echo "url<<DEPLOY_URL_EOF"

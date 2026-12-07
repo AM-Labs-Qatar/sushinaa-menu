@@ -1,5 +1,7 @@
 import { db } from '@/cms/db';
-import { applyVerifiedFact } from '@/ordering/payments';
+import { assertRuntimeIdentity } from '@/cms/env-guard';
+import { applyVerifiedFact, recordPaymentModeMismatch } from '@/ordering/payments';
+import { PaymentModeMismatchError } from '@/ordering/payment-gateway/errors';
 import { gateway, resolvePaymentProvider } from '@/ordering/payment-gateway/resolve';
 import { BRANCHES } from '@/branches/branches';
 import { initOrders } from '@/ordering/checkout/repository';
@@ -92,8 +94,21 @@ async function handleCallback(request: Request, method: 'GET' | 'POST') {
 
     let fact;
     try {
+      await assertRuntimeIdentity();
       fact = await gateway().verifyCallback(body);
     } catch (error) {
+      if (error instanceof PaymentModeMismatchError) {
+        await recordPaymentModeMismatch(error.details);
+        const order = (await db.execute({
+          sql: 'SELECT branch_id FROM orders WHERE id=?',
+          args: [error.details.orderId],
+        })).rows[0];
+        const base = branchOrderPath(order ? String(order.branch_id) : null);
+        if (error.details.attention === 'live_money_in_dev') {
+          return redirectTo(request, `${base}?pay=received&order=${encodeURIComponent(error.details.orderId)}`);
+        }
+        return redirectTo(request, `${base}?pay=failed`);
+      }
       const reason = error instanceof Error ? error.message : 'VERIFY_FAILED';
       // Log only: never write payment_events for unverified payloads. Those rows
       // feed failedPaymentCount and would let anyone with an order id lock the pay CTA.

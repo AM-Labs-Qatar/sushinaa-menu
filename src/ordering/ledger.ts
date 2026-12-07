@@ -16,6 +16,8 @@ export type PaymentEventKind =
   | 'failed'
   | 'late_paid'
   | 'voided_paid'
+  | 'mode_mismatch'
+  | 'live_money_in_dev'
   | 'reconcile';
 
 export type LedgerEventInput = {

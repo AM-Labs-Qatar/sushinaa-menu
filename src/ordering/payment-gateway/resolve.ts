@@ -1,7 +1,7 @@
 import type { HostedPaymentGateway } from './port';
 import { createMockGateway } from '@/ordering/vendors/mock/adapter';
 import { createSadadGateway, sadadConfigComplete } from '@/ordering/vendors/sadad';
-import { OrderingUnavailable } from '@/ordering/guard';
+import { OrderingUnavailable } from '@/ordering/errors';
 import { isProductionDeployment } from '@/lib/deploy-env';
 
 export type PaymentProviderName = 'mock' | 'pay_at_pickup' | 'sadad';

@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LIVE_DATABASE_HOST } from '../src/lib/deploy-env';
 import { hasDevMarker } from '../scripts/dish-marker';
+import { prepareTestDb } from './helpers/test-db';
 
 function run(script: string, args: string[], env: Record<string, string>) {
   return spawnSync(process.execPath, ['--import', 'tsx', script, ...args], {
@@ -14,7 +14,6 @@ function run(script: string, args: string[], env: Record<string, string>) {
     env: {
       ...process.env,
       CMS_DATABASE_AUTH_TOKEN: '',
-      CMS_ENV_GUARD: 'report',
       PAYMENT_PROVIDER: 'mock',
       ...env,
     },
@@ -35,15 +34,17 @@ test('dish marker check flags dev only, dev-only, [dev] and DEV ONLY in EN and A
   }
 });
 
-test('dev name scripts refuse the live host, a production env and a database without the development marker', () => {
+test('dev name scripts refuse APP_ENV=prod, a production marker, and a database without the development marker', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sn-marker-refuse-'));
   try {
-    const live = run('scripts/check-dev-dish-names.ts', [], {
+    const prodDb = `file:${join(dir, 'prod.db')}`;
+    await prepareTestDb(prodDb, { environment: 'production' });
+    const prodMarked = run('scripts/check-dev-dish-names.ts', ['--allow-file-fixture'], {
       VERCEL_ENV: 'preview',
-      CMS_DATABASE_URL: `libsql://${LIVE_DATABASE_HOST}`,
+      CMS_DATABASE_URL: prodDb,
     });
-    assert.equal(live.status, 1, live.stderr);
-    assert.match(live.stderr, /live database host/);
+    assert.equal(prodMarked.status, 1, prodMarked.stderr);
+    assert.match(prodMarked.stderr, /not development/);
 
     const missing = join(dir, 'missing.db');
     const production = run('scripts/dev-strip-dish-marker.ts', ['--allow-file-fixture'], {
@@ -67,9 +68,10 @@ test('dev name scripts refuse the live host, a production env and a database wit
   }
 });
 
-test('strip script changes only the matched dish name and writes one audit row', () => {
+test('strip script changes only the matched dish name and writes one audit row', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sn-marker-strip-'));
   const database = `file:${dir}/menu.db`;
+  await prepareTestDb(database);
   const env = { VERCEL_ENV: 'preview', CMS_DATABASE_URL: database };
   try {
     const setup = spawnSync(process.execPath, ['--import', 'tsx', '--eval', `(async () => {
@@ -81,8 +83,6 @@ test('strip script changes only the matched dish name and writes one audit row',
       const { seedMenu } = await import('./src/cms/repository.ts');
       await seedMenu(menu);
       const { db } = await import('./src/cms/db.ts');
-      await db.execute('CREATE TABLE IF NOT EXISTS env_marker (id INTEGER PRIMARY KEY CHECK (id = 1), environment TEXT NOT NULL)');
-      await db.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'development')");
       const stored = JSON.parse(String((await db.execute('SELECT content FROM menu WHERE id=1')).rows[0].content));
       const seeded = stored.dishes.find((item) => item.id === 'sushinaa-burger');
       seeded.name = 'Sushinaa burger (dev only)';
@@ -91,7 +91,7 @@ test('strip script changes only the matched dish name and writes one audit row',
       await db.close();
     })().catch((error) => { console.error(error); process.exit(1); })`], {
       encoding: 'utf8', timeout: 20000,
-      env: { ...process.env, CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report', PAYMENT_PROVIDER: 'mock', ...env },
+      env: { ...process.env, CMS_DATABASE_AUTH_TOKEN: '', PAYMENT_PROVIDER: 'mock', ...env },
     });
     assert.equal(setup.status, 0, setup.stderr || String(setup.error));
     const dry = run('scripts/dev-strip-dish-marker.ts', ['--allow-file-fixture'], env);
@@ -112,7 +112,7 @@ test('strip script changes only the matched dish name and writes one audit row',
       await db.close();
     })().catch((error) => { console.error(error); process.exit(1); })`], {
       encoding: 'utf8', timeout: 20000,
-      env: { ...process.env, CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report', ...env },
+      env: { ...process.env, CMS_DATABASE_AUTH_TOKEN: '', ...env },
     });
     assert.equal(verify.status, 0, verify.stderr);
     const report = JSON.parse(verify.stdout.trim().split('\n').at(-1)!);

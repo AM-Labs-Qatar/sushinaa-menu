@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { callbackHost, loggedModeValue, paymentLog, sadadCallbackFields, sadadWebhookFields } from '../src/ordering/payment-log';
+import { prepareTestSadadDb } from './helpers/test-db';
 
 test('callbackHost extracts host without leaking path', () => {
   assert.equal(callbackHost('https://test-dev-abu-iqbal-projects.vercel.app/api/payments/callback'), 'test-dev-abu-iqbal-projects.vercel.app');
@@ -53,8 +54,11 @@ test('loggedModeValue keeps at most 8 characters and drops blanks', () => {
   assert.equal(loggedModeValue(undefined), undefined);
 });
 
-test('webhook.received and callback.received log the clipped sandbox flag and nothing else from it', () => {
+test('webhook.received and callback.received log the clipped sandbox flag and nothing else from it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sushinaa-paylog-'));
+  const dbUrl = `file:${dir}/menu.db`;
+  const testSecret = 'test-secret-key';
+  await prepareTestSadadDb(dbUrl, testSecret);
   const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
     const lines = [];
     console.warn = (msg) => lines.push(String(msg));
@@ -92,13 +96,13 @@ test('webhook.received and callback.received log the clipped sandbox flag and no
       VERCEL: '',
       VERCEL_ENV: 'preview',
       APP_ENV: 'local',
-      CMS_ENV_GUARD: 'report',
-      CMS_DATABASE_URL: `file:${dir}/menu.db`,
+      CMS_DATABASE_URL: dbUrl,
       CMS_DATABASE_AUTH_TOKEN: '',
       PAYMENT_PROVIDER: 'sadad',
-      SADAD_SECRET_KEY: 'test-secret-key',
+      SADAD_SECRET_KEY: testSecret,
       SADAD_MERCHANT_ID: 'test-merchant',
       SADAD_PUBLIC_ORIGIN: 'https://test-dev.example',
+      SADAD_MODE: 'test',
     },
   });
   rmSync(dir, { recursive: true, force: true });

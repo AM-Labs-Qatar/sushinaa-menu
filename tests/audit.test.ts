@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { prepareTestDb } from "./helpers/test-db";
 import { menuChanges, auditContext } from "../src/cms/audit";
 import { menuSchema } from "../src/cms/schema";
 
@@ -70,6 +71,7 @@ test("request details are capped and never include cookies", () => {
 test("the audit table refuses updates and deletes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-audit-"));
   process.env.CMS_DATABASE_URL = `file:${dir}/menu.db`;
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   const { db, initDb } = await import("../src/cms/db");
   const { auditInsert } = await import("../src/cms/audit");
   try {

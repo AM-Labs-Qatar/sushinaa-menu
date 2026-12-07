@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SqlStatement } from '@/cms/sql';
 import { db } from '@/cms/db';
+import { assertRuntimeIdentity } from '@/cms/env-guard';
 import { auditInsert } from '@/cms/audit';
 import { initOrders } from './checkout/repository';
 import { afterChange } from './write';
@@ -11,6 +12,7 @@ import {
   markAttemptPaidStatement,
 } from './payment-attempt';
 import type { VerifiedPaymentFact } from './payment-gateway/types';
+import type { PaymentModeMismatchError } from './payment-gateway/errors';
 import { NOT_VOIDED } from './visibility';
 import { paymentLog } from './payment-log';
 
@@ -125,6 +127,7 @@ async function flagPaidAttention(
 
 /** Apply a verified vendor fact: ledger first, settle only when paid + amount matches. */
 export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Date()) {
+  await assertRuntimeIdentity();
   await initOrders();
   const order = (await db.execute({
     sql: 'SELECT id, total_minor, payment_method, paid_at, status, order_number, voided_at FROM orders WHERE id=?',
@@ -213,6 +216,51 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
     }
   }
   return { applied: true as const, settled };
+}
+
+/** Record a signed-mode-flag mismatch without settling the order. */
+export async function recordPaymentModeMismatch(
+  details: PaymentModeMismatchError['details'],
+  now = new Date(),
+) {
+  await assertRuntimeIdentity();
+  await initOrders();
+  const order = (await db.execute({
+    sql: 'SELECT id FROM orders WHERE id=?',
+    args: [details.orderId],
+  })).rows[0];
+  if (!order) return { recorded: false as const };
+  const at = now.toISOString();
+  await appendPaymentEvent({
+    orderId: details.orderId,
+    provider: details.provider,
+    kind: details.attention,
+    ourStatus: 'failed',
+    providerReference: details.reference,
+    amountMinor: details.amountMinor,
+    eventKey: `${details.attention}:${details.eventKind}:${details.reference}`,
+  }, now);
+  await db.batch([
+    {
+      sql: `UPDATE orders SET payment_attention=?, updated_at=? WHERE id=? AND paid_at IS NULL`,
+      args: [details.attention, at, details.orderId],
+    },
+    afterChange(auditInsert(
+      { actor: `${details.provider}-gateway`, ip: null, userAgent: null },
+      {
+        action: details.event,
+        entityType: 'order',
+        entityId: details.orderId,
+        label: details.attention,
+        diff: {
+          paymentAttention: { from: null, to: details.attention },
+          reason: details.reason,
+          reference: details.reference,
+        },
+      },
+    )),
+  ], 'write');
+  return { recorded: true as const };
 }
 
 /** Statements for a pay-at-pickup collection. The caller runs them in the status batch, after changes()=1. */

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { randomUUID } from 'node:crypto';
 import { BRANCHES as branches } from '../src/branches/branches';
 import { branchStatus, qatarClock } from '../src/branches/hours';
@@ -153,8 +154,8 @@ describe('one-time coupons at checkout', { concurrency: false }, () => {
     process.env.VERCEL = '';
     process.env.VERCEL_ENV = 'preview';
     process.env.PAYMENT_PROVIDER = 'mock';
-    process.env.CMS_ENV_GUARD = 'report';
     delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
+    await prepareTestDb(process.env.CMS_DATABASE_URL);
     repository = await import('../src/ordering/checkout/repository');
     coupons = await import('../src/ordering/coupons/repository');
     orders = await import('../src/ordering/orders');

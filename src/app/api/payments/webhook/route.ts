@@ -1,4 +1,6 @@
-import { applyVerifiedFact } from '@/ordering/payments';
+import { applyVerifiedFact, recordPaymentModeMismatch } from '@/ordering/payments';
+import { PaymentModeMismatchError } from '@/ordering/payment-gateway/errors';
+import { assertRuntimeIdentity } from '@/cms/env-guard';
 import { gateway, resolvePaymentProvider, webhookAck } from '@/ordering/payment-gateway/resolve';
 import { rateAllowed } from '@/ordering/rate-limit';
 import { auditContext } from '@/cms/audit';
@@ -43,8 +45,13 @@ export async function POST(request: Request) {
 
     let fact;
     try {
+      await assertRuntimeIdentity();
       fact = await gateway().verifyWebhook(raw);
     } catch (error) {
+      if (error instanceof PaymentModeMismatchError) {
+        await recordPaymentModeMismatch(error.details);
+        return Response.json({ status: 'error' }, { status: 400 });
+      }
       const reason = error instanceof Error ? error.message : 'VERIFY_FAILED';
       // Log only: never write payment_events for unverified payloads. Those rows
       // feed failedPaymentCount and would let anyone with an order id lock the pay CTA.

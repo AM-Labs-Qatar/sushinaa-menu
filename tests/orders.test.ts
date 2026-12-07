@@ -10,6 +10,7 @@ import { checkoutSchema } from '../src/ordering/checkout/validation';
 import { quoteOrder, type OrderSnapshot } from '../src/ordering/checkout/quote';
 import { menuSchema } from '../src/cms/schema';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
+import { prepareTestDb } from './helpers/test-db';
 
 let repository: typeof import('../src/ordering/checkout/repository');
 let orders: typeof import('../src/ordering/orders');
@@ -23,7 +24,8 @@ const snapshot: OrderSnapshot = { branchId:'down-town', branchName:'Down Town',c
 before(async () => {
   dir = mkdtempSync(join(tmpdir(),'sn-order-suite-'));
   process.env.CMS_DATABASE_URL = `file:${dir}/orders.db`; process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.VERCEL = ''; process.env.VERCEL_ENV = 'preview'; process.env.PAYMENT_PROVIDER = 'mock'; process.env.CMS_ENV_GUARD='report';
+  process.env.VERCEL = ''; process.env.VERCEL_ENV = 'preview'; process.env.PAYMENT_PROVIDER = 'mock';
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   repository = await import('../src/ordering/checkout/repository');
   orders = await import('../src/ordering/orders'); http = await import('../src/ordering/http');
   rate = await import('../src/ordering/rate-limit'); ({db} = await import('../src/cms/db'));

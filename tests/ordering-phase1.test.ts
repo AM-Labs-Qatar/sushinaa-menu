@@ -10,8 +10,8 @@ import { orderQuery } from '../src/ordering/contracts';
 import { checkoutSchema } from '../src/ordering/checkout/validation';
 import { quoteOrder, type OrderSnapshot } from '../src/ordering/checkout/quote';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
-import { LIVE_DATABASE_HOST } from '../src/lib/deploy-env';
 import { composeOrderNumber, formatOrderNumber, qatarDay } from '../src/ordering/order-number';
+import { prepareTestDb } from './helpers/test-db';
 import { formatQar } from '../src/lib/money';
 import type { listOrders, detailOrder, transitionOrder } from '../src/ordering/orders';
 import type { claimPrint, confirmPrint } from '../src/ordering/printing';
@@ -58,8 +58,8 @@ before(async () => {
   process.env.VERCEL = '';
   process.env.VERCEL_ENV = 'preview';
   process.env.PAYMENT_PROVIDER = 'mock';
-  process.env.CMS_ENV_GUARD = 'report';
   process.env.CRON_SECRET = randomUUID();
+  await prepareTestDb(process.env.CMS_DATABASE_URL);
   repository = await import('../src/ordering/checkout/repository');
   orders = await import('../src/ordering/orders');
   printing = await import('../src/ordering/printing');
@@ -242,27 +242,13 @@ test('cron purge removes only data past retention', async () => {
   assert.equal((await row(kept.id)).customer_phone, phone);
 });
 
-test('cron purge returns 503 on the live database host', () => {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', '--eval', `(async () => {
-    const assert = (await import('node:assert/strict')).default;
-    globalThis.fetch = () => { throw new Error('network must not be touched'); };
-    const route = await import('./src/app/api/cron/purge-orders/route.ts');
-    const response = await route.GET(new Request('http://localhost/api/cron/purge-orders', { headers: { authorization: 'Bearer secret' } }));
-    assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), { code: 'ORDERING_UNAVAILABLE' });
-  })().catch((error) => { console.error(error); process.exit(1); })`], {
-    encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, VERCEL: '1', VERCEL_ENV: 'preview', CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report', CMS_DATABASE_URL: `libsql://${LIVE_DATABASE_HOST}`, CRON_SECRET: 'secret' },
-  });
-  assert.equal(result.status, 0, result.stderr || String(result.error));
-});
-
-test('every published branch accepts customer orders', async () => {
-  const { orderingEnabled, ORDERING_BRANCHES } = await import('../src/ordering/config');
+test('every published branch supports pickup ordering via menuHasOrderingMode', async () => {
+  const { menuHasOrderingMode } = await import('../src/branches/ordering-modes');
   const { BRANCHES } = await import('../src/branches/branches');
-  assert.deepEqual([...ORDERING_BRANCHES], BRANCHES.map((branch) => branch.slug));
-  for (const branch of BRANCHES) assert.equal(orderingEnabled(branch.slug), true);
-  assert.equal(orderingEnabled('not-a-branch'), false);
+  for (const branch of BRANCHES) {
+    assert.equal(menuHasOrderingMode(menu.branches, branch.slug, 'pickup'), true);
+  }
+  assert.equal(menuHasOrderingMode(menu.branches, 'not-a-branch', 'pickup'), false);
 });
 
 test("branch user reading another branch's order by id gets 404", async () => {
@@ -506,11 +492,6 @@ test('counter payment at collection settles through the payments module and chan
   assert.doesNotMatch(readFileSync('src/ordering/orders.ts', 'utf8'), /paid_at=CASE/);
 });
 
-test('staff tables are not created on the live database host', async () => {
-  const { startupStatements } = await import('../src/cms/db');
-  assert.doesNotMatch(startupStatements(`libsql://${LIVE_DATABASE_HOST}`).join('\n'), /staff_users|staff_sessions/);
-});
-
 test('ticket prints CAR PICKUP with the car details', async () => {
   const order = await place();
   const model = ticketModel({
@@ -534,69 +515,6 @@ test('polling with a cursor for a deleted order returns the first page and auto-
     assert.equal(listed.rows.some((item) => item.id === order.id), true);
     assert.equal(listed.autoPrint.some((item) => item.id === order.id), true);
   }
-});
-
-test('CMS sign-in on a guarded database writes no staff rows', () => {
-  const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--import', 'tsx', '--eval', `(async () => {
-    const assert = (await import('node:assert/strict')).default;
-    const { mock } = await import('node:test');
-    const Module = (await import('node:module')).default;
-    const sql = [];
-    const jar = [];
-    const textOf = (statement) => typeof statement === 'string' ? statement : statement.sql;
-    const client = {
-      execute(statement) { sql.push(textOf(statement)); return Promise.resolve({ rows: [] }); },
-      batch(statements) { for (const statement of statements) sql.push(textOf(statement)); return Promise.resolve(statements.map(() => ({ rowsAffected: 1 }))); },
-      close() { return Promise.resolve(); },
-    };
-    const original = Module.prototype.require;
-    Module.prototype.require = function (id) {
-      if (id === '@libsql/client') return { createClient: () => client };
-      return original.apply(this, arguments);
-    };
-    globalThis.fetch = () => { throw new Error('network must not be touched'); };
-    mock.module('@libsql/client', { namedExports: { createClient: () => client } });
-    mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined, set: (...args) => { jar.push(args); } }) } });
-    const route = await import('./src/app/api/admin/session/route.ts');
-    const response = await route.POST(new Request('http://localhost/api/admin/session', {
-      method: 'POST',
-      headers: { origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json' },
-      body: JSON.stringify({ username: process.env.CMS_ADMIN_USERNAME, password: process.env.CMS_ADMIN_PASSWORD }),
-    }));
-    assert.equal(response.status, 200);
-    assert.equal(jar.length, 1);
-    assert.equal(jar[0][0], 'sushinaa-admin');
-    const text = sql.join('\\n');
-    assert.match(text, /INSERT INTO sessions/);
-    assert.doesNotMatch(text, /staff_users|staff_sessions/);
-  })().catch((error) => { console.error(error); process.exit(1); })`], {
-    encoding: 'utf8', timeout: 20000,
-    env: {
-      ...process.env, VERCEL: '1', VERCEL_ENV: 'preview', APP_ENV: 'dev', CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report',
-      CMS_ADMIN_USERNAME: 'admin', CMS_ADMIN_PASSWORD: 'password',
-      CMS_DATABASE_URL: `libsql://${LIVE_DATABASE_HOST}`,
-    },
-  });
-  assert.equal(result.status, 0, result.stderr || String(result.error));
-});
-
-test('staff routes return 503 on the live database host', () => {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', '--eval', `(async () => {
-    const assert = (await import('node:assert/strict')).default;
-    globalThis.fetch = () => { throw new Error('network must not be touched'); };
-    const list = await import('./src/app/api/admin/staff/route.ts');
-    const one = await import('./src/app/api/admin/staff/[id]/route.ts');
-    const listed = await list.GET();
-    const changed = await one.POST(new Request('http://localhost/api/admin/staff/US-1', { method: 'POST', headers: { origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json' }, body: '{}' }), { params: Promise.resolve({ id: 'US-1' }) });
-    for (const response of [listed, changed]) {
-      assert.equal(response.status, 503);
-      assert.deepEqual(await response.json(), { code: 'ORDERING_UNAVAILABLE' });
-    }
-  })().catch((error) => { console.error(error); process.exit(1); })`], {
-    encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, VERCEL: '1', VERCEL_ENV: 'preview', CMS_DATABASE_AUTH_TOKEN: '', CMS_ENV_GUARD: 'report', CMS_DATABASE_URL: `libsql://${LIVE_DATABASE_HOST}` },
-  });
-  assert.equal(result.status, 0, result.stderr || String(result.error));
 });
 
 test('ci secret scan passes on the test suite', () => {

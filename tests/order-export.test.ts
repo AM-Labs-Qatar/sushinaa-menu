@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareTestDb } from './helpers/test-db';
 import { menuSchema } from '../src/cms/schema';
 import { orderQuery } from '../src/ordering/contracts';
 import type { WorkingLine } from '../src/ordering/edits';
@@ -151,9 +152,9 @@ describe('order-export DB projection', () => {
     dir = mkdtempSync(join(tmpdir(), 'sn-order-export-'));
     process.env.CMS_DATABASE_URL = `file:${dir}/export.db`;
     process.env.CMS_DATABASE_AUTH_TOKEN = '';
-    process.env.CMS_ENV_GUARD = 'report';
     process.env.VERCEL = '';
     process.env.VERCEL_ENV = '';
+    await prepareTestDb(process.env.CMS_DATABASE_URL);
     ({ db } = await import('../src/cms/db'));
     const repo = await import('../src/ordering/checkout/repository');
     await repo.initOrders();
