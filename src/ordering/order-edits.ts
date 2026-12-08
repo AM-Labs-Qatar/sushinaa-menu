@@ -77,30 +77,8 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   const base = linesFromSnapshot(snapshot.lines ?? []);
   const prior = await storedEdits(id);
   const current = applyEdits(base, prior);
-  // Supervisor PIN, staff only (admin is the supervisor). Current lines are
-  // loaded first so qty up vs qty down can be classified without applying the
-  // edit. An unauthorised edit is still refused before resolve/pricing work.
-  const qtyLine = body.kind === 'qty'
-    ? current.lines.find((line) => line.id === body.lineId)
-    : undefined;
-  const needed = staffEditApprovalAction({
-    role,
-    status,
-    paidAt: row.paid_at == null ? null : String(row.paid_at),
-    kind: body.kind,
-    currentQuantity: qtyLine?.quantity,
-    nextQuantity: body.kind === 'qty' ? body.quantity : undefined,
-    lineComplimentary: qtyLine?.compliment,
-  });
-  if (needed) {
-    await consumeSupervisorApproval({
-      token: approvalToken,
-      action: needed,
-      orderId: id,
-      branchId: scope.kind === 'branch' ? scope.branchId : '',
-      actor: ctx.actor ?? '',
-    });
-  }
+  // Project first so additive edits that only expand free/waived value can be
+  // gated by comparing totals. Nothing is written until approval passes.
   let resolved: ResolvedEdit;
   let projected: ReturnType<typeof applyEdits>;
   try {
@@ -110,6 +88,30 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
     if (error instanceof OrderError) throw error;
     if (error instanceof Error && (error.message === 'BELOW_ZERO' || error.message === 'UNKNOWN_LINE')) throw new OrderError(error.message, 409);
     throw error;
+  }
+  const qtyLine = body.kind === 'qty'
+    ? current.lines.find((line) => line.id === body.lineId)
+    : undefined;
+  const expandsFreeEntitlement = body.kind === 'qty' || body.kind === 'add_item'
+    ? projected.totalMinor <= current.totalMinor
+    : undefined;
+  const needed = staffEditApprovalAction({
+    role,
+    status,
+    paidAt: row.paid_at == null ? null : String(row.paid_at),
+    kind: body.kind,
+    currentQuantity: qtyLine?.quantity,
+    nextQuantity: body.kind === 'qty' ? body.quantity : undefined,
+    expandsFreeEntitlement,
+  });
+  if (needed) {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: needed,
+      orderId: id,
+      branchId: scope.kind === 'branch' ? scope.branchId : '',
+      actor: ctx.actor ?? '',
+    });
   }
   const before = Number(row.total_minor);
   const after = projected.totalMinor;

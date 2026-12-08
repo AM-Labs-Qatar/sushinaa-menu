@@ -244,6 +244,57 @@ test('staff cannot raise qty on a complimentary line without edit_order approval
   assert.equal(await totalMinor(placed.id), 0);
 });
 
+test('staff cannot raise qty on a fully percentage-discounted line without edit_order approval', async () => {
+  const placed = await place('PIN7');
+  await setStatus(placed.id, 'preparing');
+  installStaffCookie(STAFF_TOKEN);
+  const discountToken = await tokenFor('discount', placed.id);
+  const discounted = await edit(placed.id, {
+    kind: 'line_discount', lineId: 'L0', mode: 'percent', bp: 10_000, reasonCode: 'goodwill',
+    approvalToken: discountToken,
+  });
+  assert.equal(discounted.status, 200, JSON.stringify(await discounted.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+
+  const denied = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 5, reasonCode: 'customer_request' });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const token = await tokenFor('edit_order', placed.id);
+  const ok = await edit(placed.id, {
+    kind: 'qty', lineId: 'L0', quantity: 5, reasonCode: 'customer_request', approvalToken: token,
+  });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+});
+
+test('staff cannot add items under a 100% order discount without edit_order approval', async () => {
+  const placed = await place('PIN8');
+  await setStatus(placed.id, 'preparing');
+  installStaffCookie(STAFF_TOKEN);
+  const discountToken = await tokenFor('discount', placed.id);
+  const waived = await edit(placed.id, {
+    kind: 'order_discount', mode: 'percent', bp: 10_000, reasonCode: 'goodwill',
+    approvalToken: discountToken,
+  });
+  assert.equal(waived.status, 200, JSON.stringify(await waived.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+
+  const denied = await edit(placed.id, {
+    kind: 'add_item', dishId: dish!.id, selection, quantity: 1, reasonCode: 'customer_request',
+  });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const token = await tokenFor('edit_order', placed.id);
+  const ok = await edit(placed.id, {
+    kind: 'add_item', dishId: dish!.id, selection, quantity: 1, reasonCode: 'customer_request',
+    approvalToken: token,
+  });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+});
+
 test('voiding the last line of an approved order cancels it under the same approval', async () => {
   // A punched order starts in 'preparing', so the void needs an edit_order
   // approval. The cancellation is a consequence of that approved edit, not

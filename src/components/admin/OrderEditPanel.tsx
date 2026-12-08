@@ -70,7 +70,7 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
       kind: kind as Parameters<typeof staffEditApprovalAction>[0]['kind'],
       currentQuantity: qtyLine?.quantity,
       nextQuantity: kind === 'qty' && typeof body.quantity === 'number' ? body.quantity : undefined,
-      lineComplimentary: qtyLine?.compliment,
+      expandsFreeEntitlement: expandsFreeEntitlementFor(kind, body, data, qtyLine, menu),
     });
   }
 
@@ -196,6 +196,70 @@ function asWorking(lines: Line[]): WorkingLine[] {
     selection: cloneSelection(line.selection),
     discount: line.discount ? { ...line.discount } : null,
   }));
+}
+
+function lineNetsFree(line: Line): boolean {
+  if (line.compliment || line.unitMinor <= 0) return true;
+  if (!line.discount) return false;
+  const gross = line.unitMinor * line.quantity;
+  const off = line.discount.mode === 'percent'
+    ? Math.round((gross * line.discount.bp) / 10_000)
+    : line.discount.amountMinor;
+  return gross - off <= 0;
+}
+
+/** Client mirror of the server total comparison for additive free/waived edits. */
+function expandsFreeEntitlementFor(
+  kind: string,
+  body: Record<string, unknown>,
+  data: OrderDetailData,
+  qtyLine: Line | undefined,
+  menu: MenuData,
+): boolean | undefined {
+  if (kind === 'qty') {
+    if (!qtyLine) return true;
+    if (lineNetsFree(qtyLine)) return true;
+    // Order-level waiver: total already flat while a live line still has value.
+    if (data.totalMinor <= 0 && data.discounts.some((item) => item.scope === 'order')) return true;
+    return false;
+  }
+  if (kind === 'add_item') {
+    if (data.totalMinor > 0) return false;
+    if (data.discounts.some((item) => item.scope === 'order')) return true;
+    const dishId = typeof body.dishId === 'string' ? body.dishId : '';
+    const quantity = typeof body.quantity === 'number' ? body.quantity : 0;
+    const selection = body.selection && typeof body.selection === 'object'
+      ? body.selection as Selection
+      : null;
+    if (!dishId || quantity < 1 || !selection) return false;
+    const dish = publicMenu(menu, 'pickup').dishes.find((item) => item.id === dishId);
+    if (!dish) return false;
+    try {
+      const projected = applyEdits(asWorking(data.currentLines), [{
+        kind: 'add_item',
+        line: {
+          id: 'preview',
+          dishId,
+          name: dish.name,
+          nameAr: dish.nameAr,
+          quantity,
+          unitMinor: Math.round(unitPrice(dish, selection) * 100),
+          note: '',
+          voided: false,
+          compliment: false,
+          discount: null,
+          selection,
+          categoryName: '',
+          categoryNameAr: '',
+          categoryOrder: 0,
+        },
+      }]);
+      return projected.totalMinor <= data.totalMinor;
+    } catch {
+      return true;
+    }
+  }
+  return undefined;
 }
 
 function EditSheet({ kind, line, dish, dishes, data, totals, busy, error, reasons, text, lang, money, onClose, onApply }: {

@@ -75,10 +75,28 @@ test('a paid order still gates reductive and other edits, not add_item', () => {
 test('raising qty on a complimentary line still needs edit_order approval', () => {
   assert.equal(staffEditApprovalAction({
     role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'qty',
-    currentQuantity: 1, nextQuantity: 3, lineComplimentary: true,
+    currentQuantity: 1, nextQuantity: 3, expandsFreeEntitlement: true,
   }), 'edit_order');
   assert.equal(staffEditApprovalAction({
     role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'qty',
-    currentQuantity: 1, nextQuantity: 3, lineComplimentary: false,
+    currentQuantity: 1, nextQuantity: 3, expandsFreeEntitlement: false,
+  }), null);
+});
+
+test('raising qty that keeps the order total flat still needs edit_order approval', () => {
+  assert.equal(staffEditApprovalAction({
+    role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'qty',
+    currentQuantity: 1, nextQuantity: 4, expandsFreeEntitlement: true,
+  }), 'edit_order');
+});
+
+test('adding an item under a full order waiver still needs edit_order approval', () => {
+  assert.equal(staffEditApprovalAction({
+    role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'add_item',
+    expandsFreeEntitlement: true,
+  }), 'edit_order');
+  assert.equal(staffEditApprovalAction({
+    role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'add_item',
+    expandsFreeEntitlement: false,
   }), null);
 });
