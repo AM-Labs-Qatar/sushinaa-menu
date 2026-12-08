@@ -12,7 +12,11 @@ const changeBody = z.object({
   branchId: branchId.nullable().optional(),
   password: z.string().min(8).max(200).optional(),
   disabled: z.boolean().optional(),
-}).strict();
+}).strict().superRefine((value, ctx) => {
+  if (value.role === 'admin' && (value.branchId != null || (value.branchIds?.length ?? 0) > 0)) {
+    ctx.addIssue({ code: 'custom', message: 'admin has no branches' });
+  }
+});
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {

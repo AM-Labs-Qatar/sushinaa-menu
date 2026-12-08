@@ -1,15 +1,12 @@
 import { db, initDb } from '@/cms/db';
 import { BRANCHES, type BranchId } from '@/branches/branches';
 
-export function knownBranchIds(ids: string[]): BranchId[] {
-  const allowed = new Set(BRANCHES.map((branch) => branch.slug));
-  const unique: BranchId[] = [];
-  for (const id of ids) {
-    if (!allowed.has(id as BranchId)) continue;
-    if (unique.includes(id as BranchId)) continue;
-    unique.push(id as BranchId);
-  }
-  return unique;
+const CANONICAL_ORDER: readonly BranchId[] = BRANCHES.map((branch) => branch.slug);
+const KNOWN_BRANCHES = new Set<string>(CANONICAL_ORDER);
+
+export function knownBranchIds(ids: readonly string[]): BranchId[] {
+  const present = new Set(ids.filter((id) => KNOWN_BRANCHES.has(id)));
+  return CANONICAL_ORDER.filter((slug) => present.has(slug));
 }
 
 export async function assignedBranches(userId: string): Promise<BranchId[]> {

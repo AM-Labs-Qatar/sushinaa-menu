@@ -4,7 +4,7 @@ import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { hashPassword } from '@/cms/passwords';
 import type { Role } from '@/cms/permissions';
-import { OrderError } from '@/ordering/http';
+import { OrderError } from '@/ordering/errors';
 import type { BranchId } from '@/branches/branches';
 import type { StaffPrincipal } from '@/cms/auth';
 import { assignedBranches, knownBranchIds } from '@/cms/staff-branches';
@@ -43,19 +43,19 @@ export function resolveBranchIds(
 export async function listStaff() {
   await initDb();
   const rows = (await db.execute('SELECT id,username,role,branch_id,disabled_at,created_at FROM staff_users ORDER BY username')).rows;
-  const branchRows = (await db.execute('SELECT user_id, branch_id FROM staff_user_branches')).rows;
-  const byUser = new Map<string, BranchId[]>();
+  const branchRows = (await db.execute('SELECT user_id, branch_id FROM staff_user_branches ORDER BY branch_id')).rows;
+  const byUser = new Map<string, string[]>();
   for (const row of branchRows) {
     const userId = String(row.user_id);
-    const list = byUser.get(userId) ?? [];
-    const next = knownBranchIds([...list, String(row.branch_id)]);
-    byUser.set(userId, next);
+    const list = byUser.get(userId);
+    if (list) list.push(String(row.branch_id));
+    else byUser.set(userId, [String(row.branch_id)]);
   }
   return rows.map((row) => {
     const id = String(row.id);
-    const fromJoin = byUser.get(id) ?? [];
-    const branchIds = fromJoin.length
-      ? fromJoin
+    const raw = byUser.get(id);
+    const branchIds = raw?.length
+      ? knownBranchIds(raw)
       : row.branch_id == null ? [] : knownBranchIds([String(row.branch_id)]);
     return {
       id,

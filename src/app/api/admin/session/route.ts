@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import {
-  adminName,
-  authenticated,
   currentStaff,
   validCredentials,
   staffPasswordMatches,
   login,
   logout,
+  needsBranchSelection,
   sameOrigin,
 } from "@/cms/auth";
 import { auditContext, auditInsert } from "@/cms/audit";
@@ -21,7 +20,7 @@ export async function GET() {
     role: user.role,
     branchId: user.branchScope.kind === "branch" ? user.branchScope.branchId : null,
     allowedBranches: user.allowedBranches,
-    needsBranch: user.role === "branch_staff" && user.branchScope.kind !== "branch",
+    needsBranch: needsBranchSelection(user),
   });
 }
 export async function POST(request: Request) {
@@ -70,7 +69,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   if (!sameOrigin(request))
     return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
-  const signedIn = await authenticated();
-  await logout(signedIn ? auditContext(request, adminName()) : null);
+  const user = await currentStaff();
+  await logout(user ? auditContext(request, user.username) : null);
   return NextResponse.json({ ok: true });
 }

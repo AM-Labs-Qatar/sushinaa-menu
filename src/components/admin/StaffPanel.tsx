@@ -17,6 +17,7 @@ function rowBranches(row: StaffRow): string[] {
 export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; creating: boolean; onCreating: (open: boolean) => void }) {
   const { lang } = useLocale();
   const branches = configuredBranches(menu.branches);
+  const defaultBranch: BranchId = branches[0]?.slug ?? 'down-town';
   const text = (en: string, ar: string) => (lang === 'ar' ? ar : en);
   const notify = useNotify();
   const [rows, setRows] = useState<StaffRow[]>([]);
@@ -24,10 +25,10 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<StaffRole>('branch_staff');
-  const [branchIds, setBranchIds] = useState<BranchId[]>(['down-town']);
+  const [branchIds, setBranchIds] = useState<BranchId[]>([defaultBranch]);
   const [editing, setEditing] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<StaffRole>('branch_staff');
-  const [editBranches, setEditBranches] = useState<BranchId[]>(['down-town']);
+  const [editBranches, setEditBranches] = useState<BranchId[]>([defaultBranch]);
   const [resetting, setResetting] = useState<string | null>(null);
   const [nextPassword, setNextPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,19 +63,16 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
     }
     setBusy(true);
     setError('');
-    const data = new FormData(event.currentTarget);
-    const nextUsername = String(data.get('username') ?? '').trim();
-    const nextPassword = String(data.get('password') ?? '');
-    const nextRole = String(data.get('role') ?? role) === 'admin' ? 'admin' : 'branch_staff';
+    const nextUsername = username.trim();
     try {
       const response = await fetch('/api/admin/staff', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: nextUsername,
-          password: nextPassword,
-          role: nextRole,
-          branchIds: nextRole === 'admin' ? [] : branchIds,
+          password,
+          role,
+          branchIds: role === 'admin' ? [] : branchIds,
         }),
       });
       if (!response.ok) {
@@ -85,7 +83,7 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
       setUsername('');
       setPassword('');
       setRole('branch_staff');
-      setBranchIds(['down-town']);
+      setBranchIds([defaultBranch]);
       onCreating(false);
       notify({ tone: 'ok', text: text('User added', 'تمت إضافة المستخدم') });
       await load();
@@ -191,7 +189,7 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
                   setEditing(row.id);
                   setEditRole(row.role === 'admin' ? 'admin' : 'branch_staff');
                   const assigned = rowBranches(row).filter((id): id is BranchId => branches.some((branch) => branch.slug === id));
-                  setEditBranches(assigned.length ? assigned : ['down-town']);
+                  setEditBranches(assigned.length ? assigned : [defaultBranch]);
                 }}>
                   {text('Change role', 'تغيير الدور')}
                 </button>

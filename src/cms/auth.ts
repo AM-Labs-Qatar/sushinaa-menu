@@ -8,7 +8,7 @@ import type { Role } from "./permissions";
 import { scopeFor, type BranchScope } from "@/ordering/scope";
 import { assignedBranches } from "@/cms/staff-branches";
 import type { BranchId } from "@/branches/branches";
-import { OrderError } from "@/ordering/http";
+import { OrderError } from "@/ordering/errors";
 const COOKIE = "sushinaa-admin";
 export const tokenHash = (s: string) => createHash("sha256").update(s).digest("hex");
 const digest = tokenHash;
@@ -108,6 +108,7 @@ export async function staffFromToken(token: string | undefined): Promise<StaffPr
   if (!row) return null;
   const role: Role = row.role === "admin" ? "admin" : "branch_staff";
   const allowed = role === "admin" ? [] : await assignedBranches(String(row.id));
+  if (role === "branch_staff" && allowed.length === 0) return null;
   const active = row.active_branch_id == null ? null : String(row.active_branch_id);
   return {
     userId: String(row.id),
@@ -129,7 +130,7 @@ export async function authenticated() {
 }
 
 export function needsBranchSelection(staff: StaffPrincipal) {
-  return staff.role === "branch_staff" && staff.branchScope.kind !== "branch";
+  return staff.role === "branch_staff" && staff.branchScope.kind !== "branch" && staff.allowedBranches.length > 0;
 }
 
 /** Starts a fresh session; any session this browser already had is ended. */
@@ -147,6 +148,7 @@ export async function login(audit: AuditContext, also: SqlStatement[] = [], user
   if (!user || user.disabled_at) throw new Error("Sign-in failed");
   const role: Role = user.role === "admin" ? "admin" : "branch_staff";
   const branches = role === "admin" ? [] : await assignedBranches(String(user.id));
+  if (role === "branch_staff" && branches.length === 0) throw new Error("Sign-in failed");
   const needsBranch = role === "branch_staff" && branches.length > 1;
   const activeBranchId = role === "branch_staff" && branches.length === 1 ? branches[0] : null;
   const jar = await cookies();
@@ -180,12 +182,15 @@ export async function login(audit: AuditContext, also: SqlStatement[] = [], user
 }
 
 /** Sets the working branch once for this session. Locked until sign-out. */
-export async function setSessionBranch(branchId: BranchId) {
+export async function setSessionBranch(
+  branchId: BranchId,
+  options?: { audit?: AuditContext; principal?: StaffPrincipal },
+) {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) throw new OrderError("UNAUTHENTICATED", 401);
   await initDb();
-  const principal = await staffFromToken(token);
+  const principal = options?.principal ?? await staffFromToken(token);
   if (!principal) throw new OrderError("UNAUTHENTICATED", 401);
   if (principal.role !== "branch_staff") throw new OrderError("FORBIDDEN", 403);
   if (!principal.allowedBranches.includes(branchId)) throw new OrderError("INVALID", 400);
@@ -200,6 +205,12 @@ export async function setSessionBranch(branchId: BranchId) {
     args: [branchId, digest(token), Date.now()],
   });
   if (updated.rowsAffected !== 1) throw new OrderError("CONFLICT", 409);
+  if (options?.audit) {
+    await db.execute(auditInsert(
+      { ...options.audit, actor: principal.username },
+      { action: "session.branch_selected", entityType: "session", label: branchId, diff: { branchId } },
+    ));
+  }
   return { ok: true as const };
 }
 

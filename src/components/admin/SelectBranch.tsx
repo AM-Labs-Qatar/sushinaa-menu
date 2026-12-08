@@ -11,6 +11,16 @@ export function SelectBranch({ branches }: { branches: readonly BranchId[] }) {
   const [selected, setSelected] = useState<BranchId | "">(branches.length === 1 ? branches[0] : "");
   const notify = useNotify();
 
+  async function signOut() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fetch("/api/admin/session", { method: "DELETE" });
+    } finally {
+      window.location.assign("/admin/login");
+    }
+  }
+
   return (
     <div className="admin-login">
       <form
@@ -26,7 +36,18 @@ export function SelectBranch({ branches }: { branches: readonly BranchId[] }) {
             });
             if (!response.ok) {
               const body = await response.json().catch(() => ({})) as { code?: string; error?: string };
-              throw new Error(body.error ?? text("Could not select branch", "تعذّر اختيار الفرع"));
+              if (response.status === 401 || body.code === "UNAUTHENTICATED") {
+                window.location.assign("/admin/login");
+                return;
+              }
+              if (response.status === 409 || body.code === "CONFLICT") {
+                window.location.assign("/admin");
+                return;
+              }
+              const message = body.code === "INVALID" || body.code === "FORBIDDEN"
+                ? text("You cannot work at that branch.", "لا يمكنك العمل في هذا الفرع.")
+                : (body.error ?? text("Could not select branch", "تعذّر اختيار الفرع"));
+              throw new Error(message);
             }
             window.location.assign("/admin");
           } catch (error) {
@@ -60,8 +81,11 @@ export function SelectBranch({ branches }: { branches: readonly BranchId[] }) {
             );
           })}
         </fieldset>
-        <button className="primary" disabled={busy || !selected}>
+        <button className="primary" type="submit" disabled={busy || !selected}>
           {busy ? text("Continuing…", "جاري المتابعة…") : text("Continue", "متابعة")}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void signOut()}>
+          {text("Sign out", "تسجيل الخروج")}
         </button>
       </form>
     </div>

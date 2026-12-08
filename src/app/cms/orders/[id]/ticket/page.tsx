@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 import { getMenu } from '@/cms/repository';
-import { currentStaff } from '@/cms/auth';
+import { currentStaff, needsBranchSelection } from '@/cms/auth';
 import { Ticket } from '@/components/order/Ticket';
 import { OrderError } from '@/ordering/http';
 import { loadTicket } from '@/ordering/printing';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function TicketPage({ params }: { params: Promise<{ id: string }> }) {
   const staff = await currentStaff();
   if (!staff) redirect('/admin/login');
-  if (staff.role === 'branch_staff' && staff.branchScope.kind !== 'branch') redirect('/admin/select-branch');
+  if (needsBranchSelection(staff)) redirect('/admin/select-branch');
   let model;
   try {
     const id = (await params).id;

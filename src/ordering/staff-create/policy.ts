@@ -14,7 +14,7 @@ export function assertStaffCreateAllowed(
   scope: BranchScope,
   now = new Date(),
 ) {
-  if (scope.kind === "branch" && scope.branchId !== branchId) {
+  if (scope.kind === "none" || (scope.kind === "branch" && scope.branchId !== branchId)) {
     throw new OrderError("FORBIDDEN", 403);
   }
   if (!menuHasOrderingMode(menu.branches, branchId, "staff")) {
