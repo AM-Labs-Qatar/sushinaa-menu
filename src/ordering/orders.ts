@@ -256,6 +256,7 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
   const tenders = effectiveOrderTenders(paymentMethod, paidAt, Number(row.total_minor), rawTenders);
   return { ...summary(row), brandId, contactRevealed: true, snapshot, amendedAt: nullable(row.amended_at), originalTotalMinor: Number(snapshot.totalMinor ?? row.total_minor), currentLines: projected.lines, discounts: projected.discounts, edits: meta.edits, owedBackMinor: meta.owedBackMinor,
     adjustments: meta.adjustments, tenders, tendersRequired: tendersRequiredForCollect(paymentMethod, paidAt),
+    settlementPrintedAt: nullable(row.settlement_printed_at),
     customer: { name: text(row.customer_name), phone: text(row.customer_phone),
       plate: text(row.car_plate), colour: text(row.car_colour), brand, car: text(row.car_model), instructions: text(row.instructions) },
     history: history.map(h => ({ at: String(h.at), ...JSON.parse(String(h.diff)).status, reason: nullable(h.label) })),

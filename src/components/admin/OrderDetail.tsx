@@ -21,7 +21,7 @@ import { nationalPhone } from '@/ordering/checkout/validation';
 import { orderTotals, editReasonLabel, editReasons, percentOff, type EditReason } from '@/ordering/edits';
 import { imageFor,selectionLabel } from '@/ordering/price';
 import type { Dish } from '@/catalog/types';
-import { printTicket } from './print-ticket';
+import { printKitchenCopies, printSettlementReceipt } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
 import { cancellationReasons, voidNeedsRefundAttestation, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
@@ -383,16 +383,46 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     if (!claim) throw new Error('PRINT_FAILED');
     const body = await claim.json() as { claimId?: string };
     if (!claim.ok || !body.claimId) throw new Error('PRINT_FAILED');
-    await printTicket(id);
+    await printKitchenCopies(id);
     const done = await fetch(`/api/staff/orders/${id}/print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
     if (!done.ok) throw new Error('PRINT_FAILED');
     notify({ tone: 'ok', text: text('Ticket sent to print', 'تم إرسال التذكرة للطباعة') });
     await load(); onChange();
   }
+  async function sendSettlementPrint(
+    mode: 'auto' | 'manual' | 'reprint',
+    extras?: { receivedMinor?: number; changeMinor?: number },
+    opts?: { refresh?: boolean },
+  ) {
+    let claim: Response | undefined;
+    for (let attempt = 0; attempt < 2 && !claim; attempt++) {
+      try {
+        claim = await fetch(`/api/staff/orders/${id}/settlement-print`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+      } catch {
+        if (attempt === 1) throw new Error('PRINT_FAILED');
+      }
+    }
+    if (!claim) throw new Error('PRINT_FAILED');
+    const body = await claim.json() as { claimId?: string };
+    if (!claim.ok || !body.claimId) throw new Error('PRINT_FAILED');
+    await printSettlementReceipt(id, extras);
+    const done = await fetch(`/api/staff/orders/${id}/settlement-print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
+    if (!done.ok) throw new Error('PRINT_FAILED');
+    notify({ tone: 'ok', text: text('Payment receipt sent to print', 'تم إرسال إيصال الدفع للطباعة') });
+    if (opts?.refresh === false) onChange();
+    else { await load(); onChange(); }
+  }
   async function printNow(mode: 'manual' | 'reprint') {
     if (busy) return;
     setBusy(true); setError('');
     try { await sendKitchenPrint(mode); }
+    catch { setError('PRINT_FAILED'); }
+    finally { setBusy(false); }
+  }
+  async function printSettlementNow(mode: 'manual' | 'reprint') {
+    if (busy) return;
+    setBusy(true); setError('');
+    try { await sendSettlementPrint(mode); }
     catch { setError('PRINT_FAILED'); }
     finally { setBusy(false); }
   }
@@ -410,14 +440,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const cashReceivedHint = data ? cashReceivedHintFor(cashReceivedParse, cashReceivedMajor, data.totalMinor, text, lang) : '';
   const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)) && (tenderMode !== 'split' || collectSplit.receivedParses.allOk));
 
-  async function change(to: OrderStatus, extra: Record<string, unknown> = {}) {
-    if (!data || busy) return;
+  async function change(to: OrderStatus, extra: Record<string, unknown> = {}): Promise<boolean> {
+    if (!data || busy) return false;
     if (to === 'completed' && data.tendersRequired && !extra.tenders) {
       setTenderOpen(true);
       setTenderMode('cash');
       collectSplit.clear();
       setCashReceivedMajor('');
-      return;
+      return false;
     }
     setBusy(true); setError('');
     try {
@@ -435,9 +465,10 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       notify({ tone: 'ok', text: text('Order updated', 'تم تحديث الطلب') + ` · ${staffLabels[staffStatus(shown)][lang]}` });
       setCancel(false);
       setTenderOpen(false);
-      if (closeOnTerminal && (terminalStatuses as readonly string[]).includes(to)) { onBack(); onChange(); return; }
+      if (closeOnTerminal && (terminalStatuses as readonly string[]).includes(to)) { onBack(); onChange(); return true; }
       await load(); onChange();
-    } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : e instanceof Error && e.message === 'PRINT_FAILED' ? 'PRINT_FAILED' : e instanceof Error && (e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); }
+      return true;
+    } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : e instanceof Error && e.message === 'PRINT_FAILED' ? 'PRINT_FAILED' : e instanceof Error && (e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); return false; }
     finally { setBusy(false); }
   }
 
@@ -447,7 +478,13 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       setError('UPDATE_FAILED');
       return;
     }
-    await change('completed', { tenders: lines });
+    const cashExtras = tenderMode === 'cash' && cashReceivedParse?.ok
+      ? { receivedMinor: cashReceivedParse.receivedMinor, changeMinor: cashReceivedParse.changeMinor }
+      : undefined;
+    const settled = await change('completed', { tenders: lines });
+    if (settled) void sendSettlementPrint('auto', cashExtras, { refresh: !closeOnTerminal }).catch(() => {
+      if (!closeOnTerminal) setError('PRINT_FAILED');
+    });
   }
 
   // Discount at collection: one order_discount edit (same shape as the Edit
@@ -689,6 +726,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
           </div>
           <div className="staff-action-tools">
             {!data.voidedAt && <button type="button" className="ticket-print" disabled={busy} onClick={() => void printNow(data.printCount > 0 ? 'reprint' : 'manual')}>{text(data.printCount > 0 ? 'Reprint ticket' : 'Print ticket', data.printCount > 0 ? 'إعادة طباعة التذكرة' : 'طباعة التذكرة')}</button>}
+            {!data.voidedAt && data.paidAt && <button type="button" className="ticket-print" disabled={busy} onClick={() => void printSettlementNow(data.settlementPrintedAt ? 'reprint' : 'manual')}>{text(data.settlementPrintedAt ? 'Reprint payment receipt' : 'Print payment receipt', data.settlementPrintedAt ? 'إعادة طباعة إيصال الدفع' : 'طباعة إيصال الدفع')}</button>}
             {role === 'admin' && !data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('refunded') && <button type="button" disabled={busy} onClick={() => void change('refunded')}>{text('Refund', 'استرداد')}</button>}
             {!data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('cancelled') && <button type="button" className="danger" disabled={busy} onClick={() => setCancel(true)}>{text('Cancel', 'إلغاء')}</button>}
             {role === 'admin' && !data.voidedAt && data.status !== 'cancelled' && <button type="button" className="danger" disabled={busy} onClick={() => setVoiding(true)}>{text('Void invoice', 'إلغاء الفاتورة')}</button>}

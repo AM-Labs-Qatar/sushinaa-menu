@@ -12,7 +12,7 @@ import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 import { createOrderPoller } from './order-poller';
 import { createOrderSoundController, type OrderSoundController } from './order-sound';
-import { printTicket } from './print-ticket';
+import { printKitchenCopies } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { OpsIcon,useOperations } from './OperationsUI';
@@ -72,7 +72,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
         if(!claim.ok)continue;
         const {claimId}=await claim.json() as {claimId:string};
         try{
-          await printTicket(job.id);
+          await printKitchenCopies(job.id);
           const done=await fetch(`/api/staff/orders/${job.id}/print/done`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claimId})});
           if(done.ok){seen.current.add(job.key);printed+=1;}
         }catch{/* A timed-out print leaves the claim to expire so a later poll can retry it. */}

@@ -45,7 +45,7 @@ async function savePdf(page: Page, name: string) {
   execFileSync('pdftoppm', ['-png', '-r', '144', '-singlefile', file, `${shots}/${name}`]);
 }
 
-test('auto-print is off by default and calls window.print once per order', async ({ page, baseURL }) => {
+test('auto-print is off by default and calls window.print twice per order (kitchen + packing)', async ({ page, baseURL }) => {
   await page.context().addInitScript(() => {
     window.print = () => {
       const root = window.top as Window & { __prints?: number; __printed?: string[] };
@@ -83,9 +83,15 @@ test('auto-print is off by default and calls window.print once per order', async
     const root = window as Window & { __printed?: string[] };
     return (root.__printed ?? []).filter((value) => value.includes(orderId)).length;
   }, id);
-  await expect.poll(times, { timeout: 15000 }).toBe(1);
+  await expect.poll(times, { timeout: 15000 }).toBe(2);
   await page.waitForTimeout(1000);
-  expect(await times()).toBe(1);
+  expect(await times()).toBe(2);
+  const htmls = await page.evaluate((orderId) => {
+    const root = window as Window & { __printed?: string[] };
+    return (root.__printed ?? []).filter((value) => value.includes(orderId));
+  }, id);
+  expect(htmls.some((html) => html.includes('Copy 1') && html.includes('Kitchen'))).toBeTruthy();
+  expect(htmls.some((html) => html.includes('Copy 2') && html.includes('Packing'))).toBeTruthy();
 });
 
 test('staff screen and branch orders in Arabic', async ({ page, baseURL }) => {
@@ -180,7 +186,7 @@ test('auto-print retries an order whose claim request failed on the network', as
   await expect.poll(() => page.evaluate((orderId) => {
     const root = window as Window & { __printed?: string[] };
     return (root.__printed ?? []).filter((value) => value.includes(orderId)).length;
-  }, id), { timeout: 20000 }).toBe(1);
+  }, id), { timeout: 20000 }).toBe(2);
 });
 
 test('auto-print queue continues when afterprint never fires', async ({ page, baseURL }) => {
