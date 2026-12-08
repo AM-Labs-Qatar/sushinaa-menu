@@ -1,11 +1,23 @@
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import './reset-rate';
 import { adminOrdersNav, openAdminNav, punchStaffOrder } from './admin';
 
-const shots = '/cursor/stores/bc-f9de17c6-bc79-44d6-8aa9-0d84ae324fd0/media/auto-printing';
+// CI cannot write the agent store path; capture under /tmp then copy when present.
+const shots = '/tmp/sushinaa-settlement-print-shots';
+const media = '/cursor/stores/bc-f9de17c6-bc79-44d6-8aa9-0d84ae324fd0/media/auto-printing';
+const artifacts = '/opt/cursor/artifacts';
 mkdirSync(shots, { recursive: true });
-mkdirSync('/opt/cursor/artifacts', { recursive: true });
+function publishShot(name: string) {
+  for (const dir of [media, artifacts]) {
+    try {
+      mkdirSync(dir, { recursive: true });
+      copyFileSync(`${shots}/${name}`, `${dir}/${name}`);
+    } catch {
+      /* Optional outside the agent VM. */
+    }
+  }
+}
 
 test('Live Collect keeps settlement print failure visible with a reprint control', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
@@ -43,7 +55,7 @@ test('Live Collect keeps settlement print failure visible with a reprint control
   const reprint = detail.getByRole('button', { name: /Print payment receipt|Reprint payment receipt/ });
   await expect(reprint).toBeVisible();
   await page.screenshot({ path: `${shots}/09-settlement-print-failure-live.png`, fullPage: true });
-  await page.screenshot({ path: '/opt/cursor/artifacts/09-settlement-print-failure-live.png', fullPage: true });
+  publishShot('09-settlement-print-failure-live.png');
 
   await page.unroute('**/api/staff/orders/*/settlement-print');
 
@@ -58,5 +70,5 @@ test('Live Collect keeps settlement print failure visible with a reprint control
   await historyRow.click();
   await expect(page.locator('.staff-order-detail').getByRole('button', { name: 'Reprint payment receipt' })).toBeVisible({ timeout: 25000 });
   await page.screenshot({ path: `${shots}/10-settlement-print-reprint-after-failure.png`, fullPage: true });
-  await page.screenshot({ path: '/opt/cursor/artifacts/10-settlement-print-reprint-after-failure.png', fullPage: true });
+  publishShot('10-settlement-print-reprint-after-failure.png');
 });
