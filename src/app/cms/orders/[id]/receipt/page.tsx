@@ -20,6 +20,7 @@ export const dynamic = 'force-dynamic';
 export default async function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   const staff = await currentStaff();
   if (!staff) redirect('/admin/login');
+  if (staff.role === 'branch_staff' && staff.branchScope.kind !== 'branch') redirect('/admin/select-branch');
   let model: CustomerReceipt;
   const { menu } = await getMenu();
   try {

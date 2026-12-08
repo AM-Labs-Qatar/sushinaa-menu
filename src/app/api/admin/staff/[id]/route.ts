@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 
 const changeBody = z.object({
   role: z.enum(['admin', 'branch_staff']).optional(),
+  branchIds: z.array(branchId).optional(),
   branchId: branchId.nullable().optional(),
   password: z.string().min(8).max(200).optional(),
   disabled: z.boolean().optional(),

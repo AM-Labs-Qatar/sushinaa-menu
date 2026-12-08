@@ -20,6 +20,8 @@ export async function GET() {
     username: user.username,
     role: user.role,
     branchId: user.branchScope.kind === "branch" ? user.branchScope.branchId : null,
+    allowedBranches: user.allowedBranches,
+    needsBranch: user.role === "branch_staff" && user.branchScope.kind !== "branch",
   });
 }
 export async function POST(request: Request) {
@@ -57,10 +59,10 @@ export async function POST(request: Request) {
         { status: 401 },
       );
     }
-    await login(auditContext(request, username), [
+    const result = await login(auditContext(request, username), [
       clearFailures(audit.ip, username),
     ], username!);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...result });
   } catch {
     return NextResponse.json({ error: "Unable to sign in" }, { status: 400 });
   }

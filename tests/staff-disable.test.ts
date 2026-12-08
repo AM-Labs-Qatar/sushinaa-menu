@@ -12,7 +12,7 @@ let db: (typeof import('../src/cms/db'))['db'];
 let dir: string;
 const ctx = { actor: 'test-staff', ip: null, userAgent: null };
 const admin = { kind: 'all' as const };
-const adminActor = { userId: 'US-admin', username: 'env-admin', role: 'admin' as const, branchScope: admin };
+const adminActor = { userId: 'US-admin', username: 'env-admin', role: 'admin' as const, branchScope: admin, allowedBranches: [] as const };
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sn-staff-disable-'));
@@ -41,7 +41,7 @@ describe('staff disable guards', { concurrency: false }, () => {
   test('an admin cannot disable their own account', async () => {
     const username = `self-${uniq()}`;
     const created = await makeAdmin(username);
-    const actor = { userId: created.id, username, role: 'admin' as const, branchScope: admin };
+    const actor = { userId: created.id, username, role: 'admin' as const, branchScope: admin, allowedBranches: [] as const };
     await rejected(staff.changeStaff(actor, created.id, { disabled: true }, { ...ctx, actor: username }), 'CANNOT_DISABLE_SELF');
     assert.equal((await staffRow(created.id)).disabled_at, null);
     assert.equal(Number(await deniedCount(created.id)), 1);

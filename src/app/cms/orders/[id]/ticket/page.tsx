@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function TicketPage({ params }: { params: Promise<{ id: string }> }) {
   const staff = await currentStaff();
   if (!staff) redirect('/admin/login');
+  if (staff.role === 'branch_staff' && staff.branchScope.kind !== 'branch') redirect('/admin/select-branch');
   let model;
   try {
     const id = (await params).id;
