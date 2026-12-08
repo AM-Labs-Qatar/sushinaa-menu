@@ -5,13 +5,13 @@ import { stageTimes } from '@/ordering/operations-time';
 import { carBrandName,findCarBrand } from '@/ordering/car-brands';
 import { CarBrandLogo } from '@/components/checkout/CarBrandPicker';
 import { useAdminClock } from './OperationsUI';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { configuredBranches } from '@/branches/branches';
 import { useMenu } from '@/cms/context';
 import { strings } from '@/i18n/copy';
 import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
-import { closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
+import { closeLiveDetailAfterCollect, closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
 import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, splitCashReceivedParses, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionKind, type SplitPortionParse, type SplitShareLabels, type SplitTenderInput, type TenderLine } from '@/ordering/counter-tender';
 import { formatQatarDateTime } from '@/lib/datetime';
@@ -319,6 +319,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const voidReasons = { duplicate: text('Duplicate order', 'طلب مكرر'), staff_error: text('Staff error', 'خطأ موظف'), test_order: text('Test order', 'طلب تجريبي'), created_in_error: text('Created in error', 'أُنشئ بالخطأ'), other: text('Other', 'أخرى') };
   const [data, setData] = useState<OrderDetailData | null>(null);
   const [error, setError] = useState('');
+  const holdCloseForPrintFailure = useRef(false);
   const [busy, setBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [reason, setReason] = useState<typeof cancellationReasons[number]>('customer_request');
@@ -357,7 +358,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     fetch(`/api/admin/orders/${id}`,{cache:'no-store'}).then(async response=>{
       if(!response.ok)throw Error('LOAD_FAILED');const latest=await response.json() as OrderDetailData;
       if(!live)return;
-      if(closeLiveDetailOnRefresh(latest.status,closeOnTerminal)){onBack();return;}
+      if(closeLiveDetailOnRefresh(latest.status,closeOnTerminal,holdCloseForPrintFailure.current)){onBack();return;}
       setData(latest);
     }).catch(()=>{if(live)setError('LOAD_FAILED');});return()=>{live=false;};
   },[id,refreshKey]);
@@ -408,9 +409,23 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     await printSettlementReceipt(id, extras);
     const done = await fetch(`/api/staff/orders/${id}/settlement-print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
     if (!done.ok) throw new Error('PRINT_FAILED');
+    holdCloseForPrintFailure.current = false;
     notify({ tone: 'ok', text: text('Payment receipt sent to print', 'تم إرسال إيصال الدفع للطباعة') });
     if (opts?.refresh === false) onChange();
     else { await load(); onChange(); }
+  }
+  function reportSettlementPrintFailure() {
+    holdCloseForPrintFailure.current = true;
+    setError('SETTLEMENT_PRINT_FAILED');
+    notify({
+      tone: 'error',
+      text: text('Unable to print this payment receipt. Please retry.', 'تعذّرت طباعة إيصال الدفع. يرجى المحاولة مجدداً.'),
+      action: {
+        label: text('Print payment receipt', 'طباعة إيصال الدفع'),
+        onClick: () => { void printSettlementNow('manual'); },
+      },
+      duration: 20000,
+    });
   }
   async function printNow(mode: 'manual' | 'reprint') {
     if (busy) return;
@@ -423,7 +438,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     if (busy) return;
     setBusy(true); setError('');
     try { await sendSettlementPrint(mode); }
-    catch { setError('PRINT_FAILED'); }
+    catch { reportSettlementPrintFailure(); }
     finally { setBusy(false); }
   }
   async function postStatus(to: OrderStatus, expected: string, extra: Record<string, unknown> = {}) {
@@ -440,7 +455,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const cashReceivedHint = data ? cashReceivedHintFor(cashReceivedParse, cashReceivedMajor, data.totalMinor, text, lang) : '';
   const canConfirmCollect = Boolean(data && tendersForCollect() && (tenderMode !== 'cash' || data.totalMinor === 0 || Boolean(cashReceivedParse?.ok)) && (tenderMode !== 'split' || collectSplit.receivedParses.allOk));
 
-  async function change(to: OrderStatus, extra: Record<string, unknown> = {}): Promise<boolean> {
+  async function change(to: OrderStatus, extra: Record<string, unknown> = {}, opts?: { skipTerminalClose?: boolean }): Promise<boolean> {
     if (!data || busy) return false;
     if (to === 'completed' && data.tendersRequired && !extra.tenders) {
       setTenderOpen(true);
@@ -465,7 +480,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       notify({ tone: 'ok', text: text('Order updated', 'تم تحديث الطلب') + ` · ${staffLabels[staffStatus(shown)][lang]}` });
       setCancel(false);
       setTenderOpen(false);
-      if (closeOnTerminal && (terminalStatuses as readonly string[]).includes(to)) { onBack(); onChange(); return true; }
+      if (!opts?.skipTerminalClose && closeOnTerminal && (terminalStatuses as readonly string[]).includes(to)) { onBack(); onChange(); return true; }
       await load(); onChange();
       return true;
     } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : e instanceof Error && e.message === 'PRINT_FAILED' ? 'PRINT_FAILED' : e instanceof Error && (e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); return false; }
@@ -481,10 +496,15 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     const cashExtras = tenderMode === 'cash' && cashReceivedParse?.ok
       ? { receivedMinor: cashReceivedParse.receivedMinor, changeMinor: cashReceivedParse.changeMinor }
       : undefined;
-    const settled = await change('completed', { tenders: lines });
-    if (settled) void sendSettlementPrint('auto', cashExtras, { refresh: !closeOnTerminal }).catch(() => {
-      if (!closeOnTerminal) setError('PRINT_FAILED');
-    });
+    // Defer Live close until settlement print finishes so a failure stays visible with reprint.
+    const settled = await change('completed', { tenders: lines }, { skipTerminalClose: true });
+    if (!settled) return;
+    try {
+      await sendSettlementPrint('auto', cashExtras);
+      if (closeLiveDetailAfterCollect(closeOnTerminal, true)) { onBack(); onChange(); }
+    } catch {
+      reportSettlementPrintFailure();
+    }
   }
 
   // Discount at collection: one order_discount edit (same shape as the Edit
@@ -602,7 +622,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const branchName=branch?(lang==='ar'?branch.nameAr:branch.name):'';
   return <section className="staff-order-detail" aria-busy={busy}>
     <button type="button" className="ops-detail-back" onClick={onBack}>← {text('Back to orders', 'العودة إلى الطلبات')}</button>
-    {error && <p role="alert" className="staff-error">{error === 'STALE_STATUS' ? text('Another team member updated this order. The latest status is shown.', 'حدّث موظف آخر هذا الطلب. تظهر الحالة الأحدث الآن.') : error === 'LOAD_FAILED' ? text('Unable to load order. Please retry.', 'تعذّر تحميل الطلب. يرجى المحاولة مجدداً.') : error === 'PRINT_FAILED' ? text('Unable to print this ticket. Please retry.', 'تعذّرت طباعة التذكرة. يرجى المحاولة مجدداً.') : error === 'REFUND_REQUIRED' ? text('Refund the Sadad payment first, then void this invoice.', 'استرد دفعة سداد أولاً، ثم ألغِ الفاتورة.') : error === 'BELOW_ZERO' ? text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.') : error === 'APPROVAL_REQUIRED' || error === 'APPROVAL_INVALID' ? text('Ask a supervisor to approve this first.', 'اطلب من المشرف الموافقة أولاً.') : text('Unable to update this order. Please retry.', 'تعذّر تحديث الطلب. يرجى المحاولة مجدداً.')}</p>}
+    {error && <p role="alert" className="staff-error">{error === 'STALE_STATUS' ? text('Another team member updated this order. The latest status is shown.', 'حدّث موظف آخر هذا الطلب. تظهر الحالة الأحدث الآن.') : error === 'LOAD_FAILED' ? text('Unable to load order. Please retry.', 'تعذّر تحميل الطلب. يرجى المحاولة مجدداً.') : error === 'PRINT_FAILED' ? text('Unable to print this ticket. Please retry.', 'تعذّرت طباعة التذكرة. يرجى المحاولة مجدداً.') : error === 'SETTLEMENT_PRINT_FAILED' ? text('Unable to print this payment receipt. Please retry.', 'تعذّرت طباعة إيصال الدفع. يرجى المحاولة مجدداً.') : error === 'REFUND_REQUIRED' ? text('Refund the Sadad payment first, then void this invoice.', 'استرد دفعة سداد أولاً، ثم ألغِ الفاتورة.') : error === 'BELOW_ZERO' ? text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.') : error === 'APPROVAL_REQUIRED' || error === 'APPROVAL_INVALID' ? text('Ask a supervisor to approve this first.', 'اطلب من المشرف الموافقة أولاً.') : text('Unable to update this order. Please retry.', 'تعذّر تحديث الطلب. يرجى المحاولة مجدداً.')}</p>}
     {data && <>
       <header className="ops-detail-heading">
         <div className="ops-detail-title">

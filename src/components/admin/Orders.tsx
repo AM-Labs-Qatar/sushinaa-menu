@@ -13,6 +13,7 @@ import type { MenuData } from '@/cms/schema';
 import { createOrderPoller } from './order-poller';
 import { connectOrderEvents } from './order-events';
 import { createOrderSoundController, type OrderSoundController } from './order-sound';
+import { shouldMarkAutoPrintSeen } from '@/ordering/auto-print-seen';
 import { printKitchenCopies } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { formatQatarDateTime } from '@/lib/datetime';
@@ -69,8 +70,11 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
         let claim:Response;
         try{claim=await fetch(`/api/staff/orders/${job.id}/print`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:job.mode})});}
         catch{continue;}
-        if(claim.status===404||claim.status===409)seen.current.add(job.key);
-        if(!claim.ok)continue;
+        if(!claim.ok){
+          const body=await claim.json().catch(()=>({})) as {code?:string};
+          if(shouldMarkAutoPrintSeen(claim.status,body.code))seen.current.add(job.key);
+          continue;
+        }
         const {claimId}=await claim.json() as {claimId:string};
         try{
           await printKitchenCopies(job.id);
