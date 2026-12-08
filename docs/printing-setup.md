@@ -34,14 +34,16 @@ Open that profile once without `--kiosk-printing`. Print one ticket. Choose 80mm
 
 ## Daily use
 
-Sign in. On the orders screen, turn on “Auto-print on this device”. Leave the orders tab in front so Chrome does not slow its polling.
+Sign in. On the orders screen, leave “Auto-print on this device” on (the default) and keep the orders tab in front so Chrome does not slow its polling. The same setting also auto-prints when Staff Ordering places an order on that browser. Turn the toggle off on a device that should not print.
 
-Auto-print is stored on that browser only, and it starts off. Phones do not print unless someone turns it on there.
+Auto-print is stored on that browser only, and it starts on. A device that never set the flag prints automatically.
+
+When auto-print runs (or when staff press Print ticket), the printer receives two labeled copies: Copy 1 Kitchen/Chef and Copy 2 Packing/Customer Bag. After Collect payment succeeds, the counter prints Copy 3 Restaurant payment reference once. Refresh and retries use print claims so a successful print is not duplicated; Print payment receipt / Reprint payment receipt stays available if a print fails.
 
 The browser can tell that a ticket reached the print queue. It cannot tell whether paper came out.
 
 ## Receipt layout and order sounds
 
-Manual print and reprint use the branded receipt layout, with the logo, branch, order number, car details, bilingual item headings, item choices/notes, totals and an order-reference barcode. Print frames wait for the logo and Arabic font before opening the dialog. Adjusted and voided items remain visible on amended receipts.
+Manual print and reprint use the branded receipt layout, with the logo, branch, order number, car details, bilingual item headings, item choices/notes, totals and an order-reference barcode. Print frames wait for the logo and Arabic font before opening the dialog. Adjusted and voided items remain visible on amended receipts. Settlement receipts add payment method, amount, Paid status, cashier, and change due when cash received was entered at collect.
 
 Order sounds start enabled on a new browser. Click anywhere in the CMS once to allow browser audio; “Sound on” can then be clicked to mute it. A saved mute choice remains in effect after reopening the CMS. This is independent of printing.

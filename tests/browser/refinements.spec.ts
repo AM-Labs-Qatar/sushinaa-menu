@@ -138,6 +138,7 @@ test('CMS printouts use the branded full-width receipt and content-sized 80mm pa
 
 test('CMS Print ticket waits for receipt assets and prints the isolated 80mm document',async({page,baseURL})=>{
   await page.context().addInitScript(()=>{
+    localStorage.setItem('sushinaa-auto-print','false');
     window.print=()=>{
       const root=window.top as Window & {__receiptPrint?: {logo:boolean;fonts:string;page:string;markup:string}};
       const img=document.querySelector<HTMLImageElement>('.thermal-logo');

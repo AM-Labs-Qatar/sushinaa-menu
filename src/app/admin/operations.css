@@ -165,6 +165,7 @@
 .ops-connection small { color:var(--admin-c-a1998d); margin-inline-start:var(--space-5); font-size:var(--text-9); }
 .ops-connection.is-paused { color:var(--admin-c-a57e3a); }.is-paused .ops-live-dot { background:var(--admin-c-c0974c); }
 .admin-workspace .ops-quiet-button { padding:var(--space-5) var(--space-8); display:inline-flex; align-items:center; gap:var(--space-5); border:1px solid var(--line); background:var(--color-white); border-radius:var(--radius-7); font-size:var(--text-11); min-height:30px; }
+.admin-workspace .ops-quiet-button[aria-pressed=true] { background:var(--admin-c-eee4d4); color:var(--admin-c-7b5934); border-color:var(--admin-c-e0d2bc); }
 .ops-order-filterbar { display:flex; align-items:center; gap:var(--space-8); padding-bottom:var(--space-8); border-bottom:1px solid var(--line); margin-bottom:var(--space-8); flex-wrap:wrap; }
 .ops-status-tabs { display:flex; align-items:center; gap:var(--space-2); flex-wrap:nowrap; flex-shrink:0; }
 .ops-source-tabs { padding:2px; border-radius:var(--radius-8); background:color-mix(in srgb, var(--admin-c-eae6df) 55%, transparent); }

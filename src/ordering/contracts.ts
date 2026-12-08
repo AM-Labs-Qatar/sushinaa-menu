@@ -118,6 +118,7 @@ export type OrderDetailData = OrderSummary & { customer: { name: string; phone: 
   tenders: TenderLine[];
   adjustments: { id: string; amountMinor: number; settledAt: string | null; createdAt: string }[];
   tendersRequired: boolean;
+  settlementPrintedAt: string | null;
 };
 
 /** Session-authorized customer receipt; excludes staff notes and internal audit data. */

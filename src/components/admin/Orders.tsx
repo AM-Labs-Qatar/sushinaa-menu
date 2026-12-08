@@ -13,7 +13,7 @@ import type { MenuData } from '@/cms/schema';
 import { createOrderPoller } from './order-poller';
 import { connectOrderEvents } from './order-events';
 import { createOrderSoundController, type OrderSoundController } from './order-sound';
-import { printTicket } from './print-ticket';
+import { printKitchenCopies } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { OpsIcon,useOperations } from './OperationsUI';
@@ -27,9 +27,9 @@ const AUTO_PRINT='sushinaa-auto-print';
 type Props={active:boolean;onUnread:(n:number)=>void;role:Role;menu:MenuData;branch?:string;view?:'active'|'history'|'voided';intent?:OrderIntent&{key?:number};approvalToken?:string};
 export function Orders({active,onUnread,role,menu,branch='',view='active',intent={},approvalToken}:Props){
   const router=useRouter();const {lang}=useLocale();const text=(en:string,ar:string)=>lang==='ar'?ar:en;
-  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(false),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
+  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
   const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
-  const autoRef=useRef(false),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
+  const autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
   useEffect(()=>{soundRef.current=sound;},[sound]);
   useEffect(()=>{autoRef.current=autoPrint;},[autoPrint]);
@@ -40,7 +40,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     const amended=new Audio('/order-amended-ringtone.wav');amended.preload='auto';
     const controller=createOrderSoundController({newOrder:chime,arrived,amended});
     soundCtrl.current=controller;
-    const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)==='true');}catch{/* Optional preference. */}},0);
+    const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)!=='false');}catch{/* Optional preference. */}},0);
     const unlock=()=>{
       if(!soundRef.current)return;
       controller.unlock();
@@ -73,7 +73,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
         if(!claim.ok)continue;
         const {claimId}=await claim.json() as {claimId:string};
         try{
-          await printTicket(job.id);
+          await printKitchenCopies(job.id);
           const done=await fetch(`/api/staff/orders/${job.id}/print/done`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claimId})});
           if(done.ok){seen.current.add(job.key);printed+=1;}
         }catch{/* A timed-out print leaves the claim to expire so a later poll can retry it. */}
@@ -106,11 +106,15 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
       arrivedCursor.current=nowIso;
       amendedCursor.current=nowIso;
       initial=false;
-      const jobs:PrintJob[]=[
-        ...(body.autoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'auto',key:`auto:${row.id}`})),
-        ...(body.amendedAutoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'amended',key:`amended:${row.id}:${row.amendedAt??''}`})),
-      ];
-      enqueue(jobs);
+      // Auto-print only while Live orders is on screen. The poller stays mounted on
+      // Dashboard/History/Voided for alerts, but those views must not claim tickets.
+      if(activeRef.current&&viewRef.current==='active'){
+        const jobs:PrintJob[]=[
+          ...(body.autoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'auto',key:`auto:${row.id}`})),
+          ...(body.amendedAutoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'amended',key:`amended:${row.id}:${row.amendedAt??''}`})),
+        ];
+        enqueue(jobs);
+      }
       return 'ok';
     }catch{if(live)setPaused(true);return 'fail';}
   }});

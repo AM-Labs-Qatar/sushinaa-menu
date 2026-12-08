@@ -63,3 +63,35 @@ export function confirmPrintSetSql() {
 export function claimStillLive(claimedAtMs: number, nowMs: number, claimMs: number) {
   return Boolean(claimedAtMs) && nowMs - claimedAtMs < claimMs;
 }
+
+export type SettlementPrintPhase = 'unprinted' | 'claimed' | 'printed';
+
+export function settlementPhase(row: {
+  settlement_printed_at?: unknown;
+  settlement_print_claim_id?: unknown;
+}): SettlementPrintPhase {
+  if (row.settlement_print_claim_id) return 'claimed';
+  if (row.settlement_printed_at != null) return 'printed';
+  return 'unprinted';
+}
+
+export function settlementClaimSetSql() {
+  return `settlement_print_claim_id=?, settlement_print_claimed_at=?`;
+}
+
+/** First settlement print: paid, never settlement-printed, claim free or stale. */
+export function settlementAutoClaimPredicate() {
+  return `${NOT_VOIDED} AND paid_at IS NOT NULL AND settlement_printed_at IS NULL AND (settlement_print_claimed_at IS NULL OR settlement_print_claimed_at<=?)`;
+}
+
+export function settlementManualClaimPredicate() {
+  return settlementAutoClaimPredicate();
+}
+
+export function settlementReprintClaimPredicate() {
+  return `${NOT_VOIDED} AND paid_at IS NOT NULL AND settlement_printed_at IS NOT NULL AND (settlement_print_claimed_at IS NULL OR settlement_print_claimed_at<=?)`;
+}
+
+export function settlementConfirmSetSql() {
+  return `settlement_printed_at=COALESCE(settlement_printed_at, ?), settlement_print_claim_id=NULL, settlement_print_claimed_at=NULL`;
+}
