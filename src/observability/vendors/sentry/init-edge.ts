@@ -6,7 +6,10 @@ export function initEdgeObservability() {
   Sentry.init({
     ...sentrySharedInitFields(),
     integrations: [
-      Sentry.serveTunnelIntegration({ path: OBSERVABILITY_TUNNEL_PATH }),
+      // intercept: false. By default Sentry's node:http hook answers /monitoring before
+      // the app runs, with a forwarder that has no body-read timeout and a fixed 30s
+      // upstream abort, so Vercel killed it at the 10s cap. Our route handles it.
+      Sentry.serveTunnelIntegration({ path: OBSERVABILITY_TUNNEL_PATH, intercept: false }),
     ],
   });
 }
