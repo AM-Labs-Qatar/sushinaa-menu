@@ -181,7 +181,7 @@ test('staff line discount needs approval too', async () => {
   assert.equal(await totalMinor(placed.id), unit - 100);
 });
 
-test('staff edits need no approval before acceptance, but do once approved or paid', async () => {
+test('staff edits need no approval before acceptance; after acceptance only removals and reductions need a PIN', async () => {
   const placed = await place('PIN3');
   await setStatus(placed.id, 'placed');
   installStaffCookie(STAFF_TOKEN);
@@ -189,6 +189,15 @@ test('staff edits need no approval before acceptance, but do once approved or pa
   assert.equal(free.status, 200, JSON.stringify(await free.json()));
 
   await setStatus(placed.id, 'preparing');
+  // Additive changes stay PIN-free after the kitchen accepts the ticket.
+  const raise = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 3, reasonCode: 'customer_request' });
+  assert.equal(raise.status, 200, JSON.stringify(await raise.json()));
+  const add = await edit(placed.id, {
+    kind: 'add_item', dishId: dish!.id, selection, quantity: 1, reasonCode: 'customer_request',
+  });
+  assert.equal(add.status, 200, JSON.stringify(await add.json()));
+
+  // Reducing qty or voiding still needs edit_order approval.
   const denied = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 1, reasonCode: 'customer_request' });
   assert.equal(denied.status, 403);
   assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
@@ -196,14 +205,14 @@ test('staff edits need no approval before acceptance, but do once approved or pa
   const ok = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 1, reasonCode: 'customer_request', approvalToken: token });
   assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
 
-  // A paid but still editable order (website Sadad orders sit in 'paid'):
-  // staff edits need approval because they are adjustments after payment.
+  // Paid orders still gate discounts; additive qty is blocked as an increase,
+  // and reductive edits still need a PIN.
   const paid = await place('PIN4');
   await setStatus(paid.id, 'paid');
   await db.execute({ sql: 'UPDATE orders SET paid_at=? WHERE id=?', args: [new Date().toISOString(), paid.id] });
   installStaffCookie(STAFF_TOKEN);
-  const paidDenied = await edit(paid.id, { kind: 'qty', lineId: 'L0', quantity: 2, reasonCode: 'customer_request' });
-  assert.equal(paidDenied.status, 403);
+  const paidReduceDenied = await edit(paid.id, { kind: 'qty', lineId: 'L0', quantity: 1, reasonCode: 'customer_request' });
+  assert.equal(paidReduceDenied.status, 403);
   const paidToken = await tokenFor('discount', paid.id);
   const paidDecrease = await edit(paid.id, { kind: 'line_discount', lineId: 'L0', mode: 'amount', amountMinor: 100, reasonCode: 'goodwill', approvalToken: paidToken });
   assert.equal(paidDecrease.status, 200, JSON.stringify(await paidDecrease.json()));

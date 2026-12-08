@@ -1,5 +1,6 @@
-export const POLL_OK_MS = 15_000;
-export const POLL_BACKOFF_MS = [30_000, 60_000, 120_000] as const;
+/** Kitchen tickets appear on the next successful poll; keep this short so a new punch is near-instant. */
+export const POLL_OK_MS = 2_000;
+export const POLL_BACKOFF_MS = [5_000, 15_000, 30_000] as const;
 
 export type PollResult = 'ok' | 'fail' | 'unauthorized';
 

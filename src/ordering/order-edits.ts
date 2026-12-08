@@ -9,9 +9,10 @@ import { validCheckoutSelection } from './checkout/validation';
 import { unitPrice } from './price';
 import { OrderError } from './http';
 import { branchClause, type BranchScope } from './scope';
-import { approvedStatuses, statusInSql, type OrderStatus } from './status';
+import { statusInSql, type OrderStatus } from './status';
 import { afterChange } from './write';
 import { consumeSupervisorApproval } from './supervisor-approval';
+import { staffEditApprovalAction } from './edit-approval';
 import {
   applyEdits, cancelReasonFor, discountFrom, editableStatuses, linesFromSnapshot, parseEditBody,
   type EditBody, type ResolvedEdit, type WorkingLine,
@@ -72,28 +73,33 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   if (!row) throw new OrderError('NOT_FOUND', 404);
   const status = String(row.status);
   if (!editableStatuses.includes(status as typeof editableStatuses[number])) throw new OrderError('NOT_EDITABLE', 409);
-  // Supervisor PIN, staff only (admin is the supervisor). A discount always
-  // needs approval; any other edit needs it once the order is approved
-  // (accepted or later) or paid, since that is an adjustment after payment.
-  // Authorization runs before validation: an unauthorised edit is refused
-  // without revealing whether the edit itself would be valid.
-  if (role !== 'admin') {
-    const isDiscount = body.kind === 'order_discount' || body.kind === 'line_discount';
-    const isApproved = (approvedStatuses as readonly string[]).includes(status);
-    if (isDiscount || isApproved || row.paid_at) {
-      await consumeSupervisorApproval({
-        token: approvalToken,
-        action: isDiscount ? 'discount' : 'edit_order',
-        orderId: id,
-        branchId: scope.kind === 'branch' ? scope.branchId : '',
-        actor: ctx.actor ?? '',
-      });
-    }
-  }
   const snapshot = JSON.parse(String(row.snapshot)) as { lines?: Parameters<typeof linesFromSnapshot>[0] };
   const base = linesFromSnapshot(snapshot.lines ?? []);
   const prior = await storedEdits(id);
   const current = applyEdits(base, prior);
+  // Supervisor PIN, staff only (admin is the supervisor). Current lines are
+  // loaded first so qty up vs qty down can be classified without applying the
+  // edit. An unauthorised edit is still refused before resolve/pricing work.
+  const currentQuantity = body.kind === 'qty'
+    ? current.lines.find((line) => line.id === body.lineId)?.quantity
+    : undefined;
+  const needed = staffEditApprovalAction({
+    role,
+    status,
+    paidAt: row.paid_at == null ? null : String(row.paid_at),
+    kind: body.kind,
+    currentQuantity,
+    nextQuantity: body.kind === 'qty' ? body.quantity : undefined,
+  });
+  if (needed) {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: needed,
+      orderId: id,
+      branchId: scope.kind === 'branch' ? scope.branchId : '',
+      actor: ctx.actor ?? '',
+    });
+  }
   let resolved: ResolvedEdit;
   let projected: ReturnType<typeof applyEdits>;
   try {

@@ -12,7 +12,8 @@ import { formatMinor, signedMinorAmount } from '@/lib/money';
 import { choiceGroups, isOptionSelected, withChoice } from '@/ordering/choice-groups';
 import { defaultSelection, unitPrice } from '@/ordering/price';
 import type { OrderDetailData } from '@/ordering/contracts';
-import { approvedStatuses, isPrintable } from '@/ordering/status';
+import { isPrintable } from '@/ordering/status';
+import { staffEditApprovalAction } from '@/ordering/edit-approval';
 import { useModal } from './Fields';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
 
@@ -54,12 +55,22 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
   const totals = orderTotals({ lines: data.currentLines, totalMinor: data.totalMinor });
   const adjusted = data.amendedAt != null || data.discounts.length > 0 || data.currentLines.some((item) => item.voided || item.compliment);
 
-  /** Which supervisor approval a staff edit needs, if any: discounts always, any edit once the order is accepted or paid. */
+  /** Mirror the server gate so the PIN prompt only opens when approval is required. */
   function approvalFor(body: Record<string, unknown>): 'discount' | 'edit_order' | null {
-    if (role === 'admin') return null;
-    if (body.kind === 'order_discount' || body.kind === 'line_discount') return 'discount';
-    if ((approvedStatuses as readonly string[]).includes(data.status) || data.paidAt) return 'edit_order';
-    return null;
+    const kind = body.kind;
+    if (typeof kind !== 'string') return 'edit_order';
+    const lineId = typeof body.lineId === 'string' ? body.lineId : undefined;
+    const currentQuantity = kind === 'qty' && lineId
+      ? data.currentLines.find((item) => item.id === lineId)?.quantity
+      : undefined;
+    return staffEditApprovalAction({
+      role,
+      status: data.status,
+      paidAt: data.paidAt,
+      kind: kind as Parameters<typeof staffEditApprovalAction>[0]['kind'],
+      currentQuantity,
+      nextQuantity: kind === 'qty' && typeof body.quantity === 'number' ? body.quantity : undefined,
+    });
   }
 
   async function send(body: Record<string, unknown>, approvalToken?: string) {

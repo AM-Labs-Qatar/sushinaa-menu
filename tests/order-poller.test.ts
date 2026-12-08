@@ -20,13 +20,13 @@ test('orders poller pauses while the tab is hidden, backs off on errors and rese
     await poller.start();
     assert.equal(polls.length, 1);
     hidden = true;
-    mock.timers.tick(15_000);
+    mock.timers.tick(2_000);
     await Promise.resolve();
     assert.equal(polls.length, 1);
     hidden = false;
     await poller.wake();
     assert.equal(polls.length, 2);
-    const waits = [30_000, 60_000, 120_000, 120_000];
+    const waits = [5_000, 15_000, 30_000, 30_000];
     for (let step = 0; step < waits.length; step += 1) {
       mock.timers.tick(waits[step] - 1);
       await Promise.resolve();
@@ -36,12 +36,12 @@ test('orders poller pauses while the tab is hidden, backs off on errors and rese
       await Promise.resolve();
       assert.equal(polls.length, 3 + step);
     }
-    mock.timers.tick(15_000);
+    mock.timers.tick(2_000);
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(unauthorized, 1);
     const stopped = polls.length;
-    mock.timers.tick(120_000);
+    mock.timers.tick(30_000);
     await Promise.resolve();
     assert.equal(polls.length, stopped);
   } finally {
