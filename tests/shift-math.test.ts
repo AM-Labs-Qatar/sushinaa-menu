@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeShiftSummary, parseShiftMoneyMinor, qatarBusinessDate } from '../src/ordering/shift-math';
+import { computeDaySummary, computeShiftSummary, parseShiftMoneyMinor, qatarBusinessDate } from '../src/ordering/shift-math';
 
-test('computeShiftSummary separates cash, card, split tenders, POS Sadad, and Sadad website orders', () => {
+test('computeShiftSummary separates cash, card, split tenders, POS Sadad, Sadad website, and refunds', () => {
   const summary = computeShiftSummary({
     openingFloatMinor: 50000, // 500.00 QAR
     countedCashMinor: 58500,  // 585.00 QAR (over by 15.00)
@@ -19,6 +19,7 @@ test('computeShiftSummary separates cash, card, split tenders, POS Sadad, and Sa
       { orderId: 'o3', kind: 'cash', amountMinor: 3000 },
       { orderId: 'o3', kind: 'card', amountMinor: 2000 },
     ],
+    refunds: [{ totalMinor: 4000 }],
   });
 
   assert.equal(summary.orderCount, 5);
@@ -29,9 +30,56 @@ test('computeShiftSummary separates cash, card, split tenders, POS Sadad, and Sa
   assert.equal(summary.sadadOrderCount, 1);
   assert.equal(summary.sadadMinor, 9000);
   assert.equal(summary.sadadOrders[0].reference, 'TXN-999');
+  assert.equal(summary.refundCount, 1);
+  assert.equal(summary.refundMinor, 4000);
   assert.equal(summary.totalSalesMinor, 27500);
   assert.equal(summary.expectedCashMinor, 57000);
   assert.equal(summary.overShortMinor, 1500);
+});
+
+test('computeDaySummary consolidates per-shift totals for the Final Day Closing Report', () => {
+  const day = computeDaySummary([
+    {
+      id: 'SH-1',
+      openedBy: 'a',
+      closedBy: 'a',
+      openedAt: '2026-10-23T08:00:00Z',
+      closedAt: '2026-10-23T12:00:00Z',
+      openingFloatMinor: 10000,
+      countedCashMinor: 14000,
+      summary: computeShiftSummary({
+        openingFloatMinor: 10000,
+        countedCashMinor: 14000,
+        orders: [{ id: 'o1', orderNumber: 1, paymentMethod: 'cash', totalMinor: 4000, paidAt: '2026-10-23T09:00:00Z', sadadReference: null }],
+        tenders: [{ orderId: 'o1', kind: 'cash', amountMinor: 4000 }],
+        refunds: [{ totalMinor: 1000 }],
+      }),
+    },
+    {
+      id: 'SH-2',
+      openedBy: 'b',
+      closedBy: 'b',
+      openedAt: '2026-10-23T12:30:00Z',
+      closedAt: '2026-10-23T18:00:00Z',
+      openingFloatMinor: 14000,
+      countedCashMinor: 14000,
+      summary: computeShiftSummary({
+        openingFloatMinor: 14000,
+        countedCashMinor: 14000,
+        orders: [{ id: 'o2', orderNumber: 2, paymentMethod: 'card', totalMinor: 6000, paidAt: '2026-10-23T13:00:00Z', sadadReference: null }],
+        tenders: [{ orderId: 'o2', kind: 'card', amountMinor: 6000 }],
+      }),
+    },
+  ]);
+  assert.equal(day.shiftCount, 2);
+  assert.equal(day.orderCount, 2);
+  assert.equal(day.cashMinor, 4000);
+  assert.equal(day.cardMinor, 6000);
+  assert.equal(day.refundCount, 1);
+  assert.equal(day.refundMinor, 1000);
+  assert.equal(day.totalSalesMinor, 10000);
+  assert.equal(day.shifts[0].id, 'SH-1');
+  assert.equal(day.shifts[1].closedBy, 'b');
 });
 
 test('parseShiftMoneyMinor parses valid non-negative QAR strings and rejects invalid input', () => {

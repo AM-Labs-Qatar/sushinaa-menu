@@ -101,6 +101,10 @@ export const closeShiftBody = z.object({
   countedCashMinor: z.number().int().min(0).max(100_000_000),
   note: z.string().trim().max(300).optional(),
 }).strict();
+export const closeBusinessDayBody = z.object({
+  branchId: branchId,
+}).strict();
+export const businessDayId = z.string().regex(/^BD-[0-9a-f-]{36}$/);
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

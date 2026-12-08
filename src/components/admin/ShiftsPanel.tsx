@@ -7,8 +7,9 @@ import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { parseShiftMoneyMinor } from '@/ordering/shift-math';
-import type { ShiftRecord, ShiftState } from '@/ordering/shifts';
+import type { BusinessDayClose, ShiftRecord, ShiftState } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
+import { DayClosingReport } from '@/components/order/DayClosingReport';
 import { useNotify } from './Notices';
 import { printThermalHtml } from './print-ticket';
 
@@ -44,7 +45,7 @@ function ShiftReceiptStage({
     if (!sheet || printing) return;
     setPrinting(true);
     try {
-      await printThermalHtml(sheet.outerHTML, 'Cashier-Out Report');
+      await printThermalHtml(sheet.outerHTML, 'Shift Closing Report');
     } catch {
       onPrintError();
     } finally {
@@ -55,7 +56,7 @@ function ShiftReceiptStage({
   return (
     <div className="ops-panel ops-shift-receipt-stage">
       <div className="ops-shift-receipt-head">
-        <h2>{text('Close-of-day report', 'تقرير إغلاق اليوم')}</h2>
+        <h2>{text('Shift Closing Report', 'تقرير إغلاق الوردية')}</h2>
         <div className="ops-shift-actions">
           <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
             {text('Print receipt', 'طباعة الإيصال')}
@@ -67,6 +68,59 @@ function ShiftReceiptStage({
       </div>
       <div className="ops-shift-receipt-paper" ref={paperRef}>
         <CashierOutReport shift={shift} logo={logo} branches={branches} embedded />
+      </div>
+    </div>
+  );
+}
+
+function DayReceiptStage({
+  day,
+  logo,
+  branches,
+  closeLabel,
+  onClose,
+  onPrintError,
+  text,
+}: {
+  day: BusinessDayClose;
+  logo?: string;
+  branches: Parameters<typeof configuredBranches>[0];
+  closeLabel: string;
+  onClose: () => void;
+  onPrintError: () => void;
+  text: (en: string, ar: string) => string;
+}) {
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
+
+  async function handlePrint() {
+    const sheet = paperRef.current?.querySelector('.ticket-sheet');
+    if (!sheet || printing) return;
+    setPrinting(true);
+    try {
+      await printThermalHtml(sheet.outerHTML, 'Final Day Closing Report');
+    } catch {
+      onPrintError();
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  return (
+    <div className="ops-panel ops-shift-receipt-stage">
+      <div className="ops-shift-receipt-head">
+        <h2>{text('Final Day Closing Report', 'تقرير إغلاق اليوم النهائي')}</h2>
+        <div className="ops-shift-actions">
+          <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
+            {text('Print receipt', 'طباعة الإيصال')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {closeLabel}
+          </button>
+        </div>
+      </div>
+      <div className="ops-shift-receipt-paper" ref={paperRef}>
+        <DayClosingReport day={day} logo={logo} branches={branches} embedded />
       </div>
     </div>
   );
@@ -100,7 +154,9 @@ export function ShiftsPanel({
   const [countedInput, setCountedInput] = useState('');
   const [closeNote, setCloseNote] = useState('');
   const [justClosed, setJustClosed] = useState<ShiftRecord | null>(null);
+  const [justClosedDay, setJustClosedDay] = useState<BusinessDayClose | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<ShiftRecord | null>(null);
+  const [confirmCloseDay, setConfirmCloseDay] = useState(false);
 
   const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
 
@@ -132,9 +188,11 @@ export function ShiftsPanel({
   function onBranchChange(next: BranchId) {
     setSelectedBranch(next);
     setJustClosed(null);
+    setJustClosedDay(null);
     setSelectedHistory(null);
     setCountedInput('');
     setCloseNote('');
+    setConfirmCloseDay(false);
     setError('');
   }
 
@@ -158,6 +216,7 @@ export function ShiftsPanel({
       if (!res.ok) throw new Error(body.code || 'OPEN_FAILED');
       notify({ tone: 'ok', text: text('Shift opened', 'تم فتح الوردية') });
       setJustClosed(null);
+      setJustClosedDay(null);
       setCountedInput('');
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
@@ -192,6 +251,7 @@ export function ShiftsPanel({
       if (!res.ok) throw new Error(closed.code || 'CLOSE_FAILED');
       notify({ tone: 'ok', text: text('Shift closed', 'تم إغلاق الوردية') });
       setJustClosed(closed);
+      setJustClosedDay(null);
       setCountedInput('');
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
@@ -204,10 +264,59 @@ export function ShiftsPanel({
     }
   }
 
+  async function handleCloseDay() {
+    if (busy || role !== 'admin') return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/admin/business-days/close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branchId: activeBranch }),
+      });
+      const closed = await res.json().catch(() => ({})) as BusinessDayClose & { code?: string };
+      if (!res.ok) throw new Error(closed.code || 'CLOSE_DAY_FAILED');
+      notify({ tone: 'ok', text: text('Business day closed', 'تم إغلاق يوم العمل') });
+      setJustClosedDay(closed);
+      setJustClosed(null);
+      setConfirmCloseDay(false);
+      const refreshed = await fetchBranch(activeBranch);
+      setData(refreshed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'CLOSE_DAY_FAILED');
+      setConfirmCloseDay(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const branchLabel = (slug: string) => {
     const match = branches.find((b) => b.slug === slug);
     return match ? (ar ? match.nameAr : match.name) : slug;
   };
+
+  const errorText = (() => {
+    if (error === 'INVALID_FLOAT') return text('Enter a valid opening float amount.', 'أدخل مبلغ رصيد افتتاحي صحيح.');
+    if (error === 'INVALID_COUNTED') return text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.');
+    if (error === 'SHIFT_ALREADY_OPEN') return text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.');
+    if (error === 'DAY_ALREADY_CLOSED' || error === 'SHIFT_ALREADY_CLOSED_TODAY') {
+      return text("Today's business day is already closed. Open again after 6:00 AM.", 'تم إغلاق يوم العمل بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.');
+    }
+    if (error === 'DAY_HAS_OPEN_SHIFT') {
+      return text('Close the open shift before closing the business day.', 'أغلق الوردية المفتوحة قبل إغلاق يوم العمل.');
+    }
+    if (error === 'DAY_NO_SHIFTS') {
+      return text('Close at least one shift before closing the business day.', 'أغلق وردية واحدة على الأقل قبل إغلاق يوم العمل.');
+    }
+    if (error === 'SHIFT_ALREADY_CLOSED') {
+      return text('This shift is already closed.', 'هذه الوردية مغلقة بالفعل.');
+    }
+    if (error === 'FORBIDDEN') {
+      return text('Only an authorized admin can close the business day.', 'فقط المسؤول المصرح يمكنه إغلاق يوم العمل.');
+    }
+    if (error === 'PRINT_FAILED') return text('Unable to print receipt. Please retry.', 'تعذّرت طباعة الإيصال. يرجى المحاولة مجدداً.');
+    return text('Could not update shift. Please retry.', 'تعذّر تحديث الوردية. يرجى المحاولة مجدداً.');
+  })();
 
   return (
     <section className="ops-shifts" dir={ar ? 'rtl' : 'ltr'} aria-busy={busy}>
@@ -227,29 +336,19 @@ export function ShiftsPanel({
           </label>
         )}
         {data && (
-          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.todayClosed ? 'is-pickup' : 'is-split'}`}>
+          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.dayClosed ? 'is-pickup' : 'is-split'}`}>
             {data.openShift
-              ? text('Day open', 'اليوم مفتوح')
-              : data.todayClosed
+              ? text('Shift open', 'الوردية مفتوحة')
+              : data.dayClosed
                 ? text('Day closed', 'اليوم مغلق')
-                : text('Ready to open', 'جاهز للفتح')}
+                : text('Ready for shift', 'جاهز لفتح وردية')}
           </span>
         )}
       </div>
 
       {error && (
         <p role="alert" className="staff-error">
-          {error === 'INVALID_FLOAT'
-            ? text('Enter a valid opening float amount.', 'أدخل مبلغ رصيد افتتاحي صحيح.')
-            : error === 'INVALID_COUNTED'
-              ? text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.')
-              : error === 'SHIFT_ALREADY_OPEN'
-                ? text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.')
-                : error === 'SHIFT_ALREADY_CLOSED_TODAY'
-                  ? text("Today's shift has already been closed. Open again after 6:00 AM.", 'تم إغلاق وردية اليوم بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.')
-                  : error === 'PRINT_FAILED'
-                    ? text('Unable to print receipt. Please retry.', 'تعذّرت طباعة الإيصال. يرجى المحاولة مجدداً.')
-                    : text('Could not update shift. Please retry.', 'تعذّر تحديث الوردية. يرجى المحاولة مجدداً.')}
+          {errorText}
         </p>
       )}
 
@@ -267,31 +366,54 @@ export function ShiftsPanel({
         </div>
       )}
 
+      {justClosedDay && (
+        <div className="ops-shift-just-closed">
+          <DayReceiptStage
+            day={justClosedDay}
+            logo={logo}
+            branches={menu.branches}
+            closeLabel={text('Done', 'تم')}
+            onClose={() => setJustClosedDay(null)}
+            onPrintError={() => setError('PRINT_FAILED')}
+            text={text}
+          />
+        </div>
+      )}
+
       {!data && !error && (
         <p className="ops-inline-message">{text('Loading shift status…', 'جارٍ تحميل حالة الوردية…')}</p>
       )}
 
-      {data && !data.openShift && data.todayClosed && (
+      {data && !data.openShift && data.dayClosed && (
         <section className="ops-panel ops-shift-form">
           <div className="ops-shift-head-row">
             <h2>{text("Today's business day is closed", 'تم إغلاق يوم العمل لليوم')}</h2>
             <span className="ops-pay-badge is-pickup">{branchLabel(activeBranch)}</span>
           </div>
           <div className="ops-shift-meta-row">
-            <span>{text('Business date:', 'تاريخ العمل:')} <strong dir="ltr">{data.todayClosed.businessDate}</strong></span>
-            <span>{text('Opened:', 'الفتح:')} {formatQatarDateTime(data.todayClosed.openedAt)} ({data.todayClosed.openedBy})</span>
-            <span>{text('Closed:', 'الإغلاق:')} {formatQatarDateTime(data.todayClosed.closedAt)} ({data.todayClosed.closedBy ?? data.todayClosed.openedBy})</span>
+            <span>{text('Business date:', 'تاريخ العمل:')} <strong dir="ltr">{data.dayClosed.businessDate}</strong></span>
+            <span>{text('Closed:', 'الإغلاق:')} {formatQatarDateTime(data.dayClosed.closedAt)} ({data.dayClosed.closedBy})</span>
           </div>
           <p className="ops-shift-meta">
-            {text('Open and close happen once per business day. The next day opens after 6:00 AM.', 'يتم فتح وإغلاق اليوم مرة واحدة لكل يوم عمل. يُفتح اليوم التالي بعد الساعة ٦:٠٠ صباحاً.')}
+            {text(
+              'The business day is closed. The next day opens after 6:00 AM. Closing a shift alone does not close the day.',
+              'يوم العمل مغلق. يُفتح اليوم التالي بعد الساعة ٦:٠٠ صباحاً. إغلاق الوردية وحده لا يغلق اليوم.',
+            )}
           </p>
+          {role === 'admin' && (
+            <div className="ops-shift-actions">
+              <a className="ops-quiet-button" href={`/cms/business-days/${data.dayClosed.id}`} target="_blank" rel="noreferrer">
+                {text('View day report', 'عرض تقرير اليوم')}
+              </a>
+            </div>
+          )}
         </section>
       )}
 
-      {data && !data.openShift && !data.todayClosed && (
+      {data && !data.openShift && !data.dayClosed && (
         <form className="ops-panel ops-shift-form" onSubmit={handleOpenShift}>
           <div className="ops-shift-head-row">
-            <h2>{text('Open day / shift', 'فتح اليوم / الوردية')}</h2>
+            <h2>{text('Open shift', 'فتح الوردية')}</h2>
             <span className="ops-pay-badge is-split">{branchLabel(activeBranch)}</span>
           </div>
           <p className="ops-shift-meta">
@@ -322,7 +444,7 @@ export function ShiftsPanel({
       {data?.openShift && (
         <form className="ops-panel ops-shift-form" onSubmit={handleCloseShift}>
           <div className="ops-shift-head-row">
-            <h2>{text('Close day / shift', 'إغلاق اليوم / الوردية')}</h2>
+            <h2>{text('Close shift', 'إغلاق الوردية')}</h2>
             <span className="ops-pay-badge is-cash">{branchLabel(activeBranch)}</span>
           </div>
           <div className="ops-shift-meta-row">
@@ -357,11 +479,42 @@ export function ShiftsPanel({
           </div>
           <p className="ops-shift-meta">
             {text(
-              'Count the cash in the drawer first. Sales totals and Over/Short appear on the Cashier-Out Report after closing.',
-              'عُدّ النقد في الدرج أولاً. تظهر إجماليات المبيعات والفرق في تقرير إغلاق الصندوق بعد الإغلاق.',
+              'Closing a shift does not close the business day. The next cashier can open a new shift on the same day.',
+              'إغلاق الوردية لا يغلق يوم العمل. يمكن للكاشير التالي فتح وردية جديدة في نفس اليوم.',
             )}
           </p>
         </form>
+      )}
+
+      {role === 'admin' && data && !data.dayClosed && !data.openShift && (
+        <section className="ops-panel ops-shift-form">
+          <div className="ops-shift-head-row">
+            <h2>{text('Close business day', 'إغلاق يوم العمل')}</h2>
+            <span className="ops-pay-badge is-pickup">{branchLabel(activeBranch)}</span>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              'Authorized only. Generates the Final Day Closing Report consolidating every cashier shift today.',
+              'للمسؤولين فقط. يُنشئ تقرير إغلاق اليوم النهائي بتجميع كل ورديات الكاشير لهذا اليوم.',
+            )}
+          </p>
+          {!confirmCloseDay ? (
+            <div className="ops-shift-actions">
+              <button type="button" className="primary" disabled={busy} onClick={() => setConfirmCloseDay(true)}>
+                {text('Close day', 'إغلاق اليوم')}
+              </button>
+            </div>
+          ) : (
+            <div className="ops-shift-actions">
+              <button type="button" className="primary" disabled={busy} onClick={() => void handleCloseDay()}>
+                {text('Confirm close day', 'تأكيد إغلاق اليوم')}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setConfirmCloseDay(false)}>
+                {text('Cancel', 'إلغاء')}
+              </button>
+            </div>
+          )}
+        </section>
       )}
 
       {role === 'admin' && data?.history && (
@@ -381,6 +534,7 @@ export function ShiftsPanel({
                     <th>{text('Card', 'بطاقة')}</th>
                     <th>{text('Sadad POS', 'سداد نقطة البيع')}</th>
                     <th>{text('Website (Sadad)', 'الموقع (سداد)')}</th>
+                    <th>{text('Refunds', 'المرتجعات')}</th>
                     <th>{text('Over / Short', 'الفرق')}</th>
                     <th />
                   </tr>
@@ -395,6 +549,7 @@ export function ShiftsPanel({
                       <td dir="ltr">{formatMinor(row.summary?.cardMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.sadadPosMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
+                      <td dir="ltr">{formatMinor(row.summary?.refundMinor ?? 0, lang)}</td>
                       <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '-'}</td>
                       <td>
                         <button type="button" className="ops-quiet-button" onClick={() => setSelectedHistory(row)}>

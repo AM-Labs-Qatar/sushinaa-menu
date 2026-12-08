@@ -17,11 +17,48 @@ export type ShiftSummary = {
   sadadOrderCount: number;
   sadadMinor: number;
   sadadOrders: ShiftSadadOrder[];
+  refundCount: number;
+  refundMinor: number;
   totalSalesMinor: number;
   openingFloatMinor: number;
   expectedCashMinor: number;
   countedCashMinor: number | null;
   overShortMinor: number | null;
+};
+
+/** One closed shift's frozen figures, embedded in a day-close consolidation. */
+export type DayShiftBreakdown = {
+  id: string;
+  openedBy: string;
+  closedBy: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  openingFloatMinor: number;
+  countedCashMinor: number | null;
+  overShortMinor: number | null;
+  orderCount: number;
+  cashMinor: number;
+  cardMinor: number;
+  sadadPosMinor: number;
+  sadadMinor: number;
+  payAtPickupMinor: number;
+  refundCount: number;
+  refundMinor: number;
+  totalSalesMinor: number;
+};
+
+export type DaySummary = {
+  shiftCount: number;
+  shifts: DayShiftBreakdown[];
+  orderCount: number;
+  cashMinor: number;
+  cardMinor: number;
+  sadadPosMinor: number;
+  sadadMinor: number;
+  payAtPickupMinor: number;
+  refundCount: number;
+  refundMinor: number;
+  totalSalesMinor: number;
 };
 
 export type ShiftOrderFact = {
@@ -56,6 +93,7 @@ export function computeShiftSummary(input: {
   countedCashMinor: number | null;
   orders: readonly ShiftOrderFact[];
   tenders: readonly ShiftTenderFact[];
+  refunds?: readonly { totalMinor: number }[];
 }): ShiftSummary {
   const orderIds = new Set(input.orders.map((order) => order.id));
   let cashMinor = 0;
@@ -96,6 +134,10 @@ export function computeShiftSummary(input: {
     }
   }
 
+  const refunds = input.refunds ?? [];
+  let refundMinor = 0;
+  for (const refund of refunds) refundMinor += refund.totalMinor;
+
   const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
   const expectedCashMinor = input.openingFloatMinor + cashMinor;
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
@@ -111,11 +153,61 @@ export function computeShiftSummary(input: {
     sadadOrderCount,
     sadadMinor,
     sadadOrders,
+    refundCount: refunds.length,
+    refundMinor,
     totalSalesMinor,
     openingFloatMinor: input.openingFloatMinor,
     expectedCashMinor,
     countedCashMinor: input.countedCashMinor,
     overShortMinor,
+  };
+}
+
+/** Consolidate frozen shift summaries into a Final Day Closing Report. */
+export function computeDaySummary(
+  shifts: readonly {
+    id: string;
+    openedBy: string;
+    closedBy: string | null;
+    openedAt: string;
+    closedAt: string | null;
+    openingFloatMinor: number;
+    countedCashMinor: number | null;
+    summary: ShiftSummary;
+  }[],
+): DaySummary {
+  const breakdown: DayShiftBreakdown[] = shifts.map((shift) => ({
+    id: shift.id,
+    openedBy: shift.openedBy,
+    closedBy: shift.closedBy,
+    openedAt: shift.openedAt,
+    closedAt: shift.closedAt,
+    openingFloatMinor: shift.openingFloatMinor,
+    countedCashMinor: shift.countedCashMinor,
+    overShortMinor: shift.summary.overShortMinor,
+    orderCount: shift.summary.orderCount,
+    cashMinor: shift.summary.cashMinor,
+    cardMinor: shift.summary.cardMinor,
+    sadadPosMinor: shift.summary.sadadPosMinor,
+    sadadMinor: shift.summary.sadadMinor,
+    payAtPickupMinor: shift.summary.payAtPickupMinor,
+    refundCount: shift.summary.refundCount,
+    refundMinor: shift.summary.refundMinor,
+    totalSalesMinor: shift.summary.totalSalesMinor,
+  }));
+
+  return {
+    shiftCount: breakdown.length,
+    shifts: breakdown,
+    orderCount: breakdown.reduce((sum, row) => sum + row.orderCount, 0),
+    cashMinor: breakdown.reduce((sum, row) => sum + row.cashMinor, 0),
+    cardMinor: breakdown.reduce((sum, row) => sum + row.cardMinor, 0),
+    sadadPosMinor: breakdown.reduce((sum, row) => sum + row.sadadPosMinor, 0),
+    sadadMinor: breakdown.reduce((sum, row) => sum + row.sadadMinor, 0),
+    payAtPickupMinor: breakdown.reduce((sum, row) => sum + row.payAtPickupMinor, 0),
+    refundCount: breakdown.reduce((sum, row) => sum + row.refundCount, 0),
+    refundMinor: breakdown.reduce((sum, row) => sum + row.refundMinor, 0),
+    totalSalesMinor: breakdown.reduce((sum, row) => sum + row.totalSalesMinor, 0),
   };
 }
 
