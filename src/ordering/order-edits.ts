@@ -80,16 +80,17 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   // Supervisor PIN, staff only (admin is the supervisor). Current lines are
   // loaded first so qty up vs qty down can be classified without applying the
   // edit. An unauthorised edit is still refused before resolve/pricing work.
-  const currentQuantity = body.kind === 'qty'
-    ? current.lines.find((line) => line.id === body.lineId)?.quantity
+  const qtyLine = body.kind === 'qty'
+    ? current.lines.find((line) => line.id === body.lineId)
     : undefined;
   const needed = staffEditApprovalAction({
     role,
     status,
     paidAt: row.paid_at == null ? null : String(row.paid_at),
     kind: body.kind,
-    currentQuantity,
+    currentQuantity: qtyLine?.quantity,
     nextQuantity: body.kind === 'qty' ? body.quantity : undefined,
+    lineComplimentary: qtyLine?.compliment,
   });
   if (needed) {
     await consumeSupervisorApproval({

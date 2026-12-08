@@ -60,16 +60,17 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
     const kind = body.kind;
     if (typeof kind !== 'string') return 'edit_order';
     const lineId = typeof body.lineId === 'string' ? body.lineId : undefined;
-    const currentQuantity = kind === 'qty' && lineId
-      ? data.currentLines.find((item) => item.id === lineId)?.quantity
+    const qtyLine = kind === 'qty' && lineId
+      ? data.currentLines.find((item) => item.id === lineId)
       : undefined;
     return staffEditApprovalAction({
       role,
       status: data.status,
       paidAt: data.paidAt,
       kind: kind as Parameters<typeof staffEditApprovalAction>[0]['kind'],
-      currentQuantity,
+      currentQuantity: qtyLine?.quantity,
       nextQuantity: kind === 'qty' && typeof body.quantity === 'number' ? body.quantity : undefined,
+      lineComplimentary: qtyLine?.compliment,
     });
   }
 

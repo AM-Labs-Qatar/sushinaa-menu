@@ -71,3 +71,14 @@ test('a paid order still gates reductive and other edits, not add_item', () => {
     role: 'branch_staff', status: 'paid', paidAt: '2026-01-01T00:00:00.000Z', kind: 'line_price',
   }), 'edit_order');
 });
+
+test('raising qty on a complimentary line still needs edit_order approval', () => {
+  assert.equal(staffEditApprovalAction({
+    role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'qty',
+    currentQuantity: 1, nextQuantity: 3, lineComplimentary: true,
+  }), 'edit_order');
+  assert.equal(staffEditApprovalAction({
+    role: 'branch_staff', status: 'preparing', paidAt: null, kind: 'qty',
+    currentQuantity: 1, nextQuantity: 3, lineComplimentary: false,
+  }), null);
+});

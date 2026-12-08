@@ -224,6 +224,26 @@ test('staff edits need no approval before acceptance; after acceptance only remo
   assert.equal(Number(adjustment[0].amount_minor), 100);
 });
 
+test('staff cannot raise qty on a complimentary line without edit_order approval', async () => {
+  const placed = await place('PIN6');
+  await setStatus(placed.id, 'preparing');
+  installStaffCookie(ADMIN_TOKEN);
+  const complimented = await edit(placed.id, { kind: 'compliment', lineId: 'L0', reasonCode: 'goodwill' });
+  assert.equal(complimented.status, 200, JSON.stringify(await complimented.json()));
+
+  installStaffCookie(STAFF_TOKEN);
+  const denied = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 3, reasonCode: 'customer_request' });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const token = await tokenFor('edit_order', placed.id);
+  const ok = await edit(placed.id, {
+    kind: 'qty', lineId: 'L0', quantity: 3, reasonCode: 'customer_request', approvalToken: token,
+  });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+});
+
 test('voiding the last line of an approved order cancels it under the same approval', async () => {
   // A punched order starts in 'preparing', so the void needs an edit_order
   // approval. The cancellation is a consequence of that approved edit, not

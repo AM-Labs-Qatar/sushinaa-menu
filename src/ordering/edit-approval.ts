@@ -17,6 +17,8 @@ export function staffEditApprovalAction(input: {
   /** Current line qty when kind is qty; omit only when the line is unknown. */
   currentQuantity?: number;
   nextQuantity?: number;
+  /** True when the qty target line is already an admin compliment. */
+  lineComplimentary?: boolean;
 }): StaffEditApprovalAction | null {
   if (input.role === 'admin') return null;
   if (input.kind === 'order_discount' || input.kind === 'line_discount') return 'discount';
@@ -28,7 +30,15 @@ export function staffEditApprovalAction(input: {
   if (input.kind === 'qty') {
     const current = input.currentQuantity;
     const next = input.nextQuantity;
-    if (typeof current === 'number' && typeof next === 'number' && next > current) return null;
+    // Raising qty on a compliment multiplies free units; that still needs a PIN.
+    if (
+      typeof current === 'number'
+      && typeof next === 'number'
+      && next > current
+      && !input.lineComplimentary
+    ) {
+      return null;
+    }
     return 'edit_order';
   }
 
