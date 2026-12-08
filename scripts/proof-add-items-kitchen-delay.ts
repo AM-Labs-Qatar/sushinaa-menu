@@ -2,7 +2,7 @@
  * Local-only proof harness for add-item PIN gating and kitchen poll latency.
  * Uses a disposable file DB. Never points at live Turso.
  */
-import { mkdtempSync, writeFileSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
