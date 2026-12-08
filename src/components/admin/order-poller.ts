@@ -1,4 +1,4 @@
-/** Kitchen tickets appear on the next successful poll; keep this short so a new punch is near-instant. */
+/** Fallback when the SSE wake channel is down. Healthy polls stay short. */
 export const POLL_OK_MS = 2_000;
 export const POLL_BACKOFF_MS = [5_000, 15_000, 30_000] as const;
 
@@ -22,9 +22,14 @@ export function createOrderPoller(options: {
   let failures = 0;
   let running = false;
   let stopped = false;
+  let pendingWake = false;
 
   async function tick() {
-    if (stopped || options.hidden() || running) return;
+    if (stopped || options.hidden()) return;
+    if (running) {
+      pendingWake = true;
+      return;
+    }
     running = true;
     let result: PollResult = 'fail';
     try { result = await options.poll(); }
@@ -40,6 +45,11 @@ export function createOrderPoller(options: {
     failures = result === 'ok' ? 0 : failures + 1;
     if (options.hidden() || stopped) return;
     if (timer !== undefined) clear(timer);
+    if (pendingWake) {
+      pendingWake = false;
+      timer = schedule(() => { void tick(); }, 0);
+      return;
+    }
     timer = schedule(() => { void tick(); }, pollDelay(failures));
   }
 
