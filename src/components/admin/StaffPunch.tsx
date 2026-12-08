@@ -12,6 +12,30 @@ import { formatOrderNumber } from '@/ordering/order-number';
 import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelection, unitPrice } from '@/ordering/price';
 import { formatMinor } from '@/lib/money';
 import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
+import { printKitchenCopies } from './print-ticket';
+
+const AUTO_PRINT = 'sushinaa-auto-print';
+
+async function autoPrintStaffOrder(id: string) {
+  let enabled = true;
+  try { enabled = localStorage.getItem(AUTO_PRINT) !== 'false'; } catch { /* Optional preference. */ }
+  if (!enabled) return;
+  let claim: Response | undefined;
+  for (let attempt = 0; attempt < 2 && !claim; attempt++) {
+    try {
+      claim = await fetch(`/api/staff/orders/${id}/print`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'auto' }) });
+    } catch {
+      if (attempt === 1) return;
+    }
+  }
+  if (!claim?.ok) return;
+  const body = await claim.json() as { claimId?: string };
+  if (!body.claimId) return;
+  try {
+    await printKitchenCopies(id);
+    await fetch(`/api/staff/orders/${id}/print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
+  } catch { /* Claim expires for retry via Live Orders. */ }
+}
 
 type PunchLine = {
   key: string;
@@ -252,6 +276,7 @@ export function StaffPunch({ menu, branchId }: Props) {
       setCouponMessage('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
+      void autoPrintStaffOrder(body.id);
     } catch {
       // Keep attempt.current so a lost response / network retry reuses the same key.
       setPlaced(null);
