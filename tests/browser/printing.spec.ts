@@ -119,7 +119,7 @@ async function openTicket(context: BrowserContext, baseURL: string, id: string) 
   return page;
 }
 
-test('auto-print works with a status filter, a search or page 2 open', async ({ page, baseURL }) => {
+test('Order history does not auto-print even when the device preference is on', async ({ page, baseURL }) => {
   await page.context().addInitScript(() => {
     window.print = () => {
       const root = window.top as Window & { __printed?: string[] };
@@ -132,6 +132,7 @@ test('auto-print works with a status filter, a search or page 2 open', async ({ 
     dishId: 'shrimp-kunafa', selection: {}, quantity: 1, note: '', expectedUnitMinor: 3500,
   }]);
   await signIn(page, baseURL!);
+  // Admin lands on Dashboard with Orders mounted but inactive — must not claim/print there.
   await page.goto('/admin');
   await openAdminNav(page);
   await page.getByRole('button', { name: 'Order history', exact: true }).click();
@@ -139,10 +140,11 @@ test('auto-print works with a status filter, a search or page 2 open', async ({ 
   await page.getByLabel('Search orders').fill('0000');
   await page.getByRole('button', { name: 'Next' }).click({ timeout: 2000 }).catch(() => undefined);
   await expect(page.getByRole('button', { name: 'Auto-print on this device' })).toHaveCount(0);
-  expect(await page.evaluate((orderId) => {
+  const times = () => page.evaluate((orderId) => {
     const root = window as Window & { __printed?: string[] };
     return (root.__printed ?? []).filter((value) => value.includes(orderId)).length;
-  }, id)).toBe(0);
+  }, id);
+  await expect.poll(times, { timeout: 8000 }).toBe(0);
 });
 
 test('auto-print retries an order whose claim request failed on the network', async ({ page, baseURL }) => {

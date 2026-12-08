@@ -105,8 +105,9 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
       arrivedCursor.current=nowIso;
       amendedCursor.current=nowIso;
       initial=false;
-      // Auto-print only on Live orders. History/Voided keep the poller for alerts but hide the toggle.
-      if(viewRef.current==='active'){
+      // Auto-print only while Live orders is on screen. The poller stays mounted on
+      // Dashboard/History/Voided for alerts, but those views must not claim tickets.
+      if(activeRef.current&&viewRef.current==='active'){
         const jobs:PrintJob[]=[
           ...(body.autoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'auto',key:`auto:${row.id}`})),
           ...(body.amendedAutoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'amended',key:`amended:${row.id}:${row.amendedAt??''}`})),
