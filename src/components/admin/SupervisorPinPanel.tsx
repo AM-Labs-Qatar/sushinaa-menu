@@ -15,9 +15,10 @@ function pinErrorMessage(code: string, text: (en: string, ar: string) => string)
 
 /**
  * Admin-only. One 4-digit PIN per branch; staff enter it to approve sensitive
- * actions (discount, cancel, edits on an approved or paid order, seeing all
- * branches, menu editing, generating a coupon). The PIN is stored hashed and
- * is never shown back, so saving always replaces it.
+ * actions (discount, cancel, removals/qty reductions on an accepted or paid
+ * order, seeing all branches, menu editing, generating a coupon). Adding items
+ * does not use this PIN. The PIN is stored hashed and is never shown back, so
+ * saving always replaces it.
  */
 export function SupervisorPinPanel() {
   const { lang } = useLocale();
@@ -78,8 +79,8 @@ export function SupervisorPinPanel() {
     <>
       {error && <p role="alert" className="staff-error">{pinErrorMessage(error, text)}</p>}
       <p>{text(
-        'Staff enter the branch PIN to approve a discount, a cancellation, an edit on an approved or paid order, seeing all branches, a menu change, or generating a coupon. Saving replaces the PIN.',
-        'يُدخل الموظفون رمز الفرع للموافقة على خصم أو إلغاء أو تعديل طلب معتمَد أو مدفوع أو عرض كل الفروع أو تعديل القائمة أو إنشاء قسيمة. الحفظ يستبدل الرمز.',
+        'Staff enter the branch PIN to approve a discount, a cancellation, a removal or quantity reduction on an accepted or paid order, seeing all branches, a menu change, or generating a coupon. Adding items does not need this PIN. Saving replaces the PIN.',
+        'يُدخل الموظفون رمز الفرع للموافقة على خصم أو إلغاء أو حذف صنف أو تقليل كمية لطلب معتمَد أو مدفوع أو عرض كل الفروع أو تعديل القائمة أو إنشاء قسيمة. إضافة الأصناف لا تحتاج هذا الرمز. الحفظ يستبدل الرمز.',
       )}</p>
       <section className="users-list" aria-label={text('Supervisor PIN', 'رمز المشرف')}>
         <table>

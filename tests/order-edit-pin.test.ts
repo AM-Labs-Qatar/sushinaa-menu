@@ -181,7 +181,7 @@ test('staff line discount needs approval too', async () => {
   assert.equal(await totalMinor(placed.id), unit - 100);
 });
 
-test('staff edits need no approval before acceptance, but do once approved or paid', async () => {
+test('staff edits need no approval before acceptance; after acceptance only removals and reductions need a PIN', async () => {
   const placed = await place('PIN3');
   await setStatus(placed.id, 'placed');
   installStaffCookie(STAFF_TOKEN);
@@ -189,6 +189,15 @@ test('staff edits need no approval before acceptance, but do once approved or pa
   assert.equal(free.status, 200, JSON.stringify(await free.json()));
 
   await setStatus(placed.id, 'preparing');
+  // Additive changes stay PIN-free after the kitchen accepts the ticket.
+  const raise = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 3, reasonCode: 'customer_request' });
+  assert.equal(raise.status, 200, JSON.stringify(await raise.json()));
+  const add = await edit(placed.id, {
+    kind: 'add_item', dishId: dish!.id, selection, quantity: 1, reasonCode: 'customer_request',
+  });
+  assert.equal(add.status, 200, JSON.stringify(await add.json()));
+
+  // Reducing qty or voiding still needs edit_order approval.
   const denied = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 1, reasonCode: 'customer_request' });
   assert.equal(denied.status, 403);
   assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
@@ -196,14 +205,14 @@ test('staff edits need no approval before acceptance, but do once approved or pa
   const ok = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 1, reasonCode: 'customer_request', approvalToken: token });
   assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
 
-  // A paid but still editable order (website Sadad orders sit in 'paid'):
-  // staff edits need approval because they are adjustments after payment.
+  // Paid orders still gate discounts; additive qty is blocked as an increase,
+  // and reductive edits still need a PIN.
   const paid = await place('PIN4');
   await setStatus(paid.id, 'paid');
   await db.execute({ sql: 'UPDATE orders SET paid_at=? WHERE id=?', args: [new Date().toISOString(), paid.id] });
   installStaffCookie(STAFF_TOKEN);
-  const paidDenied = await edit(paid.id, { kind: 'qty', lineId: 'L0', quantity: 2, reasonCode: 'customer_request' });
-  assert.equal(paidDenied.status, 403);
+  const paidReduceDenied = await edit(paid.id, { kind: 'qty', lineId: 'L0', quantity: 1, reasonCode: 'customer_request' });
+  assert.equal(paidReduceDenied.status, 403);
   const paidToken = await tokenFor('discount', paid.id);
   const paidDecrease = await edit(paid.id, { kind: 'line_discount', lineId: 'L0', mode: 'amount', amountMinor: 100, reasonCode: 'goodwill', approvalToken: paidToken });
   assert.equal(paidDecrease.status, 200, JSON.stringify(await paidDecrease.json()));
@@ -213,6 +222,77 @@ test('staff edits need no approval before acceptance, but do once approved or pa
   })).rows;
   assert.equal(adjustment.length, 1);
   assert.equal(Number(adjustment[0].amount_minor), 100);
+});
+
+test('staff cannot raise qty on a complimentary line without edit_order approval', async () => {
+  const placed = await place('PIN6');
+  await setStatus(placed.id, 'preparing');
+  installStaffCookie(ADMIN_TOKEN);
+  const complimented = await edit(placed.id, { kind: 'compliment', lineId: 'L0', reasonCode: 'goodwill' });
+  assert.equal(complimented.status, 200, JSON.stringify(await complimented.json()));
+
+  installStaffCookie(STAFF_TOKEN);
+  const denied = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 3, reasonCode: 'customer_request' });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const token = await tokenFor('edit_order', placed.id);
+  const ok = await edit(placed.id, {
+    kind: 'qty', lineId: 'L0', quantity: 3, reasonCode: 'customer_request', approvalToken: token,
+  });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+});
+
+test('staff cannot raise qty on a fully percentage-discounted line without edit_order approval', async () => {
+  const placed = await place('PIN7');
+  await setStatus(placed.id, 'preparing');
+  installStaffCookie(STAFF_TOKEN);
+  const discountToken = await tokenFor('discount', placed.id);
+  const discounted = await edit(placed.id, {
+    kind: 'line_discount', lineId: 'L0', mode: 'percent', bp: 10_000, reasonCode: 'goodwill',
+    approvalToken: discountToken,
+  });
+  assert.equal(discounted.status, 200, JSON.stringify(await discounted.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+
+  const denied = await edit(placed.id, { kind: 'qty', lineId: 'L0', quantity: 5, reasonCode: 'customer_request' });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const token = await tokenFor('edit_order', placed.id);
+  const ok = await edit(placed.id, {
+    kind: 'qty', lineId: 'L0', quantity: 5, reasonCode: 'customer_request', approvalToken: token,
+  });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+});
+
+test('staff cannot add items under a 100% order discount without edit_order approval', async () => {
+  const placed = await place('PIN8');
+  await setStatus(placed.id, 'preparing');
+  installStaffCookie(STAFF_TOKEN);
+  const discountToken = await tokenFor('discount', placed.id);
+  const waived = await edit(placed.id, {
+    kind: 'order_discount', mode: 'percent', bp: 10_000, reasonCode: 'goodwill',
+    approvalToken: discountToken,
+  });
+  assert.equal(waived.status, 200, JSON.stringify(await waived.json()));
+  assert.equal(await totalMinor(placed.id), 0);
+
+  const denied = await edit(placed.id, {
+    kind: 'add_item', dishId: dish!.id, selection, quantity: 1, reasonCode: 'customer_request',
+  });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const token = await tokenFor('edit_order', placed.id);
+  const ok = await edit(placed.id, {
+    kind: 'add_item', dishId: dish!.id, selection, quantity: 1, reasonCode: 'customer_request',
+    approvalToken: token,
+  });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  assert.equal(await totalMinor(placed.id), 0);
 });
 
 test('voiding the last line of an approved order cancels it under the same approval', async () => {

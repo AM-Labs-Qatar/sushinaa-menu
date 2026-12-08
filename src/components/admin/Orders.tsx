@@ -11,6 +11,7 @@ import { StatusBadge } from './StatusBadge';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 import { createOrderPoller } from './order-poller';
+import { connectOrderEvents } from './order-events';
 import { createOrderSoundController, type OrderSoundController } from './order-sound';
 import { printKitchenCopies } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -116,8 +117,11 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
       }
       return 'ok';
     }catch{if(live)setPaused(true);return 'fail';}
-  }});void poller.start();
-    return()=>{live=false;controller.abort();poller.stop();};
+  }});
+    // SSE wakes the poller as soon as kitchen activity changes; 2s poll stays as fallback.
+    const events=connectOrderEvents({onEvent:()=>{if(live)poller.wake();}});
+    void poller.start();
+    return()=>{live=false;controller.abort();events.stop();poller.stop();};
   },[enqueue,onUnread,router]);
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
