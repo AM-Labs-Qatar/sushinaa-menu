@@ -33,6 +33,9 @@ export async function requireStaff(request: Request | undefined, permission: Per
     }
     throw new OrderError('FORBIDDEN', 403);
   }
+  if (user.role === 'branch_staff' && user.branchScope.kind !== 'branch') {
+    throw new OrderError('FORBIDDEN', 403);
+  }
   return user;
 }
 export function writeAccess(request: Request) {

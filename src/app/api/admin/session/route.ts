@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import {
-  adminName,
-  authenticated,
   currentStaff,
   validCredentials,
   staffPasswordMatches,
   login,
   logout,
+  needsBranchSelection,
   sameOrigin,
 } from "@/cms/auth";
 import { auditContext, auditInsert } from "@/cms/audit";
@@ -20,6 +19,8 @@ export async function GET() {
     username: user.username,
     role: user.role,
     branchId: user.branchScope.kind === "branch" ? user.branchScope.branchId : null,
+    allowedBranches: user.allowedBranches,
+    needsBranch: needsBranchSelection(user),
   });
 }
 export async function POST(request: Request) {
@@ -57,10 +58,10 @@ export async function POST(request: Request) {
         { status: 401 },
       );
     }
-    await login(auditContext(request, username), [
+    const result = await login(auditContext(request, username), [
       clearFailures(audit.ip, username),
     ], username!);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...result });
   } catch {
     return NextResponse.json({ error: "Unable to sign in" }, { status: 400 });
   }
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   if (!sameOrigin(request))
     return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
-  const signedIn = await authenticated();
-  await logout(signedIn ? auditContext(request, adminName()) : null);
+  const user = await currentStaff();
+  await logout(user ? auditContext(request, user.username) : null);
   return NextResponse.json({ ok: true });
 }

@@ -10,8 +10,18 @@ const createBody = z.object({
   username: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9._-]+$/),
   password: z.string().min(8).max(200),
   role: z.enum(['admin', 'branch_staff']),
-  branchId: branchId.nullable(),
-}).strict().refine((value) => value.role === 'admin' ? value.branchId === null : Boolean(value.branchId));
+  branchIds: z.array(branchId).optional(),
+  branchId: branchId.nullable().optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.role === 'admin') {
+    if (value.branchId != null || (value.branchIds?.length ?? 0) > 0) {
+      ctx.addIssue({ code: 'custom', message: 'admin has no branches' });
+    }
+    return;
+  }
+  const ids = value.branchIds ?? (value.branchId ? [value.branchId] : []);
+  if (ids.length === 0) ctx.addIssue({ code: 'custom', message: 'branch required' });
+});
 
 export async function GET() {
   try {
@@ -24,6 +34,14 @@ export async function POST(request: Request) {
   try {
     const staff = await requireStaff(request, 'users');
     const input = createBody.parse(await jsonBody(request));
-    return reply(await createStaff(staff, input, auditContext(request, staff.username)), 201);
+    const branchIds = input.role === 'admin'
+      ? []
+      : (input.branchIds ?? (input.branchId ? [input.branchId] : []));
+    return reply(await createStaff(staff, {
+      username: input.username,
+      password: input.password,
+      role: input.role,
+      branchIds,
+    }, auditContext(request, staff.username)), 201);
   } catch (error) { return failure(error); }
 }

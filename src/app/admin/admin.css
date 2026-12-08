@@ -349,7 +349,7 @@
     flex-grow: 0;
   }
 }
-.admin input:not([type="checkbox"]),
+.admin input:not([type="checkbox"]):not([type="radio"]),
 .admin select,
 .admin textarea {
   width: 100%;
@@ -372,11 +372,16 @@
     no-repeat right 12px center;
   text-overflow: ellipsis;
 }
-.admin input:focus,
+.admin input:focus:not([type="checkbox"]):not([type="radio"]),
 .admin textarea:focus,
 .admin select:focus {
   outline: 2px solid color-mix(in srgb, var(--color-admin-accent) 33.33%, transparent);
   outline-offset: 1px;
+}
+.admin input[type="checkbox"]:focus-visible,
+.admin input[type="radio"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-admin-accent) 33.33%, transparent);
+  outline-offset: 2px;
 }
 .admin label {
   display: flex;
@@ -392,10 +397,12 @@
   align-items: center;
   gap: var(--space-9);
 }
-.admin input[type="checkbox"] {
+.admin input[type="checkbox"],
+.admin input[type="radio"] {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
+  flex-shrink: 0;
 }
 .admin-row {
   display: flex;
@@ -779,6 +786,18 @@
 .admin-login button {
   width: 100%;
   margin-top: var(--space-8);
+}
+.admin-login .admin-hint {
+  margin: 0 0 var(--space-8);
+  color: var(--muted);
+  font-size: var(--text-13);
+  line-height: 1.45;
+}
+.admin-login .admin-fieldset {
+  margin: var(--space-18) 0;
+}
+.admin-login .admin-fieldset .check {
+  margin: var(--space-10) 0;
 }
 .admin-empty {
   padding: var(--space-36);

@@ -55,6 +55,7 @@ export type ShiftState = {
 const VALID_ORDER = NOT_CANCELLED;
 
 function resolveBranchId(scope: BranchScope, requested?: string): BranchId {
+  if (scope.kind === 'none') throw new OrderError('FORBIDDEN', 403);
   if (scope.kind === 'branch') {
     if (requested && requested !== scope.branchId) throw new OrderError('FORBIDDEN', 403);
     return scope.branchId;
