@@ -17,8 +17,8 @@ import { printKitchenCopies } from './print-ticket';
 const AUTO_PRINT = 'sushinaa-auto-print';
 
 async function autoPrintStaffOrder(id: string) {
-  let enabled = false;
-  try { enabled = localStorage.getItem(AUTO_PRINT) === 'true'; } catch { /* Optional preference. */ }
+  let enabled = true;
+  try { enabled = localStorage.getItem(AUTO_PRINT) !== 'false'; } catch { /* Optional preference. */ }
   if (!enabled) return;
   let claim: Response | undefined;
   for (let attempt = 0; attempt < 2 && !claim; attempt++) {

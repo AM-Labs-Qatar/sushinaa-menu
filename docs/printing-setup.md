@@ -34,9 +34,9 @@ Open that profile once without `--kiosk-printing`. Print one ticket. Choose 80mm
 
 ## Daily use
 
-Sign in. On the orders screen, turn on “Auto-print on this device”. Leave the orders tab in front so Chrome does not slow its polling. The same setting also auto-prints when Staff Ordering places an order on that browser.
+Sign in. On the orders screen, leave “Auto-print on this device” on (the default) and keep the orders tab in front so Chrome does not slow its polling. The same setting also auto-prints when Staff Ordering places an order on that browser. Turn the toggle off on a device that should not print.
 
-Auto-print is stored on that browser only, and it starts off. Phones do not print unless someone turns it on there.
+Auto-print is stored on that browser only, and it starts on. A device that never set the flag prints automatically.
 
 When auto-print runs (or when staff press Print ticket), the printer receives two labeled copies: Copy 1 Kitchen/Chef and Copy 2 Packing/Customer Bag. After Collect payment succeeds, the counter prints Copy 3 Restaurant payment reference once. Refresh and retries use print claims so a successful print is not duplicated; Print payment receipt / Reprint payment receipt stays available if a print fails.
 
