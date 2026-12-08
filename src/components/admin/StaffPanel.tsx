@@ -6,12 +6,18 @@ import { useLocale } from '@/i18n/locale';
 import { useModal } from './Fields';
 import { useNotify } from './Notices';
 
-type StaffRow = { id: string; username: string; role: string; branchId: string | null; disabled: boolean };
+type StaffRow = { id: string; username: string; role: string; branchId: string | null; branchIds?: string[]; disabled: boolean };
 type StaffRole = 'admin' | 'branch_staff';
+
+function rowBranches(row: StaffRow): string[] {
+  if (row.branchIds?.length) return row.branchIds;
+  return row.branchId ? [row.branchId] : [];
+}
 
 export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; creating: boolean; onCreating: (open: boolean) => void }) {
   const { lang } = useLocale();
   const branches = configuredBranches(menu.branches);
+  const defaultBranch: BranchId = branches[0]?.slug ?? 'down-town';
   const text = (en: string, ar: string) => (lang === 'ar' ? ar : en);
   const notify = useNotify();
   const [rows, setRows] = useState<StaffRow[]>([]);
@@ -19,10 +25,10 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<StaffRole>('branch_staff');
-  const [branchId, setBranchId] = useState<BranchId>('down-town');
+  const [branchIds, setBranchIds] = useState<BranchId[]>([defaultBranch]);
   const [editing, setEditing] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<StaffRole>('branch_staff');
-  const [editBranch, setEditBranch] = useState<BranchId>('down-town');
+  const [editBranches, setEditBranches] = useState<BranchId[]>([defaultBranch]);
   const [resetting, setResetting] = useState<string | null>(null);
   const [nextPassword, setNextPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,21 +50,30 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
     return () => { live = false; };
   }, []);
 
+  function toggleBranch(current: BranchId[], slug: BranchId, on: boolean) {
+    return on ? (current.includes(slug) ? current : [...current, slug]) : current.filter((id) => id !== slug);
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    if (role === 'branch_staff' && branchIds.length === 0) {
+      setError('branches');
+      return;
+    }
     setBusy(true);
     setError('');
-    const data = new FormData(event.currentTarget);
-    const nextUsername = String(data.get('username') ?? '').trim();
-    const nextPassword = String(data.get('password') ?? '');
-    const nextRole = String(data.get('role') ?? role) === 'admin' ? 'admin' : 'branch_staff';
-    const nextBranch = String(data.get('branchId') ?? branchId) as BranchId;
+    const nextUsername = username.trim();
     try {
       const response = await fetch('/api/admin/staff', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: nextUsername, password: nextPassword, role: nextRole, branchId: nextRole === 'admin' ? null : nextBranch }),
+        body: JSON.stringify({
+          username: nextUsername,
+          password,
+          role,
+          branchIds: role === 'admin' ? [] : branchIds,
+        }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -68,7 +83,7 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
       setUsername('');
       setPassword('');
       setRole('branch_staff');
-      setBranchId('down-town');
+      setBranchIds([defaultBranch]);
       onCreating(false);
       notify({ tone: 'ok', text: text('User added', 'تمت إضافة المستخدم') });
       await load();
@@ -105,15 +120,20 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
     }
   }
 
-  const branchName = (id: string | null) => {
-    if (!id) return text('All branches', 'كل الفروع');
+  const branchName = (id: string) => {
     const branch = branches.find((item) => item.slug === id);
     return branch ? (lang === 'ar' ? branch.nameAr : branch.name) : id;
+  };
+  const branchNames = (ids: string[]) => {
+    if (!ids.length) return text('All branches', 'كل الفروع');
+    return ids.map(branchName).join(', ');
   };
   const message = error === 'conflict'
     ? text('That username is already in use.', 'اسم المستخدم مستخدم بالفعل.')
     : error === 'load'
       ? text('Could not load staff.', 'تعذّر تحميل الموظفين.')
+      : error === 'branches'
+        ? text('Select at least one branch.', 'اختر فرعاً واحداً على الأقل.')
       : error === 'cannot-disable-self'
         ? text('You are signed in with this account. You cannot disable it.', 'أنت مسجّل الدخول بهذا الحساب. لا يمكنك إيقافه.')
         : error === 'last-active-admin'
@@ -123,6 +143,22 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
   const resettingRow = rows.find((row) => row.id === resetting) ?? null;
 
   const closeLabel = text('Close', 'إغلاق');
+  const branchFieldset = (selected: BranchId[], onToggle: (slug: BranchId, on: boolean) => void) => (
+    <fieldset className="admin-fieldset">
+      <legend>{text('Branches', 'الفروع')}</legend>
+      {branches.map((branch) => (
+        <label className="check" key={branch.slug}>
+          <input
+            type="checkbox"
+            checked={selected.includes(branch.slug)}
+            onChange={(event) => onToggle(branch.slug, event.target.checked)}
+          />
+          {lang === 'ar' ? branch.nameAr : branch.name}
+        </label>
+      ))}
+    </fieldset>
+  );
+
   return (
     <>
     {error && !creating && !editing && !resetting && <p role="alert" className="staff-error">{message}</p>}
@@ -142,12 +178,19 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
             <tr key={row.id} data-disabled={row.disabled || undefined}>
               <td>{row.username}</td>
               <td>{row.role === 'admin' ? text('Admin', 'مدير') : text('Branch staff', 'موظف الفرع')}</td>
-              <td>{branchName(row.branchId)}</td>
+              <td>{row.role === 'admin' ? text('All branches', 'كل الفروع') : branchNames(rowBranches(row))}</td>
               <td className="users-access">
                 <button type="button" className={row.disabled ? undefined : 'danger'} disabled={busy} onClick={() => void change(row.id, { disabled: !row.disabled })}>
                   {row.disabled ? text('Enable', 'تفعيل') : text('Disable', 'إيقاف')}
                 </button>
-                <button type="button" disabled={busy} onClick={() => { setError(''); setResetting(null); setEditing(row.id); setEditRole(row.role === 'admin' ? 'admin' : 'branch_staff'); setEditBranch((row.branchId as BranchId | null) ?? 'down-town'); }}>
+                <button type="button" disabled={busy} onClick={() => {
+                  setError('');
+                  setResetting(null);
+                  setEditing(row.id);
+                  setEditRole(row.role === 'admin' ? 'admin' : 'branch_staff');
+                  const assigned = rowBranches(row).filter((id): id is BranchId => branches.some((branch) => branch.slug === id));
+                  setEditBranches(assigned.length ? assigned : [defaultBranch]);
+                }}>
                   {text('Change role', 'تغيير الدور')}
                 </button>
                 <button type="button" disabled={busy} onClick={() => { setError(''); setEditing(null); setResetting(row.id); setNextPassword(''); }}>
@@ -168,22 +211,20 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
               <option value="admin">{text('Admin', 'مدير')}</option>
             </select>
           </label>
-          {role === 'branch_staff' && (
-            <label>{text('Branch', 'الفرع')}
-              <select name="branchId" value={branchId} onChange={(event) => setBranchId(event.target.value as BranchId)}>
-                {branches.map((branch) => <option key={branch.slug} value={branch.slug}>{lang === 'ar' ? branch.nameAr : branch.name}</option>)}
-              </select>
-            </label>
-          )}
+          {role === 'branch_staff' && branchFieldset(branchIds, (slug, on) => setBranchIds((current) => toggleBranch(current, slug, on)))}
         </UserDialog>
       )}
       {editingRow && (
         <UserDialog title={text('Change role', 'تغيير الدور')} closeLabel={closeLabel} busy={busy} submitLabel={text('Save', 'حفظ')} error={error ? message : ''} onClose={() => { setError(''); setEditing(null); }} onSubmit={(event) => {
           event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const nextRole = String(data.get('role') ?? editRole) === 'admin' ? 'admin' : 'branch_staff';
-          const nextBranch = String(data.get('branchId') ?? editBranch) as BranchId;
-          void change(editingRow.id, { role: nextRole, branchId: nextRole === 'admin' ? null : nextBranch }).then((ok) => { if (ok) setEditing(null); });
+          if (editRole === 'branch_staff' && editBranches.length === 0) {
+            setError('branches');
+            return;
+          }
+          void change(editingRow.id, {
+            role: editRole,
+            branchIds: editRole === 'admin' ? [] : editBranches,
+          }).then((ok) => { if (ok) setEditing(null); });
         }}>
           <label>{text('Role', 'الدور')}
             <select name="role" aria-label={text('Change role', 'تغيير الدور')} value={editRole} onChange={(event) => setEditRole(event.target.value as StaffRole)}>
@@ -191,13 +232,7 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
               <option value="admin">{text('Admin', 'مدير')}</option>
             </select>
           </label>
-          {editRole === 'branch_staff' && (
-            <label>{text('Branch', 'الفرع')}
-              <select name="branchId" aria-label={text('Change branch', 'تغيير الفرع')} value={editBranch} onChange={(event) => setEditBranch(event.target.value as BranchId)}>
-                {branches.map((branch) => <option key={branch.slug} value={branch.slug}>{lang === 'ar' ? branch.nameAr : branch.name}</option>)}
-              </select>
-            </label>
-          )}
+          {editRole === 'branch_staff' && branchFieldset(editBranches, (slug, on) => setEditBranches((current) => toggleBranch(current, slug, on)))}
         </UserDialog>
       )}
       {resettingRow && (

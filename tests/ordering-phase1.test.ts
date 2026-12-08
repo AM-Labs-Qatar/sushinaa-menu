@@ -83,7 +83,7 @@ async function audits(id: string, action?: string) {
 }
 const place = (branchId: 'down-town' | 'west-bay' = 'down-town', method: 'mock' | 'pay_at_pickup' = 'pay_at_pickup') =>
   repository.persistPendingOrder(randomUUID(), randomUUID(), randomUUID(), { ...snapshot, branchId }, 1, method);
-const adminActor = { userId: 'US-admin', username: 'env-admin', role: 'admin' as const, branchScope: admin };
+const adminActor = { userId: 'US-admin', username: 'env-admin', role: 'admin' as const, branchScope: admin, allowedBranches: [] as const };
 
 function changedOrderColumns(before: Record<string, unknown>, after: Record<string, unknown>) {
   return Object.keys(after).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).sort();
@@ -285,7 +285,7 @@ test("polling ?since= cursor from another branch's order reveals nothing", async
 
 test('non-admin changing their own role or branch gets 403 and the attempt is audited', async () => {
   const created = await staff.createStaff(adminActor, { username: `branch-${randomUUID().slice(0, 8)}`, password: 'password12', role: 'branch_staff', branchId: 'down-town' }, ctx);
-  const actor = { userId: created.id, username: 'branch-user', role: 'branch_staff' as const, branchScope: downTown };
+  const actor = { userId: created.id, username: 'branch-user', role: 'branch_staff' as const, branchScope: downTown, allowedBranches: ['down-town'] as const };
   await rejected(staff.changeStaff(actor, created.id, { role: 'admin' }, { ...ctx, actor: actor.username }), 'FORBIDDEN');
   const audit = (await db.execute({ sql: "SELECT * FROM audit WHERE action='user.change_denied' AND entity_id=?", args: [created.id] })).rows;
   assert.equal(audit.length, 1);

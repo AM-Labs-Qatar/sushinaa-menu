@@ -4,7 +4,7 @@ import { getMenu } from '@/cms/repository';
 import { nationalPhone } from '@/ordering/checkout/validation';
 import { receiptReference, receiptBranchPhone } from '@/ordering/ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
-import { currentStaff } from '@/cms/auth';
+import { currentStaff, needsBranchSelection } from '@/cms/auth';
 import { Receipt, type CustomerReceipt, type ReceiptAdjustment } from '@/components/order/Receipt';
 import { formatMinor, minorAmount } from '@/lib/money';
 import type { Copy } from '@/i18n/copy';
@@ -20,6 +20,7 @@ export const dynamic = 'force-dynamic';
 export default async function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   const staff = await currentStaff();
   if (!staff) redirect('/admin/login');
+  if (needsBranchSelection(staff)) redirect('/admin/select-branch');
   let model: CustomerReceipt;
   const { menu } = await getMenu();
   try {

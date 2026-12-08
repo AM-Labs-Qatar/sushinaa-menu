@@ -257,9 +257,12 @@ test('admin can change a user\'s role and branch and reset a password from Setti
   await page.getByRole('button', { name: 'Users', exact: true }).click();
   const row = page.locator('tr').filter({ hasText: username });
   await row.getByRole('button', { name: 'Change role', exact: true }).click();
-  await page.getByLabel('Change branch').selectOption('al-thumama');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Down Town').uncheck();
+  await dialog.getByLabel('Al-Thumama').check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row).toContainText('Al-Thumama');
+  await expect(row).not.toContainText('Down Town');
   await row.getByRole('button', { name: 'Change role', exact: true }).click();
   await page.getByRole('combobox', { name: 'Change role', exact: true }).selectOption('admin');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
