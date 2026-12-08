@@ -105,11 +105,14 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
       arrivedCursor.current=nowIso;
       amendedCursor.current=nowIso;
       initial=false;
-      const jobs:PrintJob[]=[
-        ...(body.autoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'auto',key:`auto:${row.id}`})),
-        ...(body.amendedAutoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'amended',key:`amended:${row.id}:${row.amendedAt??''}`})),
-      ];
-      enqueue(jobs);
+      // Auto-print only on Live orders. History/Voided keep the poller for alerts but hide the toggle.
+      if(viewRef.current==='active'){
+        const jobs:PrintJob[]=[
+          ...(body.autoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'auto',key:`auto:${row.id}`})),
+          ...(body.amendedAutoPrint??[]).map((row):PrintJob=>({id:row.id,mode:'amended',key:`amended:${row.id}:${row.amendedAt??''}`})),
+        ];
+        enqueue(jobs);
+      }
       return 'ok';
     }catch{if(live)setPaused(true);return 'fail';}
   }});void poller.start();
