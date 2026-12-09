@@ -5,6 +5,7 @@ import { adminOrdersNav, openAdminNav, punchStaffOrder } from './admin';
 test('editing an already-printed order alerts on Live orders and auto-prints an AMENDED ticket with Changes', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'false');
     window.print = () => {
       const root = window.top as Window & { __printed?: string[] };
       root.__printed = root.__printed ?? [];

@@ -68,9 +68,31 @@ function printFrameDocument(srcdoc: string, timeoutMs: number): Promise<void> {
   });
 }
 
-export async function printTicket(id: string, timeoutMs = PRINT_TIMEOUT_MS): Promise<void> {
-  const response = await fetch(`/cms/orders/${id}/ticket`, { cache: 'no-store' });
+export async function printTicket(id: string, timeoutMs = PRINT_TIMEOUT_MS, copy?: 'kitchen' | 'packing'): Promise<void> {
+  const query = copy ? `?copy=${copy}` : '';
+  const response = await fetch(`/cms/orders/${id}/ticket${query}`, { cache: 'no-store' });
   if (!response.ok) throw new Error('ticket');
+  const html = await response.text();
+  await printFrameDocument(ticketDocument(html), timeoutMs);
+}
+
+/** Print Copy 1 (Kitchen/Chef) then Copy 2 (Packing/Customer Bag) for one kitchen claim. */
+export async function printKitchenCopies(id: string, timeoutMs = PRINT_TIMEOUT_MS): Promise<void> {
+  await printTicket(id, timeoutMs, 'kitchen');
+  await printTicket(id, timeoutMs, 'packing');
+}
+
+export async function printSettlementReceipt(
+  id: string,
+  extras?: { receivedMinor?: number; changeMinor?: number },
+  timeoutMs = PRINT_TIMEOUT_MS,
+): Promise<void> {
+  const params = new URLSearchParams();
+  if (extras?.receivedMinor != null) params.set('received', String(extras.receivedMinor));
+  if (extras?.changeMinor != null) params.set('change', String(extras.changeMinor));
+  const query = params.toString() ? `?${params}` : '';
+  const response = await fetch(`/cms/orders/${id}/settlement${query}`, { cache: 'no-store' });
+  if (!response.ok) throw new Error('settlement');
   const html = await response.text();
   await printFrameDocument(ticketDocument(html), timeoutMs);
 }

@@ -1,8 +1,10 @@
 import type { TicketModel } from '@/ordering/ticket';
+import { kitchenCopyBanner, type KitchenCopyRole } from '@/ordering/print-copies';
 import { OrderBarcode, ThermalBrand, ThermalColumns, ThermalPaper, ThermalWho } from './ThermalPaper';
 
-export function Ticket({ model, logo }: { model: TicketModel; logo?: string }) {
+export function Ticket({ model, logo, copyRole }: { model: TicketModel; logo?: string; copyRole?: KitchenCopyRole }) {
   return <ThermalPaper orderId={model.id}>
+    {copyRole && <p className="ticket-banner" data-copy-role={copyRole}>{kitchenCopyBanner(copyRole)}</p>}
     {model.amended && <p className="ticket-banner">AMENDED · <span lang="ar">معدّل</span></p>}
     {model.reprint && <p className="ticket-banner">{model.reprint}</p>}
     {model.amended && model.changes.length > 0 && (
