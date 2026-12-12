@@ -102,3 +102,35 @@ test('kitchen activity signal changes when a staff order is punched', async () =
   const after = await kitchenWatch.kitchenActivitySignal({ kind: 'branch', branchId: 'down-town' });
   assert.notEqual(after, before);
 });
+
+async function punch(plate: string) {
+  installStaffCookie(ADMIN_TOKEN);
+  const response = await createRoute.POST(post('http://localhost/api/admin/orders', {
+    branchId: 'down-town',
+    plate,
+    instructions: '',
+    idempotencyKey: randomUUID().replace(/-/g, ''),
+    lines: [{ dishId: dish.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
+  }));
+  assert.equal(response.status, 201, JSON.stringify(await response.clone().json()));
+  return (await response.json() as { id: string }).id;
+}
+
+const ctx = { actor: 'kw-admin', ip: '127.0.0.1', userAgent: 'test' };
+const downtown = { kind: 'branch', branchId: 'down-town' } as const;
+
+test('kitchen activity signal changes when another device changes an order status', async () => {
+  const { transitionOrder } = await import('../src/ordering/orders');
+  const id = await punch('WATCH2');
+  const before = await kitchenWatch.kitchenActivitySignal(downtown);
+  await transitionOrder({ kind: 'all' }, id, { expected: 'preparing', to: 'ready' }, ctx, new Date(Date.now() + 5_000), 'admin');
+  assert.notEqual(await kitchenWatch.kitchenActivitySignal(downtown), before);
+});
+
+test('kitchen activity signal changes when another device voids an order', async () => {
+  const { voidOrder } = await import('../src/ordering/order-void');
+  const id = await punch('WATCH3');
+  const before = await kitchenWatch.kitchenActivitySignal(downtown);
+  await voidOrder({ kind: 'all' }, id, { reason: 'test_order' }, ctx, 'admin');
+  assert.notEqual(await kitchenWatch.kitchenActivitySignal(downtown), before);
+});
