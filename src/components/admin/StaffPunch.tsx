@@ -13,12 +13,13 @@ import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelecti
 import { formatMinor } from '@/lib/money';
 import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
 import { printKitchenCopies } from './print-ticket';
+import { staffPunchAutoPrintEnabled } from '@/ordering/staff-punch-auto-print';
 
 const AUTO_PRINT = 'sushinaa-auto-print';
 
 async function autoPrintStaffOrder(id: string) {
-  let enabled = true;
-  try { enabled = localStorage.getItem(AUTO_PRINT) !== 'false'; } catch { /* Optional preference. */ }
+  let enabled = false;
+  try { enabled = staffPunchAutoPrintEnabled(localStorage.getItem(AUTO_PRINT)); } catch { /* Optional preference. */ }
   if (!enabled) return;
   let claim: Response | undefined;
   for (let attempt = 0; attempt < 2 && !claim; attempt++) {
