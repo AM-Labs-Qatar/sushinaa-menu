@@ -84,3 +84,36 @@ test('staff POS allows selecting multiple toppings and exclusive None on Tempura
     await page.request.put('/api/admin/menu', { headers, data: { menu: original.menu, revision: latest.revision } });
   }
 });
+
+test('staff POS auto-print switch is off by default and persists on this device', async ({ page, baseURL }) => {
+  const headers = { Origin: baseURL! };
+  expect((await page.request.post('/api/admin/session', { headers, data: admin })).status()).toBe(200);
+  const original = await (await page.request.get('/api/admin/menu')).json();
+  const menu = structuredClone(original.menu);
+  for (const branch of menu.branches) {
+    if (branch.slug === 'down-town') branch.orderingModes = ['pickup', 'staff'];
+  }
+  expect((await page.request.put('/api/admin/menu', { headers, data: { menu, revision: original.revision } })).status()).toBe(200);
+
+  try {
+    await page.goto('/admin');
+    await page.evaluate(() => localStorage.removeItem('sushinaa-auto-print'));
+    await page.reload();
+    await openAdminNav(page);
+    await page.getByRole('button', { name: 'New order', exact: true }).click();
+    const toggle = page.locator('.staff-punch').getByRole('button', { name: 'Auto-print on this device' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('sushinaa-auto-print'))).toBe('true');
+
+    await page.reload();
+    await openAdminNav(page);
+    await page.getByRole('button', { name: 'New order', exact: true }).click();
+    await expect(page.locator('.staff-punch').getByRole('button', { name: 'Auto-print on this device' })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await page.evaluate(() => localStorage.removeItem('sushinaa-auto-print')).catch(() => undefined);
+    const latest = await (await page.request.get('/api/admin/menu')).json();
+    await page.request.put('/api/admin/menu', { headers, data: { menu: original.menu, revision: latest.revision } });
+  }
+});
