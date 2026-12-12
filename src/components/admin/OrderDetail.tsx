@@ -21,6 +21,7 @@ import { nationalPhone } from '@/ordering/checkout/validation';
 import { orderTotals, editReasonLabel, editReasons, percentOff, type EditReason } from '@/ordering/edits';
 import { imageFor,selectionLabel } from '@/ordering/price';
 import type { Dish } from '@/catalog/types';
+import { printClaimError, printErrorCode } from '@/ordering/print-claim-error';
 import { printKitchenCopies, printSettlementReceipt } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
@@ -382,8 +383,8 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       }
     }
     if (!claim) throw new Error('PRINT_FAILED');
-    const body = await claim.json() as { claimId?: string };
-    if (!claim.ok || !body.claimId) throw new Error('PRINT_FAILED');
+    const body = await claim.json() as { claimId?: string; code?: string };
+    if (!claim.ok || !body.claimId) throw new Error(printClaimError(claim.status, body.code));
     await printKitchenCopies(id);
     const done = await fetch(`/api/staff/orders/${id}/print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
     if (!done.ok) throw new Error('PRINT_FAILED');
@@ -431,7 +432,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     if (busy) return;
     setBusy(true); setError('');
     try { await sendKitchenPrint(mode); }
-    catch { setError('PRINT_FAILED'); }
+    catch (e) { setError(printErrorCode(e)); }
     finally { setBusy(false); }
   }
   async function printSettlementNow(mode: 'manual' | 'reprint') {
@@ -475,7 +476,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       if (to === 'accepted') {
         await postStatus('preparing', 'accepted');
         shown = 'preparing';
-        void sendKitchenPrint('manual').catch(() => setError('PRINT_FAILED'));
+        void sendKitchenPrint('manual').catch((e) => setError(printErrorCode(e)));
       }
       notify({ tone: 'ok', text: text('Order updated', 'تم تحديث الطلب') + ` · ${staffLabels[staffStatus(shown)][lang]}` });
       setCancel(false);
@@ -622,7 +623,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const branchName=branch?(lang==='ar'?branch.nameAr:branch.name):'';
   return <section className="staff-order-detail" aria-busy={busy}>
     <button type="button" className="ops-detail-back" onClick={onBack}>← {text('Back to orders', 'العودة إلى الطلبات')}</button>
-    {error && <p role="alert" className="staff-error">{error === 'STALE_STATUS' ? text('Another team member updated this order. The latest status is shown.', 'حدّث موظف آخر هذا الطلب. تظهر الحالة الأحدث الآن.') : error === 'LOAD_FAILED' ? text('Unable to load order. Please retry.', 'تعذّر تحميل الطلب. يرجى المحاولة مجدداً.') : error === 'PRINT_FAILED' ? text('Unable to print this ticket. Please retry.', 'تعذّرت طباعة التذكرة. يرجى المحاولة مجدداً.') : error === 'SETTLEMENT_PRINT_FAILED' ? text('Unable to print this payment receipt. Please retry.', 'تعذّرت طباعة إيصال الدفع. يرجى المحاولة مجدداً.') : error === 'REFUND_REQUIRED' ? text('Refund the Sadad payment first, then void this invoice.', 'استرد دفعة سداد أولاً، ثم ألغِ الفاتورة.') : error === 'BELOW_ZERO' ? text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.') : error === 'APPROVAL_REQUIRED' || error === 'APPROVAL_INVALID' ? text('Ask a supervisor to approve this first.', 'اطلب من المشرف الموافقة أولاً.') : text('Unable to update this order. Please retry.', 'تعذّر تحديث الطلب. يرجى المحاولة مجدداً.')}</p>}
+    {error && <p role="alert" className="staff-error">{error === 'STALE_STATUS' ? text('Another team member updated this order. The latest status is shown.', 'حدّث موظف آخر هذا الطلب. تظهر الحالة الأحدث الآن.') : error === 'LOAD_FAILED' ? text('Unable to load order. Please retry.', 'تعذّر تحميل الطلب. يرجى المحاولة مجدداً.') : error === 'PRINT_FAILED' ? text('Unable to print this ticket. Please retry.', 'تعذّرت طباعة التذكرة. يرجى المحاولة مجدداً.') : error === 'PRINT_IN_PROGRESS' ? text('Printing already in progress on another device, wait a moment', 'الطباعة جارية بالفعل على جهاز آخر، انتظر قليلاً') : error === 'SETTLEMENT_PRINT_FAILED' ? text('Unable to print this payment receipt. Please retry.', 'تعذّرت طباعة إيصال الدفع. يرجى المحاولة مجدداً.') : error === 'REFUND_REQUIRED' ? text('Refund the Sadad payment first, then void this invoice.', 'استرد دفعة سداد أولاً، ثم ألغِ الفاتورة.') : error === 'BELOW_ZERO' ? text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.') : error === 'APPROVAL_REQUIRED' || error === 'APPROVAL_INVALID' ? text('Ask a supervisor to approve this first.', 'اطلب من المشرف الموافقة أولاً.') : text('Unable to update this order. Please retry.', 'تعذّر تحديث الطلب. يرجى المحاولة مجدداً.')}</p>}
     {data && <>
       <header className="ops-detail-heading">
         <div className="ops-detail-title">
