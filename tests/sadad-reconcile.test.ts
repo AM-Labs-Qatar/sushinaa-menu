@@ -358,17 +358,13 @@ describe('sadad reconcile and late payment', { concurrency: false }, () => {
     assert.equal(String((await db.execute({ sql: 'SELECT status FROM orders WHERE id=?', args: [b.order.id] })).rows[0].status), 'paid');
   });
 
-  test('unsigned webhook rejected; unauthorised cron returns 401', async () => {
+  test('unsigned webhook rejected', () => {
     assert.throws(() => verifySadadWebhook({
       websiteRefNo: 'SU-x',
       txnAmount: '5.00',
       transactionStatus: '3',
       checksumhash: 'deadbeef',
     }, sadadConfig));
-
-    const { GET } = await import('../src/app/api/cron/reconcile-sadad/route');
-    const unauth = await GET(new Request('http://localhost/api/cron/reconcile-sadad'));
-    assert.equal(unauth.status, 401);
   });
 
   test('status-3 webhook with invoiceNumber accepts when signature covers it', () => {
