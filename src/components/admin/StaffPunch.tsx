@@ -88,8 +88,22 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponMessage, setCouponMessage] = useState('');
+  const [autoPrint, setAutoPrint] = useState(false);
   /** One key per punch attempt — renew only after success or when the cart body changes. */
   const attempt = useRef<PunchAttempt | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try { setAutoPrint(staffPunchAutoPrintEnabled(localStorage.getItem(AUTO_PRINT))); } catch { /* Optional preference. */ }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  function toggleAutoPrint() {
+    const next = !autoPrint;
+    setAutoPrint(next);
+    try { localStorage.setItem(AUTO_PRINT, String(next)); } catch { /* Optional preference. */ }
+  }
 
   useEffect(() => {
     if (!placed) return;
@@ -320,6 +334,7 @@ export function StaffPunch({ menu, branchId }: Props) {
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
+      <button type="button" className="ops-quiet-button staff-punch-autoprint" aria-pressed={autoPrint} onClick={toggleAutoPrint}>{text('Auto-print on this device', 'طباعة تلقائية على هذا الجهاز')}</button>
     </header>
 
     <div className="staff-punch-cats" role="tablist" aria-label={text('Categories', 'التصنيفات')}>
