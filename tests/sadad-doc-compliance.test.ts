@@ -1,0 +1,160 @@
+/**
+ * Break-it tests for Sadad doc compliance (Web Checkout 2.1) against the real
+ * 2 Dec 2026 prod field shapes. Fake keys, fake ids, local scratch DB only.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createClient } from '@libsql/client';
+import { sadadSignature } from '../src/ordering/vendors/sadad/signature';
+import { verifySadadCallback } from '../src/ordering/vendors/sadad/verify-callback';
+import { verifySadadWebhook } from '../src/ordering/vendors/sadad/verify-webhook';
+import type { SadadConfig } from '../src/ordering/vendors/sadad/config';
+import { PaymentModeMismatchError } from '../src/ordering/payment-gateway/errors';
+import { sadadKeyFingerprint } from '../src/lib/deploy-env';
+import { prepareTestDb } from './helpers/test-db';
+
+const liveKey = 'doc-compliance-live-key-fixture';
+const testKey = 'doc-compliance-test-key-fixture';
+
+const liveConfig: SadadConfig = {
+  secretKey: liveKey,
+  merchantId: '7000001',
+  publicOrigin: 'https://order.sushinaa.qa',
+  website: 'order.sushinaa.qa',
+  callbackUrl: 'https://order.sushinaa.qa/api/payments/callback',
+  mode: 'live',
+};
+const testConfig: SadadConfig = { ...liveConfig, secretKey: testKey, mode: 'test' };
+
+function sign(fields: Record<string, string>, secret: string) {
+  return { ...fields, checksumhash: sadadSignature(secret, fields) };
+}
+
+/** Field set of Sadad's real prod browser return on 2 Dec (no issandboxmode). Values are fake. */
+function prodCallbackFields(orderId: string, amount: string, txn: string) {
+  return {
+    MID: '7000001',
+    ORDERID: orderId,
+    RESPCODE: '1',
+    RESPMSG: 'Txn Success',
+    STATUS: 'TXN_SUCCESS',
+    TXNAMOUNT: amount,
+    transaction_number: txn,
+    transaction_status: '3',
+    website_ref_no: orderId,
+  };
+}
+
+let dir: string;
+let liveUrl: string;
+const liveEnv = () => ({
+  APP_ENV: 'prod',
+  CMS_DATABASE_URL: liveUrl,
+  PAYMENT_PROVIDER: 'sadad',
+  SADAD_MODE: 'live',
+  SADAD_SECRET_KEY: liveKey,
+  SADAD_MERCHANT_ID: '7000001',
+  SADAD_PUBLIC_ORIGIN: 'https://order.sushinaa.qa',
+});
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'sn-sadad-docs-'));
+  liveUrl = `file:${dir}/live.db`;
+  await prepareTestDb(liveUrl, {
+    environment: 'production',
+    sadadMode: 'live',
+    sadadKeyFp: sadadKeyFingerprint(liveKey),
+    sadadPeerFp: sadadKeyFingerprint(testKey),
+  });
+});
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+let orderSeq = 0;
+async function seedOrder(amountMinor: number) {
+  orderSeq += 1;
+  const id = `SU-00000000-0000-4000-8000-${String(orderSeq).padStart(12, '0')}`;
+  const client = createClient({ url: liveUrl });
+  const now = new Date().toISOString();
+  await client.execute({
+    sql: `INSERT INTO orders (id,branch_id,status,payment_method,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,created_at,updated_at,order_number)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    args: [id, 'down-town', 'placed', 'sadad', 'sess-hash', `idem-${id}`, 'req-hash', JSON.stringify({ branchId: 'down-town' }), amountMinor, 'QAR', now, now, 200000 + orderSeq],
+  });
+  client.close();
+  return id;
+}
+
+async function orderRow(id: string) {
+  const client = createClient({ url: liveUrl });
+  const row = (await client.execute({ sql: 'SELECT status, paid_at, payment_attention FROM orders WHERE id=?', args: [id] })).rows[0];
+  const events = (await client.execute({ sql: 'SELECT kind FROM payment_events WHERE order_id=?', args: [id] })).rows.map((r) => String(r.kind));
+  client.close();
+  return { status: String(row.status), paidAt: row.paid_at, attention: row.payment_attention, events };
+}
+
+type RouteCall = { kind: 'webhook' | 'callback'; payload: Record<string, unknown> };
+type RouteResult = { status: number; location: string | null; body: string };
+
+/** Runs route handlers in a child process (fresh module env per deployment mode). */
+function callRoutes(env: Record<string, string>, calls: RouteCall[]): RouteResult[] {
+  const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+    const logs = []; const log = console.log;
+    for (const k of ['log', 'info', 'warn', 'error']) console[k] = (m) => logs.push(String(m));
+    const { POST: webhook } = await import('./src/app/api/payments/webhook/route.ts');
+    const { POST: callback } = await import('./src/app/api/payments/callback/route.ts');
+    const out = [];
+    for (const call of ${JSON.stringify(calls)}) {
+      const res = call.kind === 'webhook'
+        ? await webhook(new Request('https://order.sushinaa.qa/api/payments/webhook', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.77' },
+            body: JSON.stringify(call.payload),
+          }))
+        : await callback(new Request('https://order.sushinaa.qa/api/payments/callback', {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams(call.payload).toString(),
+          }));
+      out.push({ status: res.status, location: res.headers.get('location'), body: await res.text() });
+    }
+    log(JSON.stringify({ out, logs }));
+  `], { encoding: 'utf8', cwd: process.cwd(), env: { ...process.env, VERCEL: '', CMS_DATABASE_AUTH_TOKEN: '', ...env } });
+  assert.equal(run.status, 0, run.stderr);
+  const parsed = JSON.parse(run.stdout.trim().split('\n').at(-1)!) as { out: RouteResult[]; logs: string[] };
+  if (process.env.DEBUG_ROUTES) process.stdout.write(parsed.logs.join('\n') + '\n');
+  return parsed.out;
+}
+
+// Fix 1: real Sadad browser returns carry no issandboxmode.
+test('live callback with the real 2 Dec field set (no issandboxmode) settles and redirects to paid', async () => {
+  const id = await seedOrder(26700);
+  const [res] = callRoutes(liveEnv(), [{ kind: 'callback', payload: sign(prodCallbackFields(id, '267.00', 'SD-FAKE-0001'), liveKey) }]);
+  assert.equal(res.status, 200);
+  assert.match(res.location ?? '', /\/down-town\/order\?paid=/);
+  const row = await orderRow(id);
+  assert.equal(row.status, 'paid');
+  assert.ok(row.paidAt);
+  assert.equal(row.attention, null);
+  assert.ok(!row.events.includes('mode_mismatch'));
+});
+
+test('callback without a mode flag verifies in live and test mode; an explicit contrary flag still rejects', () => {
+  assert.equal(verifySadadCallback(sign(prodCallbackFields('SU-a', '10.00', 'SD-A'), liveKey), liveConfig).outcome, 'paid');
+  assert.equal(verifySadadCallback(sign(prodCallbackFields('SU-b', '10.00', 'SD-B'), testKey), testConfig).outcome, 'paid');
+  assert.throws(
+    () => verifySadadCallback(sign({ ...prodCallbackFields('SU-c', '10.00', 'SD-C'), issandboxmode: '1' }, liveKey), liveConfig),
+    (err: unknown) => err instanceof PaymentModeMismatchError && err.details.reason === 'test_flag_in_prod',
+  );
+  assert.throws(
+    () => verifySadadCallback(sign({ ...prodCallbackFields('SU-d', '10.00', 'SD-D'), issandboxmode: '0' }, testKey), testConfig),
+    (err: unknown) => err instanceof PaymentModeMismatchError && err.details.reason === 'live_flag_in_dev',
+  );
+  // A sandbox-signed return never verifies against the live key, flag or no flag.
+  assert.throws(() => verifySadadCallback(sign(prodCallbackFields('SU-e', '10.00', 'SD-E'), testKey), liveConfig), /INVALID_CALLBACK/);
+});
+
+void verifySadadWebhook;

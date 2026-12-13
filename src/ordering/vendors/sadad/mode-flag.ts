@@ -39,12 +39,11 @@ export function assertSadadModeFlag(params: {
   eventKind: 'callback' | 'webhook';
 }) {
   const flag = extractSignedModeFlag(params.signedFields);
-  if (
-    (params.expectedMode === 'live' && flag === 'live') ||
-    (params.expectedMode === 'test' && flag === 'test')
-  ) {
-    return;
-  }
+  if (flag === params.expectedMode) return;
+  // Sadad's browser return carries no mode flag (prod callback, 2 Dec). The checksum
+  // signed with this deployment's own key is the identity, so only an explicit
+  // contrary or conflicting flag rejects a callback.
+  if (flag === 'missing' && params.eventKind === 'callback') return;
 
   const isProd = params.expectedMode === 'live';
   const attention = isProd ? ('mode_mismatch' as const) : ('live_money_in_dev' as const);

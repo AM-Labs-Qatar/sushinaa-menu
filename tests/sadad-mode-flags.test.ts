@@ -193,7 +193,7 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
     );
   }
 
-  // missing flag fails closed in BOTH prod and dev
+  // missing webhook flag fails closed
   assert.throws(
     () =>
       verifySadadWebhook(
@@ -206,14 +206,13 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
     (err: unknown) =>
       err instanceof PaymentModeMismatchError && err.details.attention === 'mode_mismatch',
   );
-  assert.throws(
-    () =>
-      verifySadadCallback(
-        signCallback({ ORDERID: 'SU-5', TXNAMOUNT: '5.00', RESPCODE: '1' }, testKey),
-        devConfig,
-      ),
-    (err: unknown) =>
-      err instanceof PaymentModeMismatchError && err.details.attention === 'live_money_in_dev',
+  // Callbacks carry no mode flag in real Sadad returns: missing is allowed (key-signed checksum is the identity).
+  assert.equal(
+    verifySadadCallback(
+      signCallback({ ORDERID: 'SU-5', TXNAMOUNT: '5.00', RESPCODE: '1' }, testKey),
+      devConfig,
+    ).orderId,
+    'SU-5',
   );
 
   // unsigned flag in productdetail[0][...] never counts and fails closed as missing
