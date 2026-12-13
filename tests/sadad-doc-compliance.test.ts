@@ -251,3 +251,15 @@ test('an uppercase checksumhash with the right digest verifies; a wrong digest s
   const wrong = sadadSignature(testKey, fields).toUpperCase();
   assert.throws(() => verifySadadCallback({ ...fields, checksumhash: wrong }, liveConfig), /INVALID_CALLBACK/);
 });
+
+// Fix 5: without transaction_status the callback outcome is unknown, so it is processing (never paid or failed).
+test('callback with RESPCODE but no transaction_status maps to processing, never paid or failed', () => {
+  for (const code of ['400', '402', '1', '810']) {
+    const { transaction_status: _drop, ...fields } = { ...prodCallbackFields('SU-r1', '10.00', `SD-R-${code}`), RESPCODE: code };
+    void _drop;
+    const fact = verifySadadCallback(sign(fields, liveKey), liveConfig);
+    assert.equal(fact.ourStatus, 'processing', code);
+    assert.notEqual(fact.outcome, 'paid', code);
+  }
+  assert.equal(verifySadadCallback(sign(prodCallbackFields('SU-r2', '10.00', 'SD-R-OK'), liveKey), liveConfig).outcome, 'paid');
+});
