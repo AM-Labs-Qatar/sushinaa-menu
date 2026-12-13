@@ -1123,6 +1123,7 @@
 .staff-punch { display: grid; gap: var(--space-8); min-height: 0; }
 .staff-punch-bar { display: grid; grid-template-columns: minmax(140px, 180px) 1fr; gap: var(--space-8); align-items: end; }
 .staff-punch-bar:not(:has(.staff-punch-branch)) { grid-template-columns: 1fr; }
+.staff-punch-autoprint { justify-self: start; }
 .staff-punch-bar label { display: grid; gap: 2px; font-size: var(--text-11); font-weight: 650; }
 .staff-punch-bar input, .staff-punch-bar select { min-height: 40px; padding: var(--space-6) var(--space-10); font-size: var(--text-14); }
 .staff-punch-plate, .staff-punch-phone { display: grid; gap: 4px; font-size: var(--text-12); font-weight: 650; }
