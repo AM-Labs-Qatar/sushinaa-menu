@@ -239,3 +239,15 @@ test('61 valid webhooks from one Sadad IP within 15 minutes are all processed', 
   client.close();
   assert.equal(Number(paid.n), 61);
 });
+
+// Fix 4: docs describe an uppercase hex signature and compare case-insensitively.
+test('an uppercase checksumhash with the right digest verifies; a wrong digest still fails', () => {
+  const fields = prodCallbackFields('SU-u1', '10.00', 'SD-U1');
+  const upper = { ...fields, checksumhash: sadadSignature(liveKey, fields).toUpperCase() };
+  assert.equal(verifySadadCallback(upper, liveConfig).outcome, 'paid');
+  const webhook = webhookFields('SU-u2', 10, 'SD-U2', 0);
+  const signedWebhook = signRaw(webhook, liveKey);
+  assert.equal(verifySadadWebhook({ ...signedWebhook, checksumhash: signedWebhook.checksumhash.toUpperCase() }, liveConfig).outcome, 'paid');
+  const wrong = sadadSignature(testKey, fields).toUpperCase();
+  assert.throws(() => verifySadadCallback({ ...fields, checksumhash: wrong }, liveConfig), /INVALID_CALLBACK/);
+});
