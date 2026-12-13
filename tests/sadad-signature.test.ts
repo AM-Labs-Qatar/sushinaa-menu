@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sadadSignature, signaturesMatch } from '../src/ordering/vendors/sadad/signature';
 import { buildSadadLaunch, formatMajorAmount, formatTxnDate } from '../src/ordering/vendors/sadad/begin';
-import { fromRespCode, fromTransactionStatus, majorToMinor } from '../src/ordering/vendors/sadad/map-status';
+import { fromTransactionStatus, majorToMinor } from '../src/ordering/vendors/sadad/map-status';
 import { verifySadadCallback } from '../src/ordering/vendors/sadad/verify-callback';
 import { verifySadadWebhook } from '../src/ordering/vendors/sadad/verify-webhook';
 import type { SadadConfig } from '../src/ordering/vendors/sadad/config';
@@ -73,7 +73,6 @@ test('format helpers stay pure', () => {
   assert.equal(majorToMinor('12.34'), 1234);
   assert.equal(fromTransactionStatus(3).outcome, 'paid');
   assert.equal(fromTransactionStatus(1).ourStatus, 'processing');
-  assert.equal(fromRespCode('1').outcome, 'paid');
 });
 
 test('buildSadadLaunch always aligns single product line amount and quantity 1 with TXN_AMOUNT', () => {
@@ -96,6 +95,7 @@ test('callback verify accepts a correctly signed paid payload', () => {
     ORDERID: 'SU-paid-1',
     TXNAMOUNT: '10.00',
     RESPCODE: '1',
+    transaction_status: '3',
     transaction_number: 'txn-9',
     issandboxmode: '1',
   };

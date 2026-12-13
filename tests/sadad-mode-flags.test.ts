@@ -65,6 +65,7 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
         ORDERID: 'SU-1',
         TXNAMOUNT: '10.00',
         RESPCODE: '1',
+        transaction_status: '3',
         transaction_number: 'c-prod-ok',
         issandboxmode: 'false',
       },
@@ -96,6 +97,7 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
         ORDERID: 'SU-2',
         TXNAMOUNT: '5.00',
         RESPCODE: '1',
+        transaction_status: '3',
         transaction_number: 'c-dev-ok',
         issandboxmode: 'true',
       },
@@ -135,6 +137,7 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
               ORDERID: 'SU-3',
               TXNAMOUNT: '10.00',
               RESPCODE: '1',
+              transaction_status: '3',
               transaction_number: `c-prod-test-${keyName}`,
               [keyName]: 'true',
             },
@@ -179,6 +182,7 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
               ORDERID: 'SU-4',
               TXNAMOUNT: '5.00',
               RESPCODE: '1',
+              transaction_status: '3',
               transaction_number: `c-dev-live-${keyName}`,
               [keyName]: 'false',
             },
@@ -193,27 +197,30 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
     );
   }
 
-  // missing flag fails closed in BOTH prod and dev
-  assert.throws(
-    () =>
-      verifySadadWebhook(
-        signWebhook(
-          { websiteRefNo: 'SU-5', txnAmount: '5.00', transactionStatus: '3' },
-          liveKey,
-        ),
-        prodConfig,
-      ),
-    (err: unknown) =>
-      err instanceof PaymentModeMismatchError && err.details.attention === 'mode_mismatch',
+  // Webhook isTestMode: "1 = Test, any other value = Live". Missing is live in prod, rejected in dev.
+  assert.equal(
+    verifySadadWebhook(
+      signWebhook({ websiteRefNo: 'SU-5', txnAmount: '5.00', transactionStatus: '3' }, liveKey),
+      prodConfig,
+    ).outcome,
+    'paid',
   );
   assert.throws(
     () =>
-      verifySadadCallback(
-        signCallback({ ORDERID: 'SU-5', TXNAMOUNT: '5.00', RESPCODE: '1' }, testKey),
+      verifySadadWebhook(
+        signWebhook({ websiteRefNo: 'SU-5', txnAmount: '5.00', transactionStatus: '3' }, testKey),
         devConfig,
       ),
     (err: unknown) =>
       err instanceof PaymentModeMismatchError && err.details.attention === 'live_money_in_dev',
+  );
+  // Callbacks carry no mode flag in real Sadad returns: missing is allowed (key-signed checksum is the identity).
+  assert.equal(
+    verifySadadCallback(
+      signCallback({ ORDERID: 'SU-5', TXNAMOUNT: '5.00', RESPCODE: '1', transaction_status: '3' }, testKey),
+      devConfig,
+    ).orderId,
+    'SU-5',
   );
 
   // unsigned flag in productdetail[0][...] never counts and fails closed as missing
@@ -372,7 +379,7 @@ test('webhook and callback routes record payment_attention and log PR 1 events o
       SADAD_PUBLIC_ORIGIN: 'https://test-dev.vercel.app',
     };
 
-    // prod + test-flagged webhook -> 400, mode_mismatch, payment.mode_mismatch, not paid
+    // prod + test-flagged webhook -> 200 ack (Sadad docs), mode_mismatch, payment.mode_mismatch, not paid
     const prodWebhookFail = callRoute(
       prodEnv,
       'webhook',
@@ -392,7 +399,7 @@ test('webhook and callback routes record payment_attention and log PR 1 events o
       status: number;
       logs: Array<{ event: string }>;
     };
-    assert.equal(prodRes.status, 400);
+    assert.equal(prodRes.status, 200);
     assert.ok(prodRes.logs.some((l) => l.event === 'payment.mode_mismatch'));
 
     // dev + live-flagged callback -> pay=received, live_money_in_dev, payment.live_money_in_dev, not paid
@@ -404,6 +411,7 @@ test('webhook and callback routes record payment_attention and log PR 1 events o
           ORDERID: devOrderId,
           TXNAMOUNT: '5.00',
           RESPCODE: '1',
+          transaction_status: '3',
           transaction_number: 'c-mismatch-1',
           issandboxmode: '0',
         },
@@ -446,6 +454,7 @@ test('webhook and callback routes record payment_attention and log PR 1 events o
           ORDERID: devOkId,
           TXNAMOUNT: '5.00',
           RESPCODE: '1',
+          transaction_status: '3',
           transaction_number: 'c-dev-settle',
           issandboxmode: '1',
         },
