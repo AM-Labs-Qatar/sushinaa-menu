@@ -193,18 +193,22 @@ test('verifySadadWebhook and verifySadadCallback enforce signed mode flags in pr
     );
   }
 
-  // missing webhook flag fails closed
+  // Webhook isTestMode: "1 = Test, any other value = Live". Missing is live in prod, rejected in dev.
+  assert.equal(
+    verifySadadWebhook(
+      signWebhook({ websiteRefNo: 'SU-5', txnAmount: '5.00', transactionStatus: '3' }, liveKey),
+      prodConfig,
+    ).outcome,
+    'paid',
+  );
   assert.throws(
     () =>
       verifySadadWebhook(
-        signWebhook(
-          { websiteRefNo: 'SU-5', txnAmount: '5.00', transactionStatus: '3' },
-          liveKey,
-        ),
-        prodConfig,
+        signWebhook({ websiteRefNo: 'SU-5', txnAmount: '5.00', transactionStatus: '3' }, testKey),
+        devConfig,
       ),
     (err: unknown) =>
-      err instanceof PaymentModeMismatchError && err.details.attention === 'mode_mismatch',
+      err instanceof PaymentModeMismatchError && err.details.attention === 'live_money_in_dev',
   );
   // Callbacks carry no mode flag in real Sadad returns: missing is allowed (key-signed checksum is the identity).
   assert.equal(

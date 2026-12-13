@@ -157,4 +157,47 @@ test('callback without a mode flag verifies in live and test mode; an explicit c
   assert.throws(() => verifySadadCallback(sign(prodCallbackFields('SU-e', '10.00', 'SD-E'), testKey), liveConfig), /INVALID_CALLBACK/);
 });
 
-void verifySadadWebhook;
+
+// Fix 2: webhook isTestMode per docs: "1 = Test, any other value = Live".
+function webhookFields(orderId: string, amount: number, txn: string, flag?: unknown) {
+  const raw: Record<string, unknown> = { websiteRefNo: orderId, txnAmount: amount, transactionStatus: 3, transactionNumber: txn };
+  if (flag !== undefined) raw.isTestMode = flag;
+  return raw;
+}
+function signRaw(raw: Record<string, unknown>, secret: string) {
+  const asStrings = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, String(v)]));
+  return { ...raw, checksumhash: sadadSignature(secret, asStrings) };
+}
+
+test('live webhook with isTestMode 0, "0", another value or missing verifies; 1 or true is rejected', () => {
+  for (const flag of [0, '0', 'false', '2', undefined]) {
+    const fact = verifySadadWebhook(signRaw(webhookFields('SU-w1', 10, `SD-W1-${String(flag)}`, flag), liveKey), liveConfig);
+    assert.equal(fact.outcome, 'paid', String(flag));
+  }
+  for (const flag of [1, '1', true, 'true']) {
+    assert.throws(
+      () => verifySadadWebhook(signRaw(webhookFields('SU-w2', 10, 'SD-W2', flag), liveKey), liveConfig),
+      (err: unknown) => err instanceof PaymentModeMismatchError && err.details.attention === 'mode_mismatch',
+      String(flag),
+    );
+  }
+});
+
+test('test-mode webhook requires isTestMode 1; 0 or missing is rejected', () => {
+  assert.equal(verifySadadWebhook(signRaw(webhookFields('SU-w3', 5, 'SD-W3', 1), testKey), testConfig).outcome, 'paid');
+  for (const flag of [0, '0', undefined]) {
+    assert.throws(
+      () => verifySadadWebhook(signRaw(webhookFields('SU-w4', 5, 'SD-W4', flag), testKey), testConfig),
+      (err: unknown) => err instanceof PaymentModeMismatchError && err.details.attention === 'live_money_in_dev',
+      String(flag),
+    );
+  }
+});
+
+test('live webhook without isTestMode settles the order through the route', async () => {
+  const id = await seedOrder(1500);
+  callRoutes(liveEnv(), [{ kind: 'webhook', payload: signRaw(webhookFields(id, 15, 'SD-FAKE-0002'), liveKey) }]);
+  const row = await orderRow(id);
+  assert.equal(row.status, 'paid');
+  assert.equal(row.attention, null);
+});
