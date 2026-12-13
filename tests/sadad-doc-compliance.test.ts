@@ -201,3 +201,41 @@ test('live webhook without isTestMode settles the order through the route', asyn
   assert.equal(row.status, 'paid');
   assert.equal(row.attention, null);
 });
+
+// Fix 3: Sadad requires HTTP 200 {"status":"success"} for every webhook; non-200 makes it retry.
+test('webhook answers 200 ack for a bad checksum, a mode mismatch and a duplicate, without acting on them', async () => {
+  const bad = await seedOrder(1000);
+  const mismatch = await seedOrder(1000);
+  const dup = await seedOrder(1000);
+  const valid = signRaw(webhookFields(dup, 10, 'SD-FAKE-DUP', 0), liveKey);
+  const results = callRoutes(liveEnv(), [
+    { kind: 'webhook', payload: { ...webhookFields(bad, 10, 'SD-FAKE-BAD', 0), checksumhash: 'f'.repeat(64) } },
+    { kind: 'webhook', payload: signRaw(webhookFields(mismatch, 10, 'SD-FAKE-MM', 1), liveKey) },
+    { kind: 'webhook', payload: valid },
+    { kind: 'webhook', payload: valid },
+  ]);
+  for (const res of results) {
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), { status: 'success' });
+  }
+  const badRow = await orderRow(bad);
+  assert.equal(badRow.status, 'placed');
+  assert.deepEqual(badRow.events, []);
+  const mmRow = await orderRow(mismatch);
+  assert.equal(mmRow.status, 'placed');
+  assert.equal(mmRow.attention, 'mode_mismatch');
+  const dupRow = await orderRow(dup);
+  assert.equal(dupRow.status, 'paid');
+  assert.equal(dupRow.events.filter((k) => k === 'settled').length, 1);
+});
+
+test('61 valid webhooks from one Sadad IP within 15 minutes are all processed', async () => {
+  const ids: string[] = [];
+  for (let i = 0; i < 61; i++) ids.push(await seedOrder(500));
+  const results = callRoutes(liveEnv(), ids.map((id, i) => ({ kind: 'webhook' as const, payload: signRaw(webhookFields(id, 5, `SD-FAKE-R${i}`, 0), liveKey) })));
+  assert.ok(results.every((res) => res.status === 200));
+  const client = createClient({ url: liveUrl });
+  const paid = (await client.execute({ sql: `SELECT COUNT(*) AS n FROM orders WHERE id IN (${ids.map(() => '?').join(',')}) AND status='paid'`, args: ids })).rows[0];
+  client.close();
+  assert.equal(Number(paid.n), 61);
+});

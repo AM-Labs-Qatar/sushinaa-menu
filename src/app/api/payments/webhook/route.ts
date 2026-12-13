@@ -2,8 +2,6 @@ import { applyVerifiedFact, recordPaymentModeMismatch } from '@/ordering/payment
 import { PaymentModeMismatchError } from '@/ordering/payment-gateway/errors';
 import { assertRuntimeIdentity } from '@/cms/env-guard';
 import { gateway, resolvePaymentProvider, webhookAck } from '@/ordering/payment-gateway/resolve';
-import { rateAllowed } from '@/ordering/rate-limit';
-import { auditContext } from '@/cms/audit';
 import { loggedModeValue, paymentLog, sadadWebhookFields } from '@/ordering/payment-log';
 
 export const runtime = 'nodejs';
@@ -11,18 +9,27 @@ export const dynamic = 'force-dynamic';
 
 const ack = () => Response.json(webhookAck(), { status: 200, headers: { 'Cache-Control': 'no-store' } });
 
-/** Authoritative Sadad settlement for online-paid pickup orders. */
+/**
+ * Authoritative Sadad settlement for online-paid pickup orders.
+ * Sadad requires HTTP 200 {"status":"success"} for every delivery, including bad
+ * checksums and duplicates (non-200 triggers retries), so invalid or unverified
+ * payloads are logged and acked without acting on them. No per-IP rate limit:
+ * every delivery comes from Sadad's servers and only a valid signature acts.
+ * Our own failures (runtime identity, DB) still return 500 so Sadad retries.
+ */
 export async function POST(request: Request) {
   try {
     if (resolvePaymentProvider() !== 'sadad') {
       paymentLog('warn', { event: 'webhook.skipped', reason: 'provider_not_sadad' });
       return ack();
     }
-    if (!await rateAllowed('checkout', auditContext(request, null).ip)) {
-      paymentLog('warn', { event: 'webhook.rate_limited', httpStatus: 429 });
-      return Response.json({ status: 'error' }, { status: 429 });
+    let raw: unknown;
+    try {
+      raw = await request.json();
+    } catch {
+      paymentLog('error', { event: 'webhook.verify_failed', reason: 'INVALID_JSON' });
+      return ack();
     }
-    const raw = await request.json() as unknown;
     const fieldNames = raw && typeof raw === 'object' && !Array.isArray(raw)
       ? Object.keys(raw as object).sort()
       : [];
@@ -43,14 +50,14 @@ export async function POST(request: Request) {
       ...(isTestMode ? { isTestMode } : {}),
     });
 
+    await assertRuntimeIdentity();
     let fact;
     try {
-      await assertRuntimeIdentity();
       fact = await gateway().verifyWebhook(raw);
     } catch (error) {
       if (error instanceof PaymentModeMismatchError) {
         await recordPaymentModeMismatch(error.details);
-        return Response.json({ status: 'error' }, { status: 400 });
+        return ack();
       }
       const reason = error instanceof Error ? error.message : 'VERIFY_FAILED';
       // Log only: never write payment_events for unverified payloads. Those rows
@@ -64,7 +71,7 @@ export async function POST(request: Request) {
         websiteRefNo: gatewayNote.websiteRefNo,
         invoiceNumber: gatewayNote.invoiceNumber,
       });
-      return Response.json({ status: 'error' }, { status: 400 });
+      return ack();
     }
 
     const result = await applyVerifiedFact(fact);
@@ -85,6 +92,6 @@ export async function POST(request: Request) {
       event: 'webhook.error',
       reason: error instanceof Error ? error.message : 'UNKNOWN',
     });
-    return Response.json({ status: 'error' }, { status: 400 });
+    return Response.json({ status: 'error' }, { status: 500 });
   }
 }

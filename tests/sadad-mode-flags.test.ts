@@ -375,7 +375,7 @@ test('webhook and callback routes record payment_attention and log PR 1 events o
       SADAD_PUBLIC_ORIGIN: 'https://test-dev.vercel.app',
     };
 
-    // prod + test-flagged webhook -> 400, mode_mismatch, payment.mode_mismatch, not paid
+    // prod + test-flagged webhook -> 200 ack (Sadad docs), mode_mismatch, payment.mode_mismatch, not paid
     const prodWebhookFail = callRoute(
       prodEnv,
       'webhook',
@@ -395,7 +395,7 @@ test('webhook and callback routes record payment_attention and log PR 1 events o
       status: number;
       logs: Array<{ event: string }>;
     };
-    assert.equal(prodRes.status, 400);
+    assert.equal(prodRes.status, 200);
     assert.ok(prodRes.logs.some((l) => l.event === 'payment.mode_mismatch'));
 
     // dev + live-flagged callback -> pay=received, live_money_in_dev, payment.live_money_in_dev, not paid
