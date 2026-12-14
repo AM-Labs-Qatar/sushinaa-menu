@@ -56,7 +56,6 @@ const REQUIRED_COLUMNS: Record<string, readonly string[]> = {
     "last_printed_at",
     "closed_at",
     "payment_attention",
-    "last_reconciled_at",
   ],
   payment_attempts: ["id", "order_id", "provider", "reference", "status", "created_at", "updated_at"],
   order_events: ["id", "order_id", "provider_event", "type", "created_at"],

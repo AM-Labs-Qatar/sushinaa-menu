@@ -4,6 +4,8 @@ import { join } from "node:path";
 const FORBIDDEN = /\b(DROP|RENAME)\b/i;
 const ALLOWED_DROP_INDEX =
   /^\s*DROP\s+INDEX\s+IF\s+EXISTS\s+[A-Za-z_][A-Za-z0-9_]*\s*;\s*--\s*allow-drop-index\b.*$/i;
+const ALLOWED_DROP_COLUMN =
+  /^\s*ALTER\s+TABLE\s+[A-Za-z_][A-Za-z0-9_]*\s+DROP\s+COLUMN\s+[A-Za-z_][A-Za-z0-9_]*\s*;\s*--\s*allow-drop-column\b.*$/i;
 const SRC_DDL =
   /\b(?:CREATE|ALTER|DROP)\s+(?:TEMP(?:ORARY)?\s+|UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\b/i;
 const SRC_EXT = /\.(?:ts|tsx|js|mjs|cjs)$/;
@@ -11,7 +13,7 @@ const SRC_EXT = /\.(?:ts|tsx|js|mjs|cjs)$/;
 export function migrationViolations(sql: string): string[] {
   return sql.split(/\r?\n/).flatMap((line, index) => {
     if (!FORBIDDEN.test(line)) return [];
-    if (ALLOWED_DROP_INDEX.test(line)) return [];
+    if (ALLOWED_DROP_INDEX.test(line) || ALLOWED_DROP_COLUMN.test(line)) return [];
     return [`line ${index + 1}: ${line.trim()}`];
   });
 }
