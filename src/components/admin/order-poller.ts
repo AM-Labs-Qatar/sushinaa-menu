@@ -1,10 +1,10 @@
 /** Fallback when the SSE wake channel is down. Healthy polls stay short. */
 export const POLL_OK_MS = 2_000;
-export const POLL_BACKOFF_MS = [5_000, 15_000, 30_000] as const;
+const POLL_BACKOFF_MS = [5_000, 15_000, 30_000] as const;
 
 export type PollResult = 'ok' | 'fail' | 'unauthorized';
 
-export function pollDelay(failures: number) {
+function pollDelay(failures: number) {
   if (failures <= 0) return POLL_OK_MS;
   return POLL_BACKOFF_MS[Math.min(failures, POLL_BACKOFF_MS.length) - 1];
 }
