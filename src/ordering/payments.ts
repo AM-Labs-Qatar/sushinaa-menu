@@ -139,7 +139,7 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
     await appendPaymentEvent({
       orderId: fact.orderId,
       provider: fact.provider,
-      kind: fact.eventKind === 'lookup' ? 'lookup' : fact.eventKind,
+      kind: fact.eventKind,
       ourStatus: 'failed',
       providerReference: fact.reference,
       amountMinor: fact.amountMinor,
@@ -158,7 +158,7 @@ export async function applyVerifiedFact(fact: VerifiedPaymentFact, now = new Dat
   await appendPaymentEvent({
     orderId: fact.orderId,
     provider: fact.provider,
-    kind: fact.eventKind === 'lookup' ? 'lookup' : fact.eventKind,
+    kind: fact.eventKind,
     ourStatus: fact.ourStatus,
     providerReference: fact.reference,
     amountMinor: fact.amountMinor,

@@ -21,6 +21,7 @@ import { OpsIcon,useOperations } from './OperationsUI';
 import { qatarDate } from '@/ordering/operations-calendar';
 import type { OrderIntent } from './Dashboard';
 import { HISTORY_DISPLAY_DAYS, historyEarliestDate, historyLatestDate, historyRangeAllowed } from '@/ordering/history-window';
+import { createLiveRefetchGate } from './live-refetch';
 
 type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;amendedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[];amendedAutoPrint?:OrderSummary[];amendedPendingCount?:number};
 type PrintJob={id:string;mode:'auto'|'amended';key:string};
@@ -30,6 +31,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   const router=useRouter();const {lang}=useLocale();const text=(en:string,ar:string)=>lang==='ar'?ar:en;
   const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
   const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
+  const [gate]=useState(createLiveRefetchGate);
   const autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
   useEffect(()=>{soundRef.current=sound;},[sound]);
@@ -91,7 +93,8 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     // Keep polling while this tab is open but unfocused so arrival/new-order/edit alerts still fire.
     const poller=createOrderPoller({hidden:()=>false,onUnauthorized:()=>router.push('/admin/login'),poll:async()=>{
     try{
-      const params=new URLSearchParams(latest.current?{since:latest.current}:{limit:'1'});
+      const since=latest.current;
+      const params=new URLSearchParams(since?{since}:{limit:'1'});
       if(arrivedCursor.current)params.set('arrivedSince',arrivedCursor.current);
       if(amendedCursor.current)params.set('amendedSince',amendedCursor.current);
       const r=await fetch(`/api/admin/orders?${params}`,{cache:'no-store',signal:controller.signal});if(r.status===401)return 'unauthorized';const body:List=await r.json();if(!r.ok)throw Error('Unavailable');if(!live)return 'ok';setPaused(false);setLastOk(new Date().toISOString());
@@ -105,7 +108,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
         else if(arrived)soundCtrl.current?.playArrived();
         else if(newOrders)soundCtrl.current?.playNewOrder();
       }
-      if(!initial&&activeRef.current&&viewRef.current==='active')setRevision(v=>v+1);
+      if(!initial&&activeRef.current&&viewRef.current==='active'&&gate.shouldRefetch({newOrders,arrived,amended,cursorMoved:latest.current!==since}))setRevision(v=>v+1);
       const nowIso=new Date().toISOString();
       arrivedCursor.current=nowIso;
       amendedCursor.current=nowIso;
@@ -123,10 +126,11 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     }catch{if(live)setPaused(true);return 'fail';}
   }});
     // SSE wakes the poller as soon as kitchen activity changes; 2s poll stays as fallback.
-    const events=connectOrderEvents({onEvent:()=>{if(live)poller.wake();}});
+    // A kitchen event also covers status changes and voids from other devices, which the poll counts miss.
+    const events=connectOrderEvents({onEvent:()=>{if(live){gate.markKitchenEvent();poller.wake();}}});
     void poller.start();
     return()=>{live=false;controller.abort();events.stop();poller.stop();};
-  },[enqueue,onUnread,router]);
+  },[enqueue,gate,onUnread,router]);
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
     {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}

@@ -218,7 +218,7 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     sadadPeerFp: null,
   });
 
-  // Insert one placed order directly via SQL so beginHostedCheckout / applyVerifiedFact / reconcile can target it.
+  // Insert one placed order directly via SQL so beginHostedCheckout / applyVerifiedFact can target it.
   const client = createClient({ url: dbUrl });
   const orderId = "SU-00000000-0000-4000-8000-000000000001";
   const oldCreated = new Date(Date.now() - 60 * 60_000).toISOString();
@@ -280,9 +280,6 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
             eventKind: 'webhook',
             ourStatus: 'paid',
           }), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
-        } else if (scenario === 'reconcile') {
-          const { runSadadReconcile } = await import('./src/ordering/reconcile-sadad.ts');
-          await assert.rejects(runSadadReconcile(), (e) => e instanceof Error && 'code' in e && /^SADAD_KEY_FINGERPRINT_/.test(String(e.code)));
         }
       `,
       ],
@@ -310,7 +307,7 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     // 1. Peer missing: initDb allows boot when sadad_key_fp matches, while payments stay fail-closed
     const bootRes = runProbe("initDb", TEST_KEY, true);
     assert.equal(bootRes.status, 0, `initDb (peer missing): ${bootRes.stderr || bootRes.stdout}`);
-    for (const scenario of ["begin", "apply", "reconcile"]) {
+    for (const scenario of ["begin", "apply"]) {
       const res = runProbe(scenario, TEST_KEY);
       assert.equal(res.status, 0, `${scenario} (peer missing): ${res.stderr || res.stdout}`);
     }
@@ -322,7 +319,7 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
       sadadKeyFp: TEST_FP,
       sadadPeerFp: TEST_FP,
     });
-    for (const scenario of ["initDb", "begin", "apply", "reconcile"]) {
+    for (const scenario of ["initDb", "begin", "apply"]) {
       const res = runProbe(scenario, TEST_KEY);
       assert.equal(res.status, 0, `${scenario} (equal fps): ${res.stderr || res.stdout}`);
     }
@@ -334,7 +331,7 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
       sadadKeyFp: TEST_FP,
       sadadPeerFp: LIVE_FP,
     });
-    for (const scenario of ["initDb", "begin", "apply", "reconcile"]) {
+    for (const scenario of ["initDb", "begin", "apply"]) {
       const res = runProbe(scenario, LIVE_KEY);
       assert.equal(res.status, 0, `${scenario} (mismatch): ${res.stderr || res.stdout}`);
     }

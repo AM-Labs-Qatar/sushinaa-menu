@@ -348,3 +348,28 @@ test('80mm tickets for a short order, a long order and a reprint', async ({ page
   await expect(long.locator('.ticket-banner')).toContainText('Reprint 1');
   await savePdf(long, 'ticket-reprint');
 });
+
+for (const { name, status, code, message } of [
+  { name: 'another device holds the claim', status: 409, code: 'PRINT_IN_PROGRESS', message: 'Printing already in progress on another device, wait a moment' },
+  { name: 'the claim fails for another reason', status: 503, code: 'TEMPORARILY_UNAVAILABLE', message: 'Unable to print this ticket. Please retry.' },
+]) {
+  test(`order detail print shows the right message when ${name}`, async ({ page, baseURL }) => {
+    await page.context().addInitScript(() => {
+      window.localStorage.setItem('sushinaa-auto-print', 'false');
+      window.print = () => { window.dispatchEvent(new Event('afterprint')); };
+    });
+    const id = await checkout(page.request, baseURL!, [{
+      dishId: 'shrimp-kunafa', selection: {}, quantity: 1, note: '', expectedUnitMinor: 3500,
+    }]);
+    await page.route(`**/api/staff/orders/${id}/print`, (route) => route.request().method() === 'POST'
+      ? route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ code }) })
+      : route.continue());
+    await signIn(page, baseURL!);
+    await page.goto('/admin');
+    await openAdminNav(page);
+    await adminOrdersNav(page).click();
+    await page.locator(`[data-order-id="${id}"]`).click();
+    await page.getByRole('button', { name: 'Print ticket' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
+  });
+}

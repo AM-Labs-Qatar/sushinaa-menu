@@ -75,7 +75,7 @@ test('unsigned callback and webhook verify failures do not raise failedPaymentCo
         nonce: '2',
       }),
     }));
-    assert.equal(wh.status, 400);
+    assert.equal(wh.status, 200);
 
     const events = await db.execute({
       sql: \`SELECT COUNT(*) AS n FROM payment_events

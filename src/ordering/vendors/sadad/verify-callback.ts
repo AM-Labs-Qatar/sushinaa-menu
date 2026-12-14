@@ -1,6 +1,6 @@
 import type { VerifiedPaymentFact } from '@/ordering/payment-gateway/types';
 import type { SadadConfig } from './config';
-import { fromRespCode, fromTransactionStatus, majorToMinor } from './map-status';
+import { fromTransactionStatus, majorToMinor } from './map-status';
 import { assertSadadModeFlag } from './mode-flag';
 import { sadadSignature, signaturesMatch } from './signature';
 
@@ -38,9 +38,9 @@ export function verifySadadCallback(raw: unknown, config: SadadConfig): Verified
     eventKind: 'callback',
   });
 
-  const mapped = body.transaction_status != null
-    ? fromTransactionStatus(body.transaction_status)
-    : fromRespCode(body.RESPCODE);
+  // transaction_status is the documented outcome. RESPCODE alone (400/402 = pending) is
+  // never enough to settle or fail; a missing status maps to processing and the webhook decides.
+  const mapped = fromTransactionStatus(body.transaction_status);
 
   return {
     orderId,

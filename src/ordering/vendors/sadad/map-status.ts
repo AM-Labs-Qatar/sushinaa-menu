@@ -20,14 +20,6 @@ export function fromTransactionStatus(code: number | string | undefined): {
   return { outcome: 'failed', ourStatus: 'failed' };
 }
 
-export function fromRespCode(code: string | number | undefined): {
-  outcome: PaymentOutcome;
-  ourStatus: PaymentStatus;
-} {
-  if (String(code) === '1') return { outcome: 'paid', ourStatus: 'paid' };
-  return { outcome: 'failed', ourStatus: 'failed' };
-}
-
 const MAJOR_AMOUNT = /^\d+(\.\d{1,2})?$/;
 
 /** Strict major→minor. Rejects scientific notation, negatives, blanks, excess decimals. */

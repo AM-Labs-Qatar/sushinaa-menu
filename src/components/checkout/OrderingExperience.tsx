@@ -16,7 +16,7 @@ import { formatOrderNumber } from '@/ordering/order-number';
 import type { CustomerReceiptDetails } from '@/ordering/contracts';
 import { selectionLabel } from '@/ordering/price';
 import { pickName } from '@/i18n/localize';
-import type { PaymentStatus } from '@/ordering/checkout/payment';
+import type { PaymentStatus } from '@/ordering/payment-gateway/types';
 import { MockSadadGateway } from './MockSadadGateway';
 import { submitHostedCheckout } from './submit-hosted-checkout';
 import { CarBrandLogo } from './CarBrandPicker';

@@ -8,21 +8,24 @@ function isSignedField(key: string) {
   return !SIGNED_SKIP.has(key) && !key.startsWith('productdetail');
 }
 
-function parseModeFlagValue(raw: string): 'test' | 'live' | 'invalid' {
+function parseModeFlagValue(raw: string, eventKind: 'callback' | 'webhook'): 'test' | 'live' | 'invalid' {
   const normalized = raw.trim().toLowerCase();
   if (normalized === '1' || normalized === 'true' || normalized === 'yes') return 'test';
+  // Webhook docs: isTestMode "1 = Test, any other value = Live".
+  if (eventKind === 'webhook') return 'live';
   if (normalized === '0' || normalized === 'false' || normalized === 'no') return 'live';
   return 'invalid';
 }
 
 export function extractSignedModeFlag(
   fields: Record<string, string>,
+  eventKind: 'callback' | 'webhook' = 'callback',
 ): 'test' | 'live' | 'missing' | 'conflict' {
   let detected: 'test' | 'live' | null = null;
   for (const [key, value] of Object.entries(fields)) {
     if (!isSignedField(key)) continue;
     if (!MODE_KEYS.has(key.toLowerCase())) continue;
-    const parsed = parseModeFlagValue(value);
+    const parsed = parseModeFlagValue(value, eventKind);
     if (parsed === 'invalid') return 'conflict';
     if (detected !== null && detected !== parsed) return 'conflict';
     detected = parsed;
@@ -38,13 +41,14 @@ export function assertSadadModeFlag(params: {
   amountMinor: number;
   eventKind: 'callback' | 'webhook';
 }) {
-  const flag = extractSignedModeFlag(params.signedFields);
-  if (
-    (params.expectedMode === 'live' && flag === 'live') ||
-    (params.expectedMode === 'test' && flag === 'test')
-  ) {
-    return;
-  }
+  const flag = extractSignedModeFlag(params.signedFields, params.eventKind);
+  if (flag === params.expectedMode) return;
+  // A webhook without isTestMode is live per the docs; test mode still needs an explicit 1.
+  if (flag === 'missing' && params.eventKind === 'webhook' && params.expectedMode === 'live') return;
+  // Sadad's browser return carries no mode flag (prod callback, 2 Dec). The checksum
+  // signed with this deployment's own key is the identity, so only an explicit
+  // contrary or conflicting flag rejects a callback.
+  if (flag === 'missing' && params.eventKind === 'callback') return;
 
   const isProd = params.expectedMode === 'live';
   const attention = isProd ? ('mode_mismatch' as const) : ('live_money_in_dev' as const);
