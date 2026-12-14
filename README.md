@@ -28,3 +28,5 @@ npm test
 # Against a disposable database after `npm run build`:
 npm run test:e2e
 ```
+
+Drop a database column only in a release after the one that stopped the code using it, because deploy runs `db:migrate` before the new build goes live.
