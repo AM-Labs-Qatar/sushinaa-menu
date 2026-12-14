@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 const FORBIDDEN = /\b(DROP|RENAME)\b/i;
 const ALLOWED_DROP_INDEX =
-  /^\s*DROP\s+INDEX\s+IF\s+EXISTS\s+[A-Za-z_][A-Za-z0-9_]*\s*;\s*--\s*allow-drop-index\b.*$/i;
+  /^\s*DROP\s+INDEX\s+IF\s+EXISTS\s+[A-Za-z_][A-Za-z0-9_]*\s*;\s*--\s*allow-drop-index\s+\S.*$/i;
 const ALLOWED_DROP_COLUMN =
-  /^\s*ALTER\s+TABLE\s+[A-Za-z_][A-Za-z0-9_]*\s+DROP\s+COLUMN\s+[A-Za-z_][A-Za-z0-9_]*\s*;\s*--\s*allow-drop-column\b.*$/i;
+  /^\s*ALTER\s+TABLE\s+[A-Za-z_][A-Za-z0-9_]*\s+DROP\s+COLUMN\s+[A-Za-z_][A-Za-z0-9_]*\s*;\s*--\s*allow-drop-column\s+\S.*$/i;
 const SRC_DDL =
   /\b(?:CREATE|ALTER|DROP)\s+(?:TEMP(?:ORARY)?\s+|UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\b/i;
 const SRC_EXT = /\.(?:ts|tsx|js|mjs|cjs)$/;

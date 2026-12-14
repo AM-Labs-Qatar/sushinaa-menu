@@ -331,6 +331,8 @@ test("check-migrations enforces DROP/RENAME rules and forbids CREATE/ALTER/DROP 
   );
   assert.equal(migrationViolations("ALTER TABLE orders DROP COLUMN note;").length, 1);
   assert.equal(migrationViolations("ALTER TABLE orders DROP COLUMN note; -- allow-drop-column unused").length, 0);
+  assert.equal(migrationViolations("DROP INDEX IF EXISTS orders_branch_number; -- allow-drop-index").length, 1);
+  assert.equal(migrationViolations("ALTER TABLE orders DROP COLUMN note; -- allow-drop-column  ").length, 1);
 
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-src-ddl-"));
   try {
