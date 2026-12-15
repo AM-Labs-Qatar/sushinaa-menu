@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { casingHits } from '../scripts/design-tokens';
+import { PRINTED_RECEIPT_FILES, casingHits } from '../scripts/design-tokens';
 
 function evalNextConfig(envOverrides: Record<string, string>) {
   const script = `
@@ -157,6 +157,14 @@ test('casing check flags all-caps UI text and leaves sentence case and short acr
   assert.equal(casingHits("{text('OPERATIONS','ع')}").length, 1);
   assert.equal(casingHits('<b className="uppercase tracking-wide">x</b>').length, 1);
   assert.deepEqual(casingHits("<span>Amount due</span>{text('QAR','ر.ق')}<i>PIN</i>"), []);
+});
+
+test('casing check exempts only the printed receipt files', () => {
+  const caps = '<span>AMOUNT DUE</span><p className="ticket-banner">AMENDED</p>.x { text-transform: uppercase; }';
+  for (const file of PRINTED_RECEIPT_FILES) assert.deepEqual(casingHits(caps, file), [], file);
+  assert.equal(casingHits(caps, 'src/components/order/CartSheet.tsx').length, 3);
+  assert.equal(casingHits(caps, 'src/components/checkout/OrderingExperience.tsx').length, 3);
+  assert.equal(casingHits(caps, 'tmp/src/components/order/Receipt.tsx').length, 3);
 });
 
 test('no eslint-disable for react-hooks/exhaustive-deps: use useEffectEvent for values an effect reads but must not re-run on', () => {

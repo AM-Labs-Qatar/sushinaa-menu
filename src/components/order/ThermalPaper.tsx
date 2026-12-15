@@ -52,7 +52,7 @@ const sheetCss = `
 .thermal-reference { text-align: center; font-size: 9pt; letter-spacing: .5pt; }
 .ticket-sheet .ticket-banner { text-align: center; font-weight: 700; margin: 0 0 2mm; }
 .ticket-sheet .ticket-changes { border: 1px dashed currentColor; padding: 1.5mm 2mm; margin: 0 0 2.5mm; font-size: 9pt; }
-.ticket-sheet .ticket-changes-title { font-weight: 700; margin: 0 0 1mm; letter-spacing: 0.04em; }
+.ticket-sheet .ticket-changes-title { font-weight: 700; margin: 0 0 1mm; text-transform: uppercase; letter-spacing: 0.04em; }
 .ticket-sheet .ticket-changes ul { margin: 0; padding-inline-start: 4mm; list-style: disc; }
 .ticket-sheet .ticket-changes li { margin: 0.5mm 0; }
 .ticket-sheet .receipt-note { margin: .5mm 0 1mm; font-size: 9pt; }

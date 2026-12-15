@@ -41,7 +41,7 @@ for (const file of sourceFiles()) {
     if (hexAllowed(rel, text, hit.start)) continue;
     failures.push(`${rel}:${lineOf(text, hit.start)} raw colour ${hit.raw}`);
   }
-  for (const hit of casingHits(text)) {
+  for (const hit of casingHits(text, rel)) {
     failures.push(`${rel}:${lineOf(text, hit.index)} all-caps UI text ${hit.raw}; write it in sentence case`);
   }
   for (const match of text.matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)px\b/g)) {

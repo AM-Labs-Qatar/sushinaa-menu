@@ -5,7 +5,7 @@ import { OrderBarcode, ThermalBrand, ThermalColumns, ThermalPaper, ThermalWho } 
 export function Ticket({ model, logo, copyRole }: { model: TicketModel; logo?: string; copyRole?: KitchenCopyRole }) {
   return <ThermalPaper orderId={model.id}>
     {copyRole && <p className="ticket-banner" data-copy-role={copyRole}>{kitchenCopyBanner(copyRole)}</p>}
-    {model.amended && <p className="ticket-banner">Amended · <span lang="ar">معدّل</span></p>}
+    {model.amended && <p className="ticket-banner">AMENDED · <span lang="ar">معدّل</span></p>}
     {model.reprint && <p className="ticket-banner">{model.reprint}</p>}
     {model.amended && model.changes.length > 0 && (
       <section className="ticket-changes" aria-label="Changes">
@@ -25,7 +25,7 @@ export function Ticket({ model, logo, copyRole }: { model: TicketModel; logo?: s
     <div className="thermal-row"><span><span lang="ar">المجموع الفرعي</span><br />Sub Total</span><span>{model.subtotal} QAR</span></div>
     {Number(model.discount) > 0 && <div className="thermal-row"><span>Discount · <span lang="ar">الخصم</span></span><span>−{model.discount} QAR</span></div>}
     <hr className="thermal-rule" />
-    <div className="thermal-row thermal-total ticket-total"><span><span lang="ar">المبلغ المستحق</span><br />Amount due</span><strong>{model.amountDue} QAR</strong></div>
+    <div className="thermal-row thermal-total ticket-total"><span><span lang="ar">المبلغ المستحق</span><br />AMOUNT DUE</span><strong>{model.amountDue} QAR</strong></div>
     <p>{model.payment}</p>
     <hr className="thermal-rule" />
     <footer className="thermal-footer"><p>{model.placed}</p><p className="thermal-thanks">Thank you · <span lang="ar">شكراً لكم</span></p><OrderBarcode value={model.reference} /></footer>

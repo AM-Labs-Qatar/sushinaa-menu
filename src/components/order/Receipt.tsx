@@ -29,7 +29,7 @@ function Adjustment({ item }: { item: ReceiptAdjustment }) {
 }
 export function Receipt({ model, logo }: { model: CustomerReceipt; logo?: string }) {
   return <ThermalPaper>
-    {model.amended && <p className="ticket-banner">Amended · <span lang="ar">معدّل</span></p>}
+    {model.amended && <p className="ticket-banner">AMENDED · <span lang="ar">معدّل</span></p>}
     <ThermalBrand branchName={model.branchName} branchPhone={model.branchPhone ?? undefined} logo={logo} />
     <ThermalWho number={model.orderLabel.replace(/^Order\s+/, '')} customer={model.customer} phone={model.phone} car={model.car} brand={model.brand} vehicle={model.vehicle} fulfilment="CAR PICKUP" />
     <ThermalColumns />
@@ -47,7 +47,7 @@ export function Receipt({ model, logo }: { model: CustomerReceipt; logo?: string
     <Row label={<><span lang="ar">المجموع الفرعي</span><br />Sub Total</>} amount={model.subtotal} />
     {Number(model.discountTotal) !== 0 && <Row label={<>Discounts · <span lang="ar">الخصومات</span></>} amount={model.discountTotal} />}
     <hr className="thermal-rule" />
-    <Row className="thermal-total" label={<><span lang="ar">المبلغ المستحق</span><br />Amount due</>} amount={model.total} />
+    <Row className="thermal-total" label={<><span lang="ar">المبلغ المستحق</span><br />AMOUNT DUE</>} amount={model.total} />
     <Row label={model.payment.label} amount={model.payment.amount} />
     {model.owed && <Row label={model.owed.label} amount={model.owed.amount} />}
     <hr className="thermal-rule" />
