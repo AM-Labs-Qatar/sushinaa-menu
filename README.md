@@ -25,7 +25,7 @@ npx tsc --noEmit
 npm run ci:secrets
 npm run db:check-migrations
 npm test
-# Against a disposable database after `npm run build`:
+# Against a disposable database after `npx next build` (never `npm run build` locally: its mark-env step writes to a database):
 npm run test:e2e
 ```
 
