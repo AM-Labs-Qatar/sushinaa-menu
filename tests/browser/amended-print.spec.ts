@@ -57,7 +57,7 @@ test('editing an already-printed order alerts on Live orders and auto-prints an 
     const printed = (window as Window & { __printed?: string[] }).__printed ?? [];
     return printed.find((html) => html.includes(id)) ?? '';
   }, order.id);
-  expect(printedHtml).toContain('AMENDED');
+  expect(printedHtml).toContain('Amended');
   expect(printedHtml).toContain('Reprint 1');
   expect(printedHtml).toContain('Changes');
   expect(printedHtml).toContain('Order discount: 10%');

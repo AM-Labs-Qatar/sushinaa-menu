@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import './reset-rate';
 import { admin, openAdminNav } from './admin';
+import { testPassword } from '../helpers/credentials';
 
 test('staff disable shows the reason for your own account and works for another admin', async ({ page, baseURL }, testInfo) => {
   const headers = { Origin: baseURL! };
@@ -8,7 +9,7 @@ test('staff disable shows the reason for your own account and works for another 
   const otherUsername = `other-admin-${Date.now()}`;
   expect((await page.request.post('/api/admin/staff', {
     headers,
-    data: { username: otherUsername, password: 'test-password-only', role: 'admin', branchId: null },
+    data: { username: otherUsername, password: testPassword(), role: 'admin', branchId: null },
   })).status()).toBe(201);
 
   await page.goto('/admin');

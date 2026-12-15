@@ -15,6 +15,9 @@ import { prepareTestDb } from './helpers/test-db';
 import { formatQar } from '../src/lib/money';
 import type { listOrders, detailOrder, transitionOrder } from '../src/ordering/orders';
 import type { claimPrint, confirmPrint } from '../src/ordering/printing';
+import { testPassword } from './helpers/credentials';
+
+const PASSWORD = testPassword();
 
 type First<T> = T extends (...args: infer A) => unknown ? A[0] : never;
 type TakesAll<T> = { kind: 'all' } extends First<T> ? true : false;
@@ -284,7 +287,7 @@ test("polling ?since= cursor from another branch's order reveals nothing", async
 });
 
 test('non-admin changing their own role or branch gets 403 and the attempt is audited', async () => {
-  const created = await staff.createStaff(adminActor, { username: `branch-${randomUUID().slice(0, 8)}`, password: 'password12', role: 'branch_staff', branchId: 'down-town' }, ctx);
+  const created = await staff.createStaff(adminActor, { username: `branch-${randomUUID().slice(0, 8)}`, password: PASSWORD, role: 'branch_staff', branchId: 'down-town' }, ctx);
   const actor = { userId: created.id, username: 'branch-user', role: 'branch_staff' as const, branchScope: downTown, allowedBranches: ['down-town'] as const };
   await rejected(staff.changeStaff(actor, created.id, { role: 'admin' }, { ...ctx, actor: actor.username }), 'FORBIDDEN');
   const audit = (await db.execute({ sql: "SELECT * FROM audit WHERE action='user.change_denied' AND entity_id=?", args: [created.id] })).rows;
@@ -294,7 +297,7 @@ test('non-admin changing their own role or branch gets 403 and the attempt is au
 });
 
 test('role or branch change takes effect immediately on an existing session', async () => {
-  const created = await staff.createStaff(adminActor, { username: `move-${randomUUID().slice(0, 8)}`, password: 'password12', role: 'branch_staff', branchId: 'down-town' }, ctx);
+  const created = await staff.createStaff(adminActor, { username: `move-${randomUUID().slice(0, 8)}`, password: PASSWORD, role: 'branch_staff', branchId: 'down-town' }, ctx);
   const version = Number((await db.execute({ sql: 'SELECT auth_version FROM staff_users WHERE id=?', args: [created.id] })).rows[0].auth_version);
   const token = randomUUID();
   await db.execute({
@@ -315,7 +318,7 @@ test('role or branch change takes effect immediately on an existing session', as
 });
 
 test('disabled or unassigned user sees nothing', async () => {
-  const created = await staff.createStaff(adminActor, { username: `off-${randomUUID().slice(0, 8)}`, password: 'password12', role: 'branch_staff', branchId: 'down-town' }, ctx);
+  const created = await staff.createStaff(adminActor, { username: `off-${randomUUID().slice(0, 8)}`, password: PASSWORD, role: 'branch_staff', branchId: 'down-town' }, ctx);
   const token = randomUUID();
   await db.execute({
     sql: 'INSERT INTO staff_sessions (token_hash,user_id,auth_version,expires,created_at) VALUES (?,?,?,?,?)',
@@ -326,11 +329,11 @@ test('disabled or unassigned user sees nothing', async () => {
   const orphan = `US-${randomUUID()}`;
   await db.execute({
     sql: `INSERT INTO staff_users (id,username,password_hash,role,branch_id,auth_version,disabled_at,created_at,updated_at) VALUES (?,?,?,'branch_staff',NULL,1,NULL,?,?)`,
-    args: [orphan, `none-${randomUUID().slice(0, 8)}`, await passwords.hashPassword('password12'), new Date().toISOString(), new Date().toISOString()],
+    args: [orphan, `none-${randomUUID().slice(0, 8)}`, await passwords.hashPassword(PASSWORD), new Date().toISOString(), new Date().toISOString()],
   });
   const listed = await orders.listOrders({ kind: 'none' }, orderQuery.parse({ limit: 100 }));
   assert.deepEqual(listed.rows, []);
-  assert.equal(await auth.staffPasswordMatches(`none-missing`, 'password12'), false);
+  assert.equal(await auth.staffPasswordMatches(`none-missing`, PASSWORD), false);
 });
 
 test('admin branch filter returns the right orders', async () => {

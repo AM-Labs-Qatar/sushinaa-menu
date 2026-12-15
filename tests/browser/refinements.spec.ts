@@ -155,7 +155,7 @@ test('CMS Print ticket waits for receipt assets and prints the isolated 80mm doc
   await expect.poll(()=>page.evaluate(()=>(window as Window & {__receiptPrint?:unknown}).__receiptPrint)).toBeTruthy();
   const printed=await page.evaluate(()=>(window as Window & {__receiptPrint?: {logo:boolean;fonts:string;page:string;markup:string}}).__receiptPrint!);
   expect(printed.logo).toBe(true);expect(printed.fonts).toBe('loaded');expect(printed.page).toMatch(/size:80mm \d+mm/);
-  expect(printed.markup).toContain('Sushinaa Restaurant');expect(printed.markup).toContain('AMOUNT DUE');
+  expect(printed.markup).toContain('Sushinaa Restaurant');expect(printed.markup).toContain('Amount due');
   expect(printed.markup).not.toContain('self.__next_f.push');
   await expect.poll(async()=> (await(await page.request.get(`/api/admin/orders/${id}`)).json()).printCount).toBe(1);
 });

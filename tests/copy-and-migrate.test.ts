@@ -351,6 +351,14 @@ test("check-migrations enforces DROP/RENAME rules and forbids CREATE/ALTER/DROP 
     secretHits("src/app/page.tsx", `process.env.${["NEXT_PUBLIC", "SENTRY_AUTH_TOKEN"].join("_")}`).length,
     1,
   );
+  const pw = ["pass", "word"].join("");
+  assert.equal(secretHits("tests/a.test.ts", `{ ${pw}: 'hunter22' }`).length, 1);
+  assert.equal(secretHits("tests/a.spec.ts", `const ${pw}='letmein1';`).length, 1);
+  assert.equal(secretHits("tests/a.test.ts", `const ENV_${pw.toUpperCase()} = "letmein1";`).length, 1);
+  assert.equal(secretHits("tests/a.test.ts", `hash${"P"}assword('letmein1')`).length, 1);
+  assert.equal(secretHits("tests/a.test.ts", `staff${"P"}asswordMatches(user, 'letmein1')`).length, 1);
+  assert.deepEqual(secretHits("tests/a.test.ts", `{ ${pw}: testPassword() }`), []);
+  assert.deepEqual(secretHits("src/a.tsx", `<input name="${pw}" type="${pw}" autoComplete="new-${pw}" />`), []);
 });
 
 test("catalog allowlist is menu+media; coupons and orders are never promote targets", () => {

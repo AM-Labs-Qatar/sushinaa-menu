@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { prepareTestDb } from './helpers/test-db';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { testPassword } from './helpers/credentials';
 
 const nodeRequire = createRequire(import.meta.url);
-const ENV_PASSWORD = 'password12';
+const ENV_PASSWORD = testPassword();
 
 let auth: typeof import('../src/cms/auth');
 let passwords: typeof import('../src/cms/passwords');
@@ -56,7 +57,7 @@ async function sessionCount(id: string) {
   return Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM staff_sessions WHERE user_id=?', args: [id] })).rows[0].n);
 }
 async function seedEnvAdmin(username: string, disabled: boolean) {
-  const staleHash = await passwords.hashPassword('otherpass12');
+  const staleHash = await passwords.hashPassword(testPassword());
   const id = `US-${randomUUID()}`;
   const now = new Date().toISOString();
   await db.execute({

@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareTestDb } from './helpers/test-db';
 import { randomUUID } from 'node:crypto';
+import { testPassword } from './helpers/credentials';
+
+const PASSWORD = testPassword();
 
 let staff: typeof import('../src/cms/staff');
 let auth: typeof import('../src/cms/auth');
@@ -34,8 +37,8 @@ const rejected = async (promise: Promise<unknown>, code: string) => assert.rejec
 const uniq = () => randomUUID().slice(0, 8);
 async function staffRow(id: string) { return (await db.execute({ sql: 'SELECT id,username,role,disabled_at,auth_version FROM staff_users WHERE id=?', args: [id] })).rows[0]; }
 async function deniedCount(actorId: string) { return (await db.execute({ sql: "SELECT COUNT(*) AS n FROM audit WHERE action='user.change_denied' AND entity_id=?", args: [actorId] })).rows[0].n; }
-async function makeAdmin(username: string) { return staff.createStaff(adminActor, { username, password: 'password12', role: 'admin', branchId: null }, ctx); }
-async function makeStaff(username: string) { return staff.createStaff(adminActor, { username, password: 'password12', role: 'branch_staff', branchId: 'down-town' }, ctx); }
+async function makeAdmin(username: string) { return staff.createStaff(adminActor, { username, password: PASSWORD, role: 'admin', branchId: null }, ctx); }
+async function makeStaff(username: string) { return staff.createStaff(adminActor, { username, password: PASSWORD, role: 'branch_staff', branchId: 'down-town' }, ctx); }
 
 describe('staff disable guards', { concurrency: false }, () => {
   test('an admin cannot disable their own account', async () => {

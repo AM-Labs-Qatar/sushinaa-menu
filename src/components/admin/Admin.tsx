@@ -201,7 +201,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
     <div className={`admin-workspace${mobileNav?' nav-open':''}`} dir={ar?'rtl':'ltr'} lang={lang}>
       {mobileNav&&<button className="ops-nav-backdrop" aria-label={text('Close navigation','إغلاق التنقل')} onClick={()=>{if(Date.now()-navOpenedAt.current<400)return;setMobileNav(false);}}/>}
       <aside ref={sidebar} className="admin-sidebar">
-        <div className="ops-sidebar-brand"><span><Image src={menu.settings.logo} alt="" width={48} height={48} unoptimized/></span><div><strong>{ar?menu.settings.nameAr:menu.settings.name}</strong><small>{text('OPERATIONS','إدارة العمليات')}</small></div><button className="ops-mobile-close" aria-label={text('Close navigation','إغلاق التنقل')} onClick={()=>setMobileNav(false)}><OpsIcon name="close"/></button></div>
+        <div className="ops-sidebar-brand"><span><Image src={menu.settings.logo} alt="" width={48} height={48} unoptimized/></span><div><strong>{ar?menu.settings.nameAr:menu.settings.name}</strong><small>{text('Operations','إدارة العمليات')}</small></div><button className="ops-mobile-close" aria-label={text('Close navigation','إغلاق التنقل')} onClick={()=>setMobileNav(false)}><OpsIcon name="close"/></button></div>
         <nav className="ops-sidebar-nav" aria-label={text('Administration navigation','التنقل الإداري')}>{navGroups.map(group=><div key={group.id} className="ops-nav-group">
           {group.id!=='dashboard'?<span className="ops-sidebar-label">{text(group.label[0],group.label[1])}</span>:null}
           {group.items.map(s=><button key={s} className={section===s?'active':''} aria-current={section===s?'page':undefined} aria-label={labels[s][ar?1:0]} onClick={()=>navigate(s)}>

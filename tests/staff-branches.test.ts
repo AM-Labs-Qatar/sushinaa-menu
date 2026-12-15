@@ -9,6 +9,9 @@ import { menuSchema } from '../src/cms/schema';
 import { defaultSelection, unitPrice } from '../src/ordering/price';
 import { withOrderingMode } from '../src/branches/ordering-modes';
 import { prepareTestDb } from './helpers/test-db';
+import { testPassword } from './helpers/credentials';
+
+const PASSWORD = testPassword();
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -101,7 +104,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
     const username = `multi-${uniq()}`;
     const created = await staff.createStaff(adminActor, {
       username,
-      password: 'password12',
+      password: PASSWORD,
       role: 'branch_staff',
       branchIds: ['down-town', 'west-bay'],
     }, ctx);
@@ -136,7 +139,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
   test('one-branch login auto-sets active branch', async () => {
     const username = `one-${uniq()}`;
     await staff.createStaff(adminActor, {
-      username, password: 'password12', role: 'branch_staff', branchIds: ['west-bay'],
+      username, password: PASSWORD, role: 'branch_staff', branchIds: ['west-bay'],
     }, ctx);
     cookieValue = undefined;
     const result = await auth.login(ctx, [], username);
@@ -150,7 +153,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
   test('multi-branch login requires select and locks afterwards', async () => {
     const username = `pick-${uniq()}`;
     await staff.createStaff(adminActor, {
-      username, password: 'password12', role: 'branch_staff', branchIds: ['down-town', 'al-khor'],
+      username, password: PASSWORD, role: 'branch_staff', branchIds: ['down-town', 'al-khor'],
     }, ctx);
     cookieValue = undefined;
     const result = await auth.login(ctx, [], username);
@@ -176,7 +179,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
   test('branch assignment change invalidates sessions', async () => {
     const username = `move-${uniq()}`;
     const created = await staff.createStaff(adminActor, {
-      username, password: 'password12', role: 'branch_staff', branchIds: ['down-town'],
+      username, password: PASSWORD, role: 'branch_staff', branchIds: ['down-town'],
     }, ctx);
     cookieValue = undefined;
     await auth.login(ctx, [], username);
@@ -191,7 +194,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
     const username = `unselected-${uniq()}`;
     await staff.createStaff(adminActor, {
       username,
-      password: 'password12',
+      password: PASSWORD,
       role: 'branch_staff',
       branchIds: ['down-town', 'al-thumama'],
     }, ctx);
@@ -282,7 +285,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
     const username = `route-${uniq()}`;
     await staff.createStaff(adminActor, {
       username,
-      password: 'password12',
+      password: PASSWORD,
       role: 'branch_staff',
       branchIds: ['down-town', 'al-thumama'],
     }, ctx);
@@ -316,7 +319,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
     const username = `order-${uniq()}`;
     const created = await staff.createStaff(adminActor, {
       username,
-      password: 'password12',
+      password: PASSWORD,
       role: 'branch_staff',
       branchIds: ['west-bay', 'down-town'],
     }, ctx);
@@ -337,7 +340,7 @@ describe('staff multi-branch access', { concurrency: false }, () => {
     const username = `admguard-${uniq()}`;
     const created = await staff.createStaff(adminActor, {
       username,
-      password: 'password12',
+      password: PASSWORD,
       role: 'branch_staff',
       branchIds: ['down-town'],
     }, ctx);

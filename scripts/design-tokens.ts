@@ -394,3 +394,22 @@ export function fileScope(files: string[]): "global" | "order" | "admin" {
 export function maxChannelDelta(a: RGB, b: RGB) {
   return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
 }
+
+
+/** All-caps UI: CSS or inline uppercase, the Tailwind class, and all-caps copy in JSX text or text(en, ar).
+ * Acronyms of up to three letters (QAR, PIN, CVV) are fine. */
+export function casingHits(text: string): { index: number; raw: string }[] {
+  const hits: { index: number; raw: string }[] = [];
+  const shouty = (s: string) => /[A-Z]{4,}/.test(s) && !/[a-z]/.test(s);
+  const rules: [RegExp, (m: RegExpMatchArray) => boolean][] = [
+    [/text-transform\s*:\s*uppercase/gi, () => true],
+    [/textTransform\s*:\s*['"]uppercase['"]/g, () => true],
+    [/className=["'{`][^"'`}]*\buppercase\b/g, () => true],
+    [/(?<![=-])>([^<>{}=;()]+)</g, (m) => shouty(m[1])],
+    [/\btext\(\s*(['"])([^'"]*)\1/g, (m) => shouty(m[2])],
+  ];
+  for (const [pattern, keep] of rules) {
+    for (const m of text.matchAll(pattern)) if (m.index != null && keep(m)) hits.push({ index: m.index, raw: m[0].trim() });
+  }
+  return hits;
+}

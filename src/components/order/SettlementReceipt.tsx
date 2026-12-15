@@ -30,7 +30,7 @@ export function SettlementReceipt({ model, logo }: { model: SettlementReceiptMod
     <div className="thermal-row"><span>Sub Total</span><span>{model.subtotal} QAR</span></div>
     {Number(model.discount) > 0 && <div className="thermal-row"><span>Discount</span><span>−{model.discount} QAR</span></div>}
     <hr className="thermal-rule" />
-    <div className="thermal-row thermal-total"><span>TOTAL</span><strong>{model.total}</strong></div>
+    <div className="thermal-row thermal-total"><span>Total</span><strong>{model.total}</strong></div>
     <div className="thermal-row"><span>Payment method</span><span>{model.paymentMethod}</span></div>
     <div className="thermal-row"><span>Amount</span><span>{model.paymentAmount} QAR</span></div>
     <div className="thermal-row"><span>Status</span><span>{model.settlementStatus}</span></div>

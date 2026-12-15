@@ -1,6 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import './reset-rate';
 import { admin } from './admin';
+import { testPassword } from '../helpers/credentials';
 
 // WebKit does not send Secure cookies over the local HTTP test server.
 async function localSession(context:BrowserContext){
@@ -53,7 +54,7 @@ for (const lang of ['en','ar'] as const) {
 test('branch staff cannot edit branch settings',async({page,browser,baseURL})=>{
   const headers={Origin:baseURL!};
   await page.request.post('/api/admin/session',{headers,data:admin});
-  const username=`branch-test-${Date.now()}`;const password='test-password-only';
+  const username=`branch-test-${Date.now()}`;const password=testPassword();
   expect((await page.request.post('/api/admin/staff',{headers,data:{username,password,role:'branch_staff',branchId:'down-town'}})).status()).toBe(201);
   const staff=await browser.newContext({baseURL});
   try{

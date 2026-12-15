@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { casingHits } from '../scripts/design-tokens';
 
 function evalNextConfig(envOverrides: Record<string, string>) {
   const script = `
@@ -148,4 +149,12 @@ test('Sadad callback GET returns 200 HTML with no-store and absolute Location or
     cwd: process.cwd(),
   });
   assert.equal(res.status, 0, res.stderr || res.stdout);
+});
+
+test('casing check flags all-caps UI text and leaves sentence case and short acronyms', () => {
+  assert.equal(casingHits('.x { text-transform: uppercase; }').length, 1);
+  assert.equal(casingHits('<span>AMOUNT DUE</span>').length, 1);
+  assert.equal(casingHits("{text('OPERATIONS','ع')}").length, 1);
+  assert.equal(casingHits('<b className="uppercase tracking-wide">x</b>').length, 1);
+  assert.deepEqual(casingHits("<span>Amount due</span>{text('QAR','ر.ق')}<i>PIN</i>"), []);
 });
