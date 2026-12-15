@@ -56,6 +56,8 @@ const MONEY_FILES = [
 ];
 
 const eslintConfig = defineConfig([
+  // A disable comment that no longer suppresses anything fails lint.
+  { linterOptions: { reportUnusedDisableDirectives: "error" } },
   ...nextVitals,
   ...nextTs,
   {

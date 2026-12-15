@@ -158,3 +158,16 @@ test('casing check flags all-caps UI text and leaves sentence case and short acr
   assert.equal(casingHits('<b className="uppercase tracking-wide">x</b>').length, 1);
   assert.deepEqual(casingHits("<span>Amount due</span>{text('QAR','ر.ق')}<i>PIN</i>"), []);
 });
+
+test('no eslint-disable for react-hooks/exhaustive-deps: use useEffectEvent for values an effect reads but must not re-run on', () => {
+  const hits: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name) && /eslint-disable[^\n]*react-hooks\/exhaustive-deps/.test(readFileSync(full, 'utf8'))) hits.push(full);
+    }
+  };
+  walk('src');
+  assert.deepEqual(hits, []);
+});
