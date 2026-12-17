@@ -151,6 +151,8 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
     const cursor = cursorResult?.rows[0];
     if (cursor) {
       followCursor = true;
+      where.push(`${LIVE_SORT_SQL}>=?`);
+      args.push(String(cursor.sort_at));
       where.push(`(${LIVE_SORT_SQL}>? OR (${LIVE_SORT_SQL}=? AND id>?))`);
       args.push(String(cursor.sort_at), String(cursor.sort_at), query.since);
     } else {
