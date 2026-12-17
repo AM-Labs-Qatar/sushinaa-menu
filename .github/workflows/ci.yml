@@ -124,6 +124,13 @@ jobs:
       - run: npm run cms:seed
       - run: npm run build
       - run: npx playwright test --shard=${{ matrix.shard }}/4
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 14
 
   # Required check for branch rulesets. Succeeds when Playwright was skipped on
   # purpose (docs/copy-only) or when the browser job passed.
