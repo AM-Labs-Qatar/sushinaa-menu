@@ -147,6 +147,10 @@ jobs:
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           set -euo pipefail
+          if [ "${{ github.run_attempt }}" -gt 1 ]; then
+            previous=$((${{ github.run_attempt }} - 1))
+            echo "Attempt ${previous} failed. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/1" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "changes=$CHANGES_RESULT need_browser=$NEED_BROWSER browser=$BROWSER_RESULT"
           if [ "$CHANGES_RESULT" != "success" ]; then
             echo "changes job did not succeed"
