@@ -80,7 +80,7 @@ export function CollectionDetailsForm({
                 <div className="plate-entry" dir="ltr">
                   <span className="plate-country">
                     <span className="plate-flag" aria-hidden="true">🇶🇦</span>
-                    <span>QATAR<br /><span lang="ar">قطر</span></span>
+                    <span>Qatar<br /><span lang="ar">قطر</span></span>
                   </span>
                   <input
                     id="collection-plate"

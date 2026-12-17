@@ -340,7 +340,7 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     const verify = createClient({ url: dbUrl });
     const row = (
       await verify.execute({
-        sql: "SELECT status, paid_at, last_reconciled_at FROM orders WHERE id=?",
+        sql: "SELECT status, paid_at FROM orders WHERE id=?",
         args: [orderId],
       })
     ).rows[0];
@@ -353,7 +353,6 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     verify.close();
     assert.equal(String(row.status), "placed");
     assert.equal(row.paid_at, null);
-    assert.equal(row.last_reconciled_at, null);
     assert.equal(Number(events.n), 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -394,3 +394,32 @@ export function fileScope(files: string[]): "global" | "order" | "admin" {
 export function maxChannelDelta(a: RGB, b: RGB) {
   return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
 }
+
+
+/** Printed thermal receipts and kitchen tickets keep their capital labels (AMOUNT DUE, TOTAL, AMENDED).
+ * They are paper, not screen UI, so the casing check skips exactly these files. */
+export const PRINTED_RECEIPT_FILES: readonly string[] = [
+  "src/components/order/Receipt.tsx",
+  "src/components/order/SettlementReceipt.tsx",
+  "src/components/order/ThermalPaper.tsx",
+  "src/components/order/Ticket.tsx",
+];
+
+/** All-caps UI: CSS or inline uppercase, the Tailwind class, and all-caps copy in JSX text or text(en, ar).
+ * Acronyms of up to three letters (QAR, PIN, CVV) are fine. file is the repo-relative path. */
+export function casingHits(text: string, file = ""): { index: number; raw: string }[] {
+  if (PRINTED_RECEIPT_FILES.includes(file)) return [];
+  const hits: { index: number; raw: string }[] = [];
+  const shouty = (s: string) => /[A-Z]{4,}/.test(s) && !/[a-z]/.test(s);
+  const rules: [RegExp, (m: RegExpMatchArray) => boolean][] = [
+    [/text-transform\s*:\s*uppercase/gi, () => true],
+    [/textTransform\s*:\s*['"]uppercase['"]/g, () => true],
+    [/className=["'{`][^"'`}]*\buppercase\b/g, () => true],
+    [/(?<![=-])>([^<>{}=;()]+)</g, (m) => shouty(m[1])],
+    [/\btext\(\s*(['"])([^'"]*)\1/g, (m) => shouty(m[2])],
+  ];
+  for (const [pattern, keep] of rules) {
+    for (const m of text.matchAll(pattern)) if (m.index != null && keep(m)) hits.push({ index: m.index, raw: m[0].trim() });
+  }
+  return hits;
+}

@@ -157,7 +157,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-migrate-"));
   try {
     const url = `file:${dir}/menu.db`;
-    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 28);
+    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 30);
     assert.equal(await migrate(url, undefined, { appEnv: "local" }), 0);
 
     const db = createClient({ url });
@@ -183,14 +183,16 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
       assert.ok(names.includes(table), `missing table ${table}`);
     }
     const applied = await db.execute("SELECT id FROM schema_migrations ORDER BY id");
-    assert.equal(applied.rows.length, 28);
-    assert.equal(String(applied.rows[27]!.id), "0028");
+    assert.equal(applied.rows.length, 30);
+    assert.equal(String(applied.rows[29]!.id), "0030");
+    const orderCols = (await db.execute("PRAGMA table_info(orders)")).rows.map((row) => String(row.name));
+    assert.ok(!orderCols.includes("last_reconciled_at"));
     const indexes = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('orders_kitchen_live', 'order_edits_order_kind') ORDER BY name",
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('orders_kitchen_live', 'orders_kitchen_status', 'orders_kitchen_sort', 'order_edits_order_kind') ORDER BY name",
     );
     assert.deepEqual(
       indexes.rows.map((row) => String(row.name)),
-      ["order_edits_order_kind", "orders_kitchen_live"],
+      ["order_edits_order_kind", "orders_kitchen_live", "orders_kitchen_sort", "orders_kitchen_status"],
     );
 
     // APP_ENV=prod refuses missing or development marker
@@ -214,7 +216,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   }
 });
 
-test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0028", async () => {
+test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0030", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-baseline-"));
   try {
     const url = `file:${dir}/legacy-prod.db`;
@@ -248,8 +250,8 @@ test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 002
     await checkBefore.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'production')");
     checkBefore.close();
 
-    // Now migrate runs 0024 through 0028
-    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 5);
+    // Now migrate runs 0024 through 0030
+    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 7);
     assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 0);
 
     const checkAfter = createClient({ url });
@@ -263,6 +265,8 @@ test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 002
     assert.ok(markerCols.includes("sadad_mode"));
     assert.ok(markerCols.includes("sadad_key_fp"));
     assert.ok(markerCols.includes("sadad_peer_fp"));
+    const ordersAfter = (await checkAfter.execute("PRAGMA table_info(orders)")).rows.map((r) => String(r.name));
+    assert.ok(!ordersAfter.includes("last_reconciled_at"));
     checkAfter.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -272,14 +276,14 @@ test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 002
 test("baseline refuses a missing column or a changed checksum without writing schema_migrations", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-baseline-refuse-"));
   try {
-    // 1. Missing column (stop at 0022, missing 0023 last_reconciled_at)
+    // 1. Missing column (stop at 0021, missing 0022 payment_attention)
     const missingUrl = `file:${dir}/missing-col.db`;
     const missingDb = createClient({ url: missingUrl });
     const migDir = join(process.cwd(), "db/migrations");
-    const files22 = readdirSync(migDir)
-      .filter((name) => name.endsWith(".sql") && Number(name.slice(0, 4)) <= 22)
+    const files21 = readdirSync(migDir)
+      .filter((name) => name.endsWith(".sql") && Number(name.slice(0, 4)) <= 21)
       .sort();
-    for (const file of files22) {
+    for (const file of files21) {
       await missingDb.executeMultiple(readFileSync(join(migDir, file), "utf8"));
     }
     await missingDb.execute("DROP TABLE schema_migrations");
@@ -325,6 +329,10 @@ test("check-migrations enforces DROP/RENAME rules and forbids CREATE/ALTER/DROP 
     migrationViolations("DROP INDEX IF EXISTS orders_branch_number; -- allow-drop-index rebuild").length,
     0,
   );
+  assert.equal(migrationViolations("ALTER TABLE orders DROP COLUMN note;").length, 1);
+  assert.equal(migrationViolations("ALTER TABLE orders DROP COLUMN note; -- allow-drop-column unused").length, 0);
+  assert.equal(migrationViolations("DROP INDEX IF EXISTS orders_branch_number; -- allow-drop-index").length, 1);
+  assert.equal(migrationViolations("ALTER TABLE orders DROP COLUMN note; -- allow-drop-column  ").length, 1);
 
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-src-ddl-"));
   try {
@@ -351,6 +359,14 @@ test("check-migrations enforces DROP/RENAME rules and forbids CREATE/ALTER/DROP 
     secretHits("src/app/page.tsx", `process.env.${["NEXT_PUBLIC", "SENTRY_AUTH_TOKEN"].join("_")}`).length,
     1,
   );
+  const pw = ["pass", "word"].join("");
+  assert.equal(secretHits("tests/a.test.ts", `{ ${pw}: 'hunter22' }`).length, 1);
+  assert.equal(secretHits("tests/a.spec.ts", `const ${pw}='letmein1';`).length, 1);
+  assert.equal(secretHits("tests/a.test.ts", `const ENV_${pw.toUpperCase()} = "letmein1";`).length, 1);
+  assert.equal(secretHits("tests/a.test.ts", `hash${"P"}assword('letmein1')`).length, 1);
+  assert.equal(secretHits("tests/a.test.ts", `staff${"P"}asswordMatches(user, 'letmein1')`).length, 1);
+  assert.deepEqual(secretHits("tests/a.test.ts", `{ ${pw}: testPassword() }`), []);
+  assert.deepEqual(secretHits("src/a.tsx", `<input name="${pw}" type="${pw}" autoComplete="new-${pw}" />`), []);
 });
 
 test("catalog allowlist is menu+media; coupons and orders are never promote targets", () => {

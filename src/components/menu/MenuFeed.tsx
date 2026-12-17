@@ -2,7 +2,7 @@
 
 import Image, { getImageProps } from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { matchesDiet, type DietFilter, type Dish, type Section } from "@/catalog/menu";
 import { useMenu } from "@/cms/context";
 import { CartProvider, useCart } from "@/ordering/cart";
@@ -166,7 +166,7 @@ function FeedInner({ branch, onPickup, branchBar, orderTracking, inactive = fals
     }, 0);
   }
 
-  useLayoutEffect(() => {
+  const jumpToSection = useEffectEvent(() => {
     const feed = feedRef.current;
     if (!feed) return;
     if (search || !dishes.length) { feed.scrollTo({ top: 0 }); return; }
@@ -187,8 +187,10 @@ function FeedInner({ branch, onPickup, branchBar, orderTracking, inactive = fals
     feed.scrollTo({ top, behavior: "instant" });
     // Read the new position now, so the photos around it render with this commit.
     syncCategory();
-    // `dishes` is read through `listKey` so refreshed data with the same list keeps the position.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  // Runs on a new list or search only: refreshed data with the same list keeps the position.
+  useLayoutEffect(() => {
+    jumpToSection();
   }, [listKey, search]);
 
   useEffect(() => {
