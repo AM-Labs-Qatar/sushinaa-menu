@@ -37,6 +37,7 @@ test('Live Collect keeps settlement print failure visible with a reprint control
 
   await page.route('**/api/staff/orders/*/settlement-print', async (route) => {
     if (route.request().method() === 'POST') {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'TEMPORARILY_UNAVAILABLE' }) });
       return;
     }
@@ -49,9 +50,9 @@ test('Live Collect keeps settlement print failure visible with a reprint control
   await panel.getByRole('button', { name: 'Confirm', exact: true }).click();
 
   const detail = page.locator('.staff-order-detail');
-  await expect(detail).toBeVisible({ timeout: 25000 });
   const failure = page.locator('.staff-error');
-  await expect(failure).toContainText(/Unable to print this payment receipt/i);
+  await expect(failure).toContainText(/Unable to print this payment receipt/i, { timeout: 25000 });
+  await expect(detail).toBeVisible();
   const reprint = detail.getByRole('button', { name: /Print payment receipt|Reprint payment receipt/ });
   await expect(reprint).toBeVisible();
   await page.screenshot({ path: `${shots}/09-settlement-print-failure-live.png`, fullPage: true });
