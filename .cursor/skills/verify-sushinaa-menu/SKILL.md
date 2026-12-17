@@ -40,6 +40,9 @@ The process must be alive, the menu JSON present, and the SHA the one you mean t
 ## Evidence
 Each step gets a PNG plus an ARIA snapshot in the evidence folder. Prove the real user path: the action, the resulting state, and a second read-only view for mutations (reload, `/api/menu`, or the admin list). For money flows, also show the ledger rows and payment log events from the scratch DB. Do not call internal setters or insert DB rows directly. A PR description is not proof of wiring: drive the path. Static checks: `npm run lint`, `npx tsc --noEmit`, `npm run ci:secrets`, `npm run db:check-migrations`, `npm test`.
 
+## Release gate
+The release head must be green on attempt 1. Check with `gh run view <id> --attempt 1`. A red attempt or an empty "rerun CI" commit needs a root-caused note before the merge. A green rerun alone is never proof. For specs that touch changed files, run `npx playwright test <spec> --repeat-each=5`. Live POS collect and settlement print are covered only by e2e.
+
 ## Cleanup
 `kill -- -"$(cat "$SN_VERIFY/pid")"` stops only the process group you started; never kill by name. Delete `$SN_VERIFY` for a fresh DB. Check that `git status` is clean.
 
