@@ -497,9 +497,15 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     const cashExtras = tenderMode === 'cash' && cashReceivedParse?.ok
       ? { receivedMinor: cashReceivedParse.receivedMinor, changeMinor: cashReceivedParse.changeMinor }
       : undefined;
-    // Defer Live close until settlement print finishes so a failure stays visible with reprint.
+    // Hold Live close before the status change so a refresh cannot dismiss the
+    // detail while settlement print is in flight. A failed change clears the hold.
+    // Success clears it in sendSettlementPrint.
+    holdCloseForPrintFailure.current = true;
     const settled = await change('completed', { tenders: lines }, { skipTerminalClose: true });
-    if (!settled) return;
+    if (!settled) {
+      holdCloseForPrintFailure.current = false;
+      return;
+    }
     try {
       await sendSettlementPrint('auto', cashExtras);
       if (closeLiveDetailAfterCollect(closeOnTerminal, true)) { onBack(); onChange(); }
