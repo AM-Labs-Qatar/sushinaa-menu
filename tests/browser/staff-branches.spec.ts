@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import './reset-rate';
 import { admin, openAdminNav } from './admin';
+import { testPassword } from '../helpers/credentials';
 
 test('multi-branch staff picks a working branch at login, locks it for the session, and can sign out before choosing', async ({ page, browser, baseURL }) => {
   expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
 
   const username = `multibranch-${Date.now().toString(36)}`;
-  const password = 'password12';
+  const password = testPassword();
 
   await page.goto('/admin');
   await openAdminNav(page);

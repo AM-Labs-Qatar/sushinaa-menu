@@ -4,6 +4,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { test, expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import './reset-rate';
 import { admin, adminOrdersNav, openAdminNav } from './admin';
+import { testPassword } from '../helpers/credentials';
+
+const PASSWORD = testPassword();
 
 const shots = '/tmp/sushinaa-phase1-shots';
 mkdirSync(shots, { recursive: true });
@@ -239,14 +242,14 @@ test('admin can change a user\'s role and branch and reset a password from Setti
   const username = `branch-${Date.now().toString(36)}`;
   const created = await page.request.post('/api/admin/staff', {
     headers: { Origin: baseURL!, 'content-type': 'application/json' },
-    data: { username, password: 'password12', role: 'branch_staff', branchId: 'down-town' },
+    data: { username, password: PASSWORD, role: 'branch_staff', branchId: 'down-town' },
   });
   expect(created.status(), await created.text()).toBe(201);
   const id = (await created.json()).id as string;
   const other = await browser.newContext();
   const signed = await other.request.post('/api/admin/session', {
     headers: { Origin: baseURL! },
-    data: { username, password: 'password12' },
+    data: { username, password: PASSWORD },
   });
   expect(signed.status()).toBe(200);
   await page.goto('/admin');

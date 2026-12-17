@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import './reset-rate';
 import { admin, openAdminNav } from './admin';
+import { testPassword } from '../helpers/credentials';
+
+const PASSWORD = testPassword();
 
 test('admin opens a shift, closes it with counted cash, sees the report and history, and next shift prefills float', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
@@ -40,7 +43,7 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   const username = `shiftstaff-${Date.now().toString(36)}`;
   const created = await page.request.post('/api/admin/staff', {
     headers: { Origin: baseURL!, 'content-type': 'application/json' },
-    data: { username, password: 'password12', role: 'branch_staff', branchId: 'al-thumama' },
+    data: { username, password: PASSWORD, role: 'branch_staff', branchId: 'al-thumama' },
   });
   expect(created.status(), await created.text()).toBe(201);
 
@@ -48,7 +51,7 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   const staffPage = await staffCtx.newPage();
   expect((await staffPage.request.post('/api/admin/session', {
     headers: { Origin: baseURL! },
-    data: { username, password: 'password12' },
+    data: { username, password: PASSWORD },
   })).status()).toBe(200);
 
   await staffPage.goto('/admin');

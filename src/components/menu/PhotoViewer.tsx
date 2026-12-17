@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -157,7 +157,7 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     animate(origin(), OPEN_MS, onClose);
   }
 
-  useLayoutEffect(() => {
+  const openViewer = useEffectEvent(() => {
     const l = live.current;
     const img = from.querySelector("img");
     l.F = fit(img?.naturalWidth || 1, img?.naturalHeight || 1);
@@ -182,9 +182,9 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
       l.anims.forEach((a) => a.cancel());
       opener?.focus({ preventScroll: true });
     };
-    // Opens once per mount; `from` is fixed for the viewer's lifetime.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
+  // Opens once per mount; `from` is fixed for the viewer's lifetime.
+  useLayoutEffect(() => openViewer(), []);
 
   useEffect(() => {
     // Capture phase, so the sheet underneath doesn't also close on Escape.
