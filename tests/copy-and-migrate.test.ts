@@ -157,7 +157,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-migrate-"));
   try {
     const url = `file:${dir}/menu.db`;
-    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 30);
+    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 31);
     assert.equal(await migrate(url, undefined, { appEnv: "local" }), 0);
 
     const db = createClient({ url });
@@ -179,12 +179,20 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
       "cashier_shifts",
       "env_marker",
       "schema_migrations",
+      "order_activity",
     ]) {
       assert.ok(names.includes(table), `missing table ${table}`);
     }
     const applied = await db.execute("SELECT id FROM schema_migrations ORDER BY id");
-    assert.equal(applied.rows.length, 30);
-    assert.equal(String(applied.rows[29]!.id), "0030");
+    assert.equal(applied.rows.length, 31);
+    assert.equal(String(applied.rows[30]!.id), "0031");
+    const triggers = await db.execute(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'orders' ORDER BY name",
+    );
+    assert.deepEqual(
+      triggers.rows.map((row) => String(row.name)),
+      ["order_activity_delete", "order_activity_insert", "order_activity_update"],
+    );
     const orderCols = (await db.execute("PRAGMA table_info(orders)")).rows.map((row) => String(row.name));
     assert.ok(!orderCols.includes("last_reconciled_at"));
     const indexes = await db.execute(
@@ -216,7 +224,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   }
 });
 
-test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0030", async () => {
+test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0031", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-baseline-"));
   try {
     const url = `file:${dir}/legacy-prod.db`;
@@ -250,8 +258,8 @@ test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 002
     await checkBefore.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'production')");
     checkBefore.close();
 
-    // Now migrate runs 0024 through 0030
-    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 7);
+    // Now migrate runs 0024 through 0031
+    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 8);
     assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 0);
 
     const checkAfter = createClient({ url });
