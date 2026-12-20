@@ -25,6 +25,21 @@ function standaloneThermalDocument(sheetHtml: string, title: string): string {
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title>${links}<style>:root{--color-white:#fff;--color-black:#000;}${thermalDocumentCss}</style></head><body>${sheetHtml}<script>${fitTicketScript}</script></body></html>`;
 }
 
+/**
+ * Auto-print runs while staff type in the admin page. Give the frame focus only for the
+ * synchronous print() call, then hand it back, so no keystroke lands in the hidden frame.
+ */
+function printFocused(win: Window) {
+  const previous = document.activeElement;
+  try { win.focus(); } catch { /* print still targets this frame */ }
+  try {
+    win.print();
+  } finally {
+    window.focus();
+    if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus({ preventScroll: true });
+  }
+}
+
 function printFrameDocument(srcdoc: string, timeoutMs: number): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const frame = document.createElement('iframe');
@@ -55,11 +70,10 @@ function printFrameDocument(srcdoc: string, timeoutMs: number): Promise<void> {
         resolve();
       };
       win.addEventListener('afterprint', finish, { once: true });
-      try { win.focus(); } catch { /* print still targets this frame */ }
       // Do not race the logo or Arabic font against the print dialog.
       try {
         await Promise.all([win.document.fonts.ready, ...Array.from(win.document.images).map(img => img.decode())]);
-        if (!finished) win.print();
+        if (!finished) printFocused(win);
       } catch {
         if (!finished) { finished = true; win.clearTimeout(timer); frame.remove(); reject(new Error('print-assets')); }
       }
