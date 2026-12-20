@@ -1,6 +1,13 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createOrderPoller, type PollResult } from '../src/components/admin/order-poller';
+import {
+  createOrderPoller,
+  POLL_BACKGROUND_MS,
+  POLL_IDLE_AFTER,
+  POLL_IDLE_MS,
+  POLL_OK_MS,
+  type PollResult,
+} from '../src/components/admin/order-poller';
 
 test('orders poller pauses while the tab is hidden, backs off on errors and resets on success', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
@@ -44,6 +51,50 @@ test('orders poller pauses while the tab is hidden, backs off on errors and rese
     mock.timers.tick(30_000);
     await Promise.resolve();
     assert.equal(polls.length, stopped);
+  } finally {
+    poller.stop();
+    mock.timers.reset();
+  }
+});
+
+test('orders poller slows after quiet polls and in a background tab, and a change resets it', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const polls: number[] = [];
+  let next: PollResult = 'unchanged';
+  let background = false;
+  const poller = createOrderPoller({
+    hidden: () => false,
+    background: () => background,
+    poll: async () => {
+      polls.push(Date.now());
+      return next;
+    },
+    onUnauthorized: () => {},
+  });
+  async function waitFor(ms: number) {
+    const count = polls.length;
+    mock.timers.tick(ms - 1);
+    await Promise.resolve();
+    assert.equal(polls.length, count, `polled before ${ms} ms`);
+    mock.timers.tick(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(polls.length, count + 1, `no poll after ${ms} ms`);
+  }
+  try {
+    await poller.start();
+    for (let quiet = 1; quiet < POLL_IDLE_AFTER; quiet += 1) await waitFor(POLL_OK_MS);
+    await waitFor(POLL_IDLE_MS);
+    await waitFor(POLL_IDLE_MS);
+    next = 'ok';
+    await poller.wake();
+    // Each delay is picked when the poll finishes.
+    background = true;
+    await waitFor(POLL_OK_MS);
+    await waitFor(POLL_BACKGROUND_MS);
+    background = false;
+    await waitFor(POLL_BACKGROUND_MS);
+    await waitFor(POLL_OK_MS);
   } finally {
     poller.stop();
     mock.timers.reset();
