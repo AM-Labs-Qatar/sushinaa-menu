@@ -16,6 +16,7 @@ export const NEVER_PROMOTE_TABLES = [
   "order_edits",
   "order_adjustments",
   "order_tenders",
+  "order_activity",
   "sessions",
   "staff_sessions",
   "staff_users",

@@ -10,7 +10,7 @@ import { OrderDetail } from './OrderDetail';
 import { StatusBadge } from './StatusBadge';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
-import { createOrderPoller } from './order-poller';
+import { createOrderPoller, POLL_FULL_MS } from './order-poller';
 import { connectOrderEvents } from './order-events';
 import { createOrderSoundController, type OrderSoundController } from './order-sound';
 import { shouldMarkAutoPrintSeen } from '@/ordering/auto-print-seen';
@@ -23,7 +23,7 @@ import type { OrderIntent } from './Dashboard';
 import { HISTORY_DISPLAY_DAYS, historyEarliestDate, historyLatestDate, historyRangeAllowed } from '@/ordering/history-window';
 import { createLiveRefetchGate } from './live-refetch';
 
-type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;amendedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[];amendedAutoPrint?:OrderSummary[];amendedPendingCount?:number};
+type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;amendedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[];amendedAutoPrint?:OrderSummary[];amendedPendingCount?:number;version?:string};
 type PrintJob={id:string;mode:'auto'|'amended';key:string};
 const AUTO_PRINT='sushinaa-auto-print';
 type Props={active:boolean;onUnread:(n:number)=>void;role:Role;menu:MenuData;branch?:string;view?:'active'|'history'|'voided';intent?:OrderIntent&{key?:number};approvalToken?:string};
@@ -32,7 +32,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
   const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
   const [gate]=useState(createLiveRefetchGate);
-  const autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
+  const wakeFull=useRef<()=>void>(()=>{}),autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
   useEffect(()=>{soundRef.current=sound;},[sound]);
   useEffect(()=>{autoRef.current=autoPrint;},[autoPrint]);
@@ -91,13 +91,24 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   useEffect(()=>{if(autoPrint)enqueue(pendingAuto.current);},[autoPrint,enqueue]);
   useEffect(()=>{let live=true,initial=true;const controller=new AbortController();
     // Keep polling while this tab is open but unfocused so arrival/new-order/edit alerts still fire.
-    const poller=createOrderPoller({hidden:()=>false,onUnauthorized:()=>router.push('/admin/login'),poll:async()=>{
+    // A hidden tab polls slower; the SSE wake below still polls at once.
+    // timed: the last full poll had unprinted or amended tickets, whose auto-print claims and window change with time.
+    let version:string|null=null,fullAt=0,timed=true,full=false;
+    const poller=createOrderPoller({hidden:()=>false,background:()=>document.hidden,onUnauthorized:()=>router.push('/admin/login'),poll:async()=>{
     try{
       const since=latest.current;
       const params=new URLSearchParams(since?{since}:{limit:'1'});
       if(arrivedCursor.current)params.set('arrivedSince',arrivedCursor.current);
       if(amendedCursor.current)params.set('amendedSince',amendedCursor.current);
-      const r=await fetch(`/api/admin/orders?${params}`,{cache:'no-store',signal:controller.signal});if(r.status===401)return 'unauthorized';const body:List=await r.json();if(!r.ok)throw Error('Unavailable');if(!live)return 'ok';setPaused(false);setLastOk(new Date().toISOString());
+      if(version&&!full&&(!timed||Date.now()-fullAt<POLL_FULL_MS))params.set('version',version);
+      full=false;
+      const r=await fetch(`/api/admin/orders?${params}`,{cache:'no-store',signal:controller.signal});if(r.status===401)return 'unauthorized';const body:List|{unchanged:true}=await r.json();if(!r.ok)throw Error('Unavailable');if(!live)return 'ok';setPaused(false);setLastOk(new Date().toISOString());
+      // No orders write since the last poll: keep the cursors so nothing written after the server's read is skipped.
+      if('unchanged' in body)return 'unchanged';
+      const changed=body.version!==version;version=body.version??null;fullAt=Date.now();
+      timed=(body.unprintedCount??0)>0||(body.amendedPendingCount??0)>0;
+      // Any orders write marks the live list stale, even when the SSE event was missed.
+      if(changed&&!initial)gate.markKitchenEvent();
       setAmendedPending(body.amendedPendingCount??0);
       const arrived=initial?0:(body.arrivedCount??0);
       const amended=initial?0:(body.amendedCount??0);
@@ -122,15 +133,20 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
         ];
         enqueue(jobs);
       }
-      return 'ok';
+      return changed?'ok':'unchanged';
     }catch{if(live)setPaused(true);return 'fail';}
   }});
-    // SSE wakes the poller as soon as kitchen activity changes; 2s poll stays as fallback.
+    // SSE wakes the poller as soon as kitchen activity changes; the timed poll stays as fallback.
     // A kitchen event also covers status changes and voids from other devices, which the poll counts miss.
     const events=connectOrderEvents({onEvent:()=>{if(live){gate.markKitchenEvent();poller.wake();}}});
+    wakeFull.current=()=>{full=true;void poller.wake();};
+    const onVisible=()=>{if(!document.hidden)poller.wake();};
+    document.addEventListener('visibilitychange',onVisible);
     void poller.start();
-    return()=>{live=false;controller.abort();events.stop();poller.stop();};
+    return()=>{live=false;controller.abort();events.stop();poller.stop();document.removeEventListener('visibilitychange',onVisible);};
   },[enqueue,gate,onUnread,router]);
+  // Auto-print claims only from a poll taken while Live orders is on screen, so opening it polls in full.
+  useEffect(()=>{if(active&&view==='active')wakeFull.current();},[active,view]);
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
     {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}
