@@ -32,7 +32,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
   const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
   const [gate]=useState(createLiveRefetchGate);
-  const autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
+  const wakeFull=useRef<()=>void>(()=>{}),autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
   useEffect(()=>{soundRef.current=sound;},[sound]);
   useEffect(()=>{autoRef.current=autoPrint;},[autoPrint]);
@@ -93,14 +93,15 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     // Keep polling while this tab is open but unfocused so arrival/new-order/edit alerts still fire.
     // A hidden tab polls slower; the SSE wake below still polls at once.
     // timed: the last full poll had unprinted or amended tickets, whose auto-print claims and window change with time.
-    let version:string|null=null,fullAt=0,timed=true;
+    let version:string|null=null,fullAt=0,timed=true,full=false;
     const poller=createOrderPoller({hidden:()=>false,background:()=>document.hidden,onUnauthorized:()=>router.push('/admin/login'),poll:async()=>{
     try{
       const since=latest.current;
       const params=new URLSearchParams(since?{since}:{limit:'1'});
       if(arrivedCursor.current)params.set('arrivedSince',arrivedCursor.current);
       if(amendedCursor.current)params.set('amendedSince',amendedCursor.current);
-      if(version&&(!timed||Date.now()-fullAt<POLL_FULL_MS))params.set('version',version);
+      if(version&&!full&&(!timed||Date.now()-fullAt<POLL_FULL_MS))params.set('version',version);
+      full=false;
       const r=await fetch(`/api/admin/orders?${params}`,{cache:'no-store',signal:controller.signal});if(r.status===401)return 'unauthorized';const body:List|{unchanged:true}=await r.json();if(!r.ok)throw Error('Unavailable');if(!live)return 'ok';setPaused(false);setLastOk(new Date().toISOString());
       // No orders write since the last poll: keep the cursors so nothing written after the server's read is skipped.
       if('unchanged' in body)return 'unchanged';
@@ -138,11 +139,14 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     // SSE wakes the poller as soon as kitchen activity changes; the timed poll stays as fallback.
     // A kitchen event also covers status changes and voids from other devices, which the poll counts miss.
     const events=connectOrderEvents({onEvent:()=>{if(live){gate.markKitchenEvent();poller.wake();}}});
+    wakeFull.current=()=>{full=true;void poller.wake();};
     const onVisible=()=>{if(!document.hidden)poller.wake();};
     document.addEventListener('visibilitychange',onVisible);
     void poller.start();
     return()=>{live=false;controller.abort();events.stop();poller.stop();document.removeEventListener('visibilitychange',onVisible);};
   },[enqueue,gate,onUnread,router]);
+  // Auto-print claims only from a poll taken while Live orders is on screen, so opening it polls in full.
+  useEffect(()=>{if(active&&view==='active')wakeFull.current();},[active,view]);
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
     {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}

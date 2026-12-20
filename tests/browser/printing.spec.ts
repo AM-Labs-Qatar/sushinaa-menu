@@ -298,9 +298,13 @@ test('reopening the orders screen does not auto-print orders paid more than 2 ho
   await signIn(page, baseURL!);
   await page.goto('/admin');
   await openAdminNav(page);
+  // Opening Live orders polls in full at once, so wait for that poll, then give any auto-print time to run.
+  const polled = page.waitForResponse((response) => response.url().includes('/api/admin/orders?') && !response.url().includes('version='));
   await adminOrdersNav(page).click();
+  await polled;
   await page.waitForTimeout(1000);
-  expect(await page.evaluate(() => ((window as Window & { __printed?: string[] }).__printed ?? []).length)).toBe(0);
+  // Orders left by earlier tests may print; the stale one must not.
+  expect(await page.evaluate((orderId) => ((window as Window & { __printed?: string[] }).__printed ?? []).filter((html) => html.includes(orderId)).length, stale)).toBe(0);
 });
 
 test('orders screen shows the paused notice when the server returns 503', async ({ page, baseURL }) => {
