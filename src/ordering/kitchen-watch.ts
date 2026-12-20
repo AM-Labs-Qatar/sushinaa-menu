@@ -7,8 +7,21 @@ import { initOrders } from './checkout/repository';
 const activeSql = statusInSql(activeStatuses);
 
 /**
+ * Change counter for the scope's orders. Triggers (db/migrations/0031) bump it on
+ * every orders write, so an unchanged value means every board query would return
+ * what it returned last time. One primary-key read.
+ */
+export async function orderActivityVersion(scope: BranchScope): Promise<string> {
+  if (scope.kind === 'none') return 'none';
+  await initOrders();
+  const key = scope.kind === 'branch' ? scope.branchId : '*';
+  const row = (await db.execute({ sql: 'SELECT version FROM order_activity WHERE scope=?', args: [key] })).rows[0];
+  return `${key}:${Number(row?.version ?? 0)}`;
+}
+
+/**
  * Cheap kitchen activity fingerprint for the live Orders board.
- * SSE watchers poll this and push when it changes so tablets wake under a second
+ * SSE watchers read it only after orderActivityVersion moves, and push when it changes, so tablets wake within about two seconds
  * without Redis or cross-isolate pub/sub.
  */
 export async function kitchenActivitySignal(scope: BranchScope): Promise<string> {
@@ -33,7 +46,8 @@ export async function kitchenActivitySignal(scope: BranchScope): Promise<string>
   ].join('|');
 }
 
-export const KITCHEN_WATCH_MS = 250;
+/** SSE watch tick. An idle tick reads one order_activity row. */
+export const KITCHEN_WATCH_MS = 2_000;
 export const KITCHEN_SSE_HEARTBEAT_MS = 15_000;
 /** Close before common serverless maxDuration so EventSource can reconnect cleanly. */
 export const KITCHEN_SSE_MAX_MS = 55_000;
