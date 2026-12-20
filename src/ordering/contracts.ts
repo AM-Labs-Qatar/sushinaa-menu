@@ -19,6 +19,8 @@ export const orderQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25), since: orderId.optional(),
   arrivedSince: z.iso.datetime().optional(),
   amendedSince: z.iso.datetime().optional(),
+  /** The order_activity version from the last poll; a match returns { unchanged: true } without the board queries. */
+  version: z.string().max(80).optional(),
 }).strict().refine(v => !v.from || !v.to || v.from <= v.to);
 export type OrderQuery = z.infer<typeof orderQuery>;
 

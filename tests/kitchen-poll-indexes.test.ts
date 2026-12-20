@@ -235,3 +235,26 @@ test('kitchen poll seeks the partial indexes and keeps the same signal, counts, 
   assertSearch(await planLines(listStmt), 'orders_kitchen_sort', true);
   assertSearch(await planLines(countStmt), 'orders_kitchen_sort', true);
 });
+
+test('all-branches changed poll seeks the cursor and arrival indexes and keeps the same counts and rows', async () => {
+  const cursor = rows.find((row) => row.n === 10)!;
+  const since = iso(0);
+  const after = rows.filter((row) => kitchen(row) && (sortAt(row) > sortAt(cursor) || (sortAt(row) === sortAt(cursor) && id(row.n) > cursorId)));
+  after.sort((left, right) => cmpDesc(sortAt(left), sortAt(right)) || right.orderNumber - left.orderNumber || cmpDesc(id(left.n), id(right.n)));
+  const arrived = rows.filter((row) => kitchen(row) && row.arrivedAt !== null && row.arrivedAt > since).length;
+  assert.ok(arrived > 0);
+
+  captured.length = 0;
+  const listed = await listOrders(all, orderQuery.parse({ since: cursorId, limit: 100, arrivedSince: since }));
+  const listStmt = only((sql) => sql.includes('ORDER BY') && sql.includes('LIMIT') && sql.includes(`${SORT}>=?`));
+  const countStmt = only((sql) => sql.startsWith('SELECT COUNT(*)') && sql.includes('id>?') && sql.includes(`${SORT}>=?`));
+  const arrivedStmt = only((sql) => sql.includes('customer_arrived_at>?'));
+
+  assert.deepEqual(
+    { ids: listed.rows.map((row) => row.id), count: listed.newCount, arrived: listed.arrivedCount },
+    { ids: after.map((row) => id(row.n)), count: after.length, arrived },
+  );
+  assertSearch(await planLines(listStmt), 'orders_kitchen_sort_all', true);
+  assertSearch(await planLines(countStmt), 'orders_kitchen_sort_all', true);
+  assertSearch(await planLines(arrivedStmt), 'orders_kitchen_arrived');
+});

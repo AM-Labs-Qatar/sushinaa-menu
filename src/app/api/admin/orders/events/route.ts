@@ -2,6 +2,7 @@ import { requireStaff, failure, OrderError } from '@/ordering/http';
 import { widenedBranchScope } from '@/ordering/supervisor-approval';
 import {
   kitchenActivitySignal,
+  orderActivityVersion,
   KITCHEN_SSE_HEARTBEAT_MS,
   KITCHEN_SSE_MAX_MS,
   KITCHEN_WATCH_MS,
@@ -39,6 +40,8 @@ export async function GET(request: Request) {
 
     const encoder = new TextEncoder();
     const started = Date.now();
+    // Read the counter before the fingerprint so a write between them is seen next tick.
+    let version = await orderActivityVersion(scope);
     let last = await kitchenActivitySignal(scope);
     let lastHeartbeat = started;
 
@@ -49,10 +52,14 @@ export async function GET(request: Request) {
         try {
           while (!request.signal.aborted && Date.now() - started < KITCHEN_SSE_MAX_MS) {
             await sleep(KITCHEN_WATCH_MS, request.signal);
-            const next = await kitchenActivitySignal(scope);
-            if (next !== last) {
-              last = next;
-              write(`event: kitchen\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
+            const nextVersion = await orderActivityVersion(scope);
+            if (nextVersion !== version) {
+              version = nextVersion;
+              const next = await kitchenActivitySignal(scope);
+              if (next !== last) {
+                last = next;
+                write(`event: kitchen\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
+              }
             }
             if (Date.now() - lastHeartbeat >= KITCHEN_SSE_HEARTBEAT_MS) {
               lastHeartbeat = Date.now();
