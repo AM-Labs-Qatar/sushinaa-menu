@@ -12,7 +12,9 @@ import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
 import { createOrderPoller, POLL_FULL_MS } from './order-poller';
 import { connectOrderEvents } from './order-events';
-import { createOrderSoundController, type OrderSoundController } from './order-sound';
+import { createOrderSoundController, createSynthPlayer, type OrderSoundController } from './order-sound';
+import { DEFAULT_ORDER_SOUND_SETTINGS, readOrderSoundSettings, writeOrderSoundSettings, type OrderSoundEvent, type OrderSoundSettings as SoundSettings } from './order-sound-settings';
+import { OrderSoundSettings } from './OrderSoundSettings';
 import { shouldMarkAutoPrintSeen } from '@/ordering/auto-print-seen';
 import { printKitchenCopies } from './print-ticket';
 import { formatOrderNumber } from '@/ordering/order-number';
@@ -29,8 +31,8 @@ const AUTO_PRINT='sushinaa-auto-print';
 type Props={active:boolean;onUnread:(n:number)=>void;role:Role;menu:MenuData;branch?:string;view?:'active'|'history'|'voided';intent?:OrderIntent&{key?:number};approvalToken?:string};
 export function Orders({active,onUnread,role,menu,branch='',view='active',intent={},approvalToken}:Props){
   const router=useRouter();const {lang}=useLocale();const text=(en:string,ar:string)=>lang==='ar'?ar:en;
-  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0);
-  const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),viewRef=useRef(view);
+  const [sound,setSound]=useState(true),[autoPrint,setAutoPrint]=useState(true),[revision,setRevision]=useState(0),[paused,setPaused]=useState(false),[lastOk,setLastOk]=useState<string|null>(null),[amendedPending,setAmendedPending]=useState(0),[soundSettings,setSoundSettings]=useState<SoundSettings>(DEFAULT_ORDER_SOUND_SETTINGS);
+  const latest=useRef<string|null>(null),arrivedCursor=useRef<string|null>(null),amendedCursor=useRef<string|null>(null),unread=useRef(0),soundCtrl=useRef<OrderSoundController|null>(null),activeRef=useRef(active),soundRef=useRef(sound),soundSettingsRef=useRef(soundSettings),viewRef=useRef(view);
   const [gate]=useState(createLiveRefetchGate);
   const wakeFull=useRef<()=>void>(()=>{}),autoRef=useRef(true),seen=useRef(new Set<string>()),queue=useRef<PrintJob[]>([]),draining=useRef(false),pendingAuto=useRef<PrintJob[]>([]),drainRef=useRef<()=>void>(()=>{});
   useEffect(()=>{activeRef.current=active;if(active){unread.current=0;onUnread(0);}},[active,onUnread]);
@@ -41,9 +43,9 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     const chime=new Audio('/order-chime.wav');chime.preload='auto';
     const arrived=new Audio('/arrived-chime.wav');arrived.preload='auto';
     const amended=new Audio('/order-amended-ringtone.wav');amended.preload='auto';
-    const controller=createOrderSoundController({newOrder:chime,arrived,amended});
+    const controller=createOrderSoundController({newOrder:chime,arrived,amended},{synth:createSynthPlayer(),settings:()=>soundSettingsRef.current});
     soundCtrl.current=controller;
-    const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)!=='false');}catch{/* Optional preference. */}},0);
+    const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)!=='false');}catch{/* Optional preference. */}const saved=readOrderSoundSettings();soundSettingsRef.current=saved;setSoundSettings(saved);},0);
     const unlock=()=>{
       if(!soundRef.current)return;
       controller.unlock();
@@ -147,11 +149,13 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   },[enqueue,gate,onUnread,router]);
   // Auto-print claims only from a poll taken while Live orders is on screen, so opening it polls in full.
   useEffect(()=>{if(active&&view==='active')wakeFull.current();},[active,view]);
+  const changeSoundSettings=(next:SoundSettings)=>{soundSettingsRef.current=next;setSoundSettings(next);writeOrderSoundSettings(next);soundCtrl.current?.unlock();};
+  const previewSound=(event:OrderSoundEvent)=>soundCtrl.current?.preview(event);
   if(!active)return null;
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
     {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}
     {view==='active'&&amendedPending>0&&<div className="ops-order-tools"><div className="ops-connection is-paused ops-amended-alert" role="alert"><span className="ops-live-dot"/>{amendedPending===1?text('1 amended order waiting to print','طلب معدّل واحد بانتظار الطباعة'):text(`${amendedPending} amended orders waiting to print`,`${amendedPending} طلبات معدّلة بانتظار الطباعة`)}</div></div>}
-    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} approvalToken={approvalToken} sound={sound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)soundCtrl.current?.playNewOrder();}}/>
+    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} approvalToken={approvalToken} sound={sound} soundSettings={soundSettings} onSoundSettings={changeSoundSettings} onPreviewSound={previewSound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)soundCtrl.current?.playNewOrder();}}/>
   </section>;
 }
 function historyDate(offset=0){return qatarDate(new Date(Date.now()+offset*86400000));}
@@ -167,7 +171,7 @@ function applyPeriod(value:string,setFrom:(v:string)=>void,setTo:(v:string)=>voi
   setFrom(from);
   setTo(historyDate(value==='yesterday'?-1:0));
 }
-function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalToken,sound,onSound,autoPrint,onAutoPrint}:{view:'active'|'history'|'voided';branch:string;role:Role;menu:MenuData;revision:number;refresh:()=>void;intent:OrderIntent;approvalToken?:string;sound:boolean;onSound:()=>void;autoPrint:boolean;onAutoPrint:()=>void}){
+function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalToken,sound,onSound,soundSettings,onSoundSettings,onPreviewSound,autoPrint,onAutoPrint}:{view:'active'|'history'|'voided';branch:string;role:Role;menu:MenuData;revision:number;refresh:()=>void;intent:OrderIntent;approvalToken?:string;sound:boolean;onSound:()=>void;soundSettings:SoundSettings;onSoundSettings:(next:SoundSettings)=>void;onPreviewSound:(event:OrderSoundEvent)=>void;autoPrint:boolean;onAutoPrint:()=>void}){
   const {lang}=useLocale();const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;const branches=configuredBranches(menu.branches);
   const history=view==='history';const voided=view==='voided';const [status,setStatus]=useState(intent.status??''),[unprinted,setUnprinted]=useState(Boolean(intent.unprinted));
   const [surface,setSurface]=useState<''|'pickup'|'staff'>('');
@@ -221,6 +225,7 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
         {period==='custom'&&<><input type="date" aria-label={text('From','من')} min={(history||voided)?historyEarliestDate():undefined} max={(history||voided)?historyLatestDate():undefined} value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/><input type="date" aria-label={text('To','إلى')} min={(history||voided)?historyEarliestDate():undefined} max={(history||voided)?historyLatestDate():undefined} value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></>}
         {!history&&!voided&&<button type="button" aria-pressed={unprinted} className="ops-unprinted-toggle" onClick={()=>{setUnprinted(v=>!v);setPage(1);}}><OpsIcon name="print" size={15}/>{text('Not printed','لم تُطبع')}{counts?` ${num(counts.unprinted)}`:''}</button>}
         {!history&&!voided&&<button type="button" className="ops-quiet-button" aria-pressed={sound} aria-label={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')} onClick={onSound} title={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')}><OpsIcon name={sound?'sound':'muted'} size={16}/></button>}
+        {!history&&!voided&&<OrderSoundSettings settings={soundSettings} muted={!sound} onChange={onSoundSettings} onPreview={onPreviewSound}/>}
         {!history&&!voided&&<button type="button" className="ops-quiet-button" aria-pressed={autoPrint} onClick={onAutoPrint}>{text('Auto-print on this device','طباعة تلقائية على هذا الجهاز')}</button>}
         <button type="button" className="ops-quiet-button" onClick={refresh} title={text('Refresh','تحديث')}><OpsIcon name="refresh" size={16}/></button>
         {(history||voided)&&valid&&!(role!=='admin'&&approvalToken)&&<a className="ops-export" href={`/api/admin/orders/export?${queryKey}`}><OpsIcon name="export" size={15}/>{text('Export CSV','تصدير CSV')}</a>}
