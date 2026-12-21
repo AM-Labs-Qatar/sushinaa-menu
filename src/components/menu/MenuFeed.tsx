@@ -369,16 +369,18 @@ function FeedInner({ branch, onPickup, branchBar, orderTracking, inactive = fals
   }
 
   function clearFilters() { setQuery(""); setDiet("all"); }
+  // The menu host's root has no branch: the same link offers every branch's hours instead.
+  const branchLabel = branch ?? (lang === "ar" ? "الفروع والمواعيد" : "Branches & hours");
 
   return (
     <div className={`shell${sheetOpen ? " is-sheet" : ""}${itemCount > 0 ? " has-order" : ""}`}>
       <header className={`chrome-header${searchOpen ? " search-open" : ""}`} inert={sheetOpen}>
         <Link href="/?pick=1" className={`branch-switch${orderTracking ? " with-tracker" : ""}`} prefetch={false}>
-          <span className="branch-switch-name">{branch}</span><span aria-hidden="true">▾</span>
+          <span className="branch-switch-name">{branchLabel}</span><span aria-hidden="true">▾</span>
         </Link>
         {orderTracking}
-        {/* Brand and branch both lead back to the branch picker. */}
-        <Link href="/?pick=1" className="brand-mark" aria-label={`${t.brand}, ${branch}, ${lang === "ar" ? "تغيير الفرع" : "change branch"}`} prefetch={false}>
+        {/* Brand and branch both lead to the branch picker, which lists every branch's hours. */}
+        <Link href="/?pick=1" className="brand-mark" aria-label={branch ? `${t.brand}, ${branch}, ${lang === "ar" ? "تغيير الفرع" : "change branch"}` : `${t.brand}, ${branchLabel}`} prefetch={false}>
           <img src={menu.settings.logo} alt="" className="wordmark-img" width={46} height={44} />
         </Link>
         <div className="category-navigation">

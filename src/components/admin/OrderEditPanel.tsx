@@ -32,7 +32,8 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
   const text = (en: string, ar: string) => lang === 'ar' ? ar : en;
   const notify = useNotify();
   const reasons = reasonLabels(lang);
-  const dishes = publicMenu(menu, 'pickup').dishes;
+  const pickup = publicMenu(menu, 'pickup');
+  const dishes = pickup.dishes;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetKind | null>(null);
   const [confirm, setConfirm] = useState<'void' | 'compliment' | null>(null);
@@ -161,7 +162,7 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
       </div>
     </div>
     {sheet && <EditSheet
-      kind={sheet} line={line} dish={dish} dishes={dishes} data={data} totals={totals} busy={busy} error={error}
+      kind={sheet} line={line} dish={dish} dishes={dishes} categories={pickup.categories} data={data} totals={totals} busy={busy} error={error}
       reasons={reasons} text={text} lang={lang} money={money}
       onClose={() => { setSheet(null); setError(''); }}
       onApply={(body) => void send(body)}
@@ -262,11 +263,12 @@ function expandsFreeEntitlementFor(
   return undefined;
 }
 
-function EditSheet({ kind, line, dish, dishes, data, totals, busy, error, reasons, text, lang, money, onClose, onApply }: {
+function EditSheet({ kind, line, dish, dishes, categories, data, totals, busy, error, reasons, text, lang, money, onClose, onApply }: {
   kind: SheetKind;
   line: Line | null;
   dish: Dish | undefined;
   dishes: Dish[];
+  categories: MenuData['categories'];
   data: OrderDetailData;
   totals: OrderTotals;
   busy: boolean;
@@ -288,7 +290,15 @@ function EditSheet({ kind, line, dish, dishes, data, totals, busy, error, reason
   const [selection, setSelection] = useState<Selection>(line?.selection ? cloneSelection(line.selection) : {});
   const [query, setQuery] = useState('');
   const [addDish, setAddDish] = useState<Dish | null>(null);
+  const [addCategory, setAddCategory] = useState('');
+  // Same browsing as Staff Punch: only categories that still have pickup dishes, search within the chosen category.
+  const addCategories = categories.filter((category) => dishes.some((item) => item.section === category.id));
+  const addQuery = query.trim();
+  const addResults = dishes.filter((item) => (!addCategory || item.section === addCategory)
+    && (!addQuery || item.name.toLowerCase().includes(addQuery.toLowerCase()) || item.nameAr.includes(addQuery) || item.id.includes(addQuery.toLowerCase())));
   const [addQty, setAddQty] = useState(1);
+  // Same base price Staff Punch shows on its dish tiles.
+  const basePrice = (item: Dish) => formatMinor(Math.round(unitPrice(item, defaultSelection(item)) * 100), lang);
   const title = {
     qty: text('Quantity', 'الكمية'),
     price: text('Price', 'السعر'),
@@ -363,8 +373,18 @@ function EditSheet({ kind, line, dish, dishes, data, totals, busy, error, reason
           </>}
           {kind === 'add' && !addDish && <>
             <label>{text('Add item', 'إضافة صنف')}<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text('Search the menu', 'ابحث في القائمة')} /></label>
-            <ul className="order-edit-results">{dishes.filter((item) => item.name.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8).map((item) => <li key={item.id}><button type="button" onClick={() => { setAddDish(item); setSelection(defaultSelection(item)); }}>{lang === 'ar' ? item.nameAr || item.name : item.name}</button></li>)}</ul>
+            <div className="staff-punch-cats order-edit-cats" role="tablist" aria-label={text('Categories', 'التصنيفات')}>
+              <button type="button" role="tab" aria-selected={!addCategory} onClick={() => setAddCategory('')}>{text('All', 'الكل')}</button>
+              {addCategories.map((category) => <button key={category.id} type="button" role="tab" aria-selected={addCategory === category.id} onClick={() => setAddCategory(category.id)}>{lang === 'ar' ? category.nameAr || category.name : category.name}</button>)}
+            </div>
+            <ul className="order-edit-results" aria-label={text('Menu items', 'أصناف القائمة')}>{addResults.map((item) => <li key={item.id}><button type="button" onClick={() => { setAddDish(item); setSelection(defaultSelection(item)); }}><span>{lang === 'ar' ? item.nameAr || item.name : item.name}</span><span className="staff-punch-dish-price" dir="ltr">{basePrice(item)}</span></button></li>)}</ul>
+            {!addResults.length && <p className="ops-inline-message">{text('No items match.', 'لا توجد أصناف مطابقة.')}</p>}
           </>}
+          {kind === 'add' && addDish && <div className="order-edit-picked">
+            <span className="order-edit-picked-name">{lang === 'ar' ? addDish.nameAr || addDish.name : addDish.name}</span>
+            <span className="staff-punch-dish-price" dir="ltr">{basePrice(addDish)}</span>
+            <button type="button" onClick={() => { setAddDish(null); setAddQty(1); }}>{text('Switch', 'تبديل')}</button>
+          </div>}
           {kind === 'add' && addDish && <div className="order-edit-stepper">
             <button type="button" onClick={() => setAddQty(Math.max(1, addQty - 1))} aria-label={text('Decrease', 'إنقاص')}>−</button>
             <input inputMode="numeric" aria-label={text('Quantity', 'الكمية')} value={String(addQty)} onChange={(event) => setAddQty(Number(event.target.value))} />

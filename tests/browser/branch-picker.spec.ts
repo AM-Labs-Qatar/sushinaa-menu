@@ -3,6 +3,9 @@ import "./reset-rate";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
+// The default e2e server is the order host (STOREFRONT_MODE=pickup): "/" is the branch picker there.
+// The "menu host" block below runs against the browse-mode server (STOREFRONT_MODE=menu).
+
 const rows = (page: Page) => page.locator(".bp-pick");
 
 // Counts Web Animations started by the page. Picking is a client-side navigation,
@@ -120,4 +123,84 @@ for (const width of [320, 390]) test(`Arabic branch picker preserves layout and 
   await expect(page.getByRole('heading', {name: 'اختر فرعك'})).toBeVisible();
   await page.locator('.lang-btn').click();
   await expect(page.getByRole('heading', {name: 'Choose your branch'})).toBeVisible();
+});
+
+test("the order host keeps the picker at / so a pickup order picks its kitchen", async ({ page, request }) => {
+  const html = await (await request.get("/")).text();
+  expect(html).toContain("Choose your branch");
+  expect(html).not.toContain('role="feed"');
+  await page.goto("/");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.locator(".feed")).toHaveCount(0);
+});
+
+test.describe("menu host", () => {
+  const menuURL = process.env.CMS_TEST_MENU_URL;
+  test.skip(!menuURL, "needs the browse-mode server (set CMS_TEST_MENU_URL with CMS_TEST_URL)");
+  test.use({ baseURL: menuURL || undefined });
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }]) {
+    test(`/ opens the menu straight away and the header lists branches and hours at ${viewport.width}px`, async ({ page }, info) => {
+      await page.setViewportSize(viewport);
+      const res = await page.goto("/");
+      expect(res?.status()).toBe(200);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator("#main[role=feed]")).toBeVisible();
+      await expect(page.locator(".slide").first()).toBeVisible();
+      await expect(rows(page)).toHaveCount(0);
+      const link = page.locator(".branch-switch");
+      await expect(link).toHaveText(/^Branches & hours/);
+      await expect(link).toHaveAttribute("href", "/?pick=1");
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".brand-mark")).toHaveAttribute("aria-label", /, Branches & hours$/);
+      await page.screenshot({ path: info.outputPath(`direct-menu-${viewport.width}.png`) });
+
+      await link.click();
+      await page.waitForURL("**/?pick=1");
+      await expect(page.getByRole("heading", { level: 1, name: "Choose your branch" })).toBeVisible();
+      await expect(rows(page)).toHaveCount(4);
+      await expect(rows(page).first().locator(".bp-hours")).toHaveText(/\d(am|pm)\u2009\u2013\u2009\d/);
+      await page.screenshot({ path: info.outputPath(`direct-menu-branches-${viewport.width}.png`) });
+      await rows(page).nth(1).click();
+      await page.waitForURL("**/al-thumama");
+      await expect(page.locator(".branch-switch")).toContainText("Al-Thumama");
+      await expect(page.locator(".slide").first()).toBeVisible();
+      await page.goBack();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator(".branch-switch")).toHaveText(/^Branches & hours/);
+    });
+  }
+
+  test("/ is server-rendered as the menu, with the root canonical and a menu title", async ({ page, request }) => {
+    const html = await (await request.get("/")).text();
+    expect(html).toContain('role="feed"');
+    expect(html).not.toContain("Choose your branch");
+    await page.goto("/");
+    await expect(page).not.toHaveTitle(/Choose your branch/);
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
+    expect(canonical).toBe(await page.locator('meta[property="og:url"]').getAttribute("content"));
+  });
+
+  test("the Arabic menu root is right-to-left with an Arabic branches link", async ({ page, context, baseURL }, info) => {
+    await context.addCookies([{ name: "sushina-lang", value: "ar", url: baseURL! }]);
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.locator(".branch-switch")).toHaveText(/^الفروع والمواعيد/);
+    await expect(page.locator(".branch-switch")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("direct-menu-ar-390.png") });
+    await page.locator(".branch-switch").click();
+    await page.waitForURL("**/?pick=1");
+    await expect(page.getByRole("heading", { name: "اختر فرعك" })).toBeVisible();
+  });
+
+  test("branch addresses still browse, and an unknown branch is still a 404", async ({ page, request }) => {
+    for (const slug of ["down-town", "west-bay"]) {
+      const res = await page.goto(`/${slug}`);
+      expect(res?.status()).toBe(200);
+      await expect(page.locator("#main[role=feed]")).toBeVisible();
+      await expect(page.locator(".branch-switch")).toHaveAttribute("href", "/?pick=1");
+    }
+    expect((await request.get("/no-such-branch")).status()).toBe(404);
+  });
 });

@@ -22,7 +22,10 @@ const step = async (name) => {
 const must = async (cond, msg) => { if (!(await cond)) { errors.push(`ASSERT: ${msg}`); } };
 try {
   await page.goto(base + "/");
-  await page.getByRole("navigation", { name: "Branches" }).waitFor();  // the root is the branch picker
+  await page.locator(".branch-switch", { hasText: "Branches & hours" }).waitFor();  // a menu-host root opens the menu
+  await step("00-menu-root");
+  await page.goto(base + "/?pick=1");
+  await page.getByRole("navigation", { name: "Branches" }).waitFor();  // the header link opens the branch picker
   await step("00-branches");
   await page.goto(base + "/down-town");
   await page.locator("#dish-sushinaa-burger").waitFor();
