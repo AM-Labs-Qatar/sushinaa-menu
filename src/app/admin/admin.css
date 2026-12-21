@@ -1083,6 +1083,11 @@
 .order-edit-results { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-8); max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
 .order-edit-cats { margin: var(--space-4) 0; }
 .order-edit-results button { width: 100%; }
+.order-edit-results button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding-inline: var(--space-12); text-align: start; }
+/* Step 2 of Add item: the chosen dish, its base price, and a way back to the list. */
+.order-edit-picked { display: flex; align-items: center; gap: var(--space-8); min-height: 44px; padding-inline: var(--space-12); border: 1px solid var(--line); border-radius: var(--radius-7); }
+.order-edit-picked-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
+.admin .order-edit-picked button { min-height: 32px; padding: var(--space-4) var(--space-10); font-size: var(--text-12); }
 .order-edit-side { display: grid; align-content: start; gap: var(--space-8); border-inline-start: 1px solid var(--line); padding-inline-start: var(--space-24); }
 .order-edit-side p { display: flex; justify-content: space-between; gap: var(--space-8); margin: 0; }
 .order-edit-new-total > span:last-child { display: grid; justify-items: end; }
