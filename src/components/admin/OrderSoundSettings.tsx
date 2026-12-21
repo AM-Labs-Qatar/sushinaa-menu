@@ -16,7 +16,8 @@ const EVENTS: Record<OrderSoundEvent, { en: string; ar: string }> = {
   amended: { en: 'Order amended', ar: 'طلب معدّل' },
 };
 const CHOICES: Record<OrderSoundChoice, { en: string; ar: string }> = {
-  original: { en: 'Original', ar: 'الأصلي' },
+  voice: { en: 'Voice alerts', ar: 'تنبيهات صوتية' },
+  original: { en: 'Classic chime', ar: 'النغمة الكلاسيكية' },
   bell: { en: 'Double bell', ar: 'جرس مزدوج' },
   ping: { en: 'Kitchen ping', ar: 'رنين المطبخ' },
   beeps: { en: 'Urgent beeps', ar: 'تنبيه عاجل' },

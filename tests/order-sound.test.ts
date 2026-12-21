@@ -5,6 +5,7 @@ import {
   createOrderSoundController,
   createSynthPlayer,
   NEW_ORDER_CHIME_PLAYS,
+  REPEAT_GAP_MS,
   SYNTH_SOUNDS,
   type AudioClip,
   type AudioContextLike,
@@ -119,7 +120,7 @@ const settingsOf = (patch: Partial<OrderSoundSettings['sounds']>, volume = 100):
   sounds: { ...DEFAULT_ORDER_SOUND_SETTINGS.sounds, ...patch },
 });
 
-test('defaults keep the original WAVs at full volume (existing tablets sound the same)', () => {
+test('without voice clips the default plays the classic WAVs at full volume', () => {
   const clips = { newOrder: fakeClip(), arrived: fakeClip(), amended: fakeClip() };
   const synth = fakeSynth();
   const ctrl = createOrderSoundController(clips, { synth: synth.synth });
@@ -303,4 +304,152 @@ test('the sound choices are genuinely distinct', () => {
   const signature = (sound: SynthSound) => JSON.stringify(SYNTH_SOUNDS[sound].tones.map((t) => [t.freq, t.wave, t.at]));
   const all = (Object.keys(SYNTH_SOUNDS) as SynthSound[]).map(signature);
   assert.equal(new Set(all).size, all.length);
+});
+
+function fakeTimers() {
+  const pending = new Map<number, { run: () => void; ms: number }>();
+  let next = 0;
+  return {
+    timers: {
+      set(run: () => void, ms: number) { next += 1; pending.set(next, { run, ms }); return next; },
+      clear(id: unknown) { pending.delete(id as number); },
+    },
+    pending: () => [...pending.values()],
+    flush() { const due = [...pending.entries()]; pending.clear(); for (const [, item] of due) item.run(); },
+  };
+}
+
+function voiceSet() {
+  return { newOrder: fakeClip(), arrived: fakeClip(), amended: fakeClip() };
+}
+
+test('voice is the default: each event plays its own MP3 at the chosen volume', () => {
+  const clips = voiceSet();
+  const voice = voiceSet();
+  let volume = 100;
+  const ctrl = createOrderSoundController(clips, { voice, settings: () => ({ ...DEFAULT_ORDER_SOUND_SETTINGS, volume }) });
+  ctrl.playArrived();
+  assert.equal(voice.arrived.plays(), 1);
+  assert.equal(voice.arrived.volume, 1);
+  volume = 35;
+  ctrl.playAmended();
+  assert.equal(voice.amended.plays(), 1);
+  assert.equal(voice.amended.volume, 0.35);
+  assert.deepEqual([clips.newOrder.plays(), clips.arrived.plays(), clips.amended.plays()], [0, 0, 0]);
+});
+
+test('a repeating voice clip waits for its end plus a gap, so it never overlaps itself', () => {
+  const clips = voiceSet();
+  const voice = voiceSet();
+  const clock = fakeTimers();
+  const ctrl = createOrderSoundController(clips, { voice, timers: clock.timers });
+  ctrl.playNewOrder();
+  assert.equal(voice.newOrder.plays(), 1);
+  assert.equal(clock.pending().length, 0, 'nothing is scheduled while the clip is still speaking');
+  for (let round = 2; round <= NEW_ORDER_CHIME_PLAYS; round += 1) {
+    voice.newOrder.finish();
+    assert.equal(voice.newOrder.plays(), round - 1, 'no replay before the gap');
+    assert.deepEqual(clock.pending().map((p) => p.ms), [REPEAT_GAP_MS]);
+    clock.flush();
+    assert.equal(voice.newOrder.plays(), round);
+    assert.equal(voice.newOrder.currentTime, 0);
+  }
+  voice.newOrder.finish();
+  assert.equal(clock.pending().length, 0);
+  assert.equal(voice.newOrder.plays(), NEW_ORDER_CHIME_PLAYS);
+});
+
+test('switching, previewing, stopping or disposing clears the pending repeat and the ended listener', () => {
+  const clips = voiceSet();
+  const voice = voiceSet();
+  const clock = fakeTimers();
+  let sounds = { ...DEFAULT_ORDER_SOUND_SETTINGS.sounds };
+  const ctrl = createOrderSoundController(clips, { voice, timers: clock.timers, settings: () => ({ volume: 100, sounds }) });
+
+  ctrl.playNewOrder();
+  voice.newOrder.finish();
+  assert.equal(clock.pending().length, 1);
+  ctrl.playArrived(); // a new alert replaces the repeating one
+  assert.equal(clock.pending().length, 0);
+  assert.ok(voice.newOrder.paused);
+  assert.equal(voice.newOrder.currentTime, 0);
+  voice.newOrder.finish();
+  assert.equal(voice.newOrder.plays(), 1, 'the stopped clip never replays');
+  assert.equal(voice.arrived.plays(), 1);
+
+  sounds = { ...sounds, amended: 'original' };
+  ctrl.preview('amended');
+  assert.ok(voice.arrived.paused);
+  assert.equal(clips.amended.plays(), 1);
+  assert.equal(voice.amended.plays(), 0);
+
+  ctrl.playNewOrder();
+  ctrl.stop();
+  assert.ok(voice.newOrder.paused);
+  voice.newOrder.finish();
+  assert.equal(clock.pending().length, 0);
+
+  ctrl.playNewOrder();
+  ctrl.dispose();
+  voice.newOrder.finish();
+  assert.equal(clock.pending().length, 0);
+  assert.equal(voice.newOrder.plays(), 3);
+});
+
+test('preview plays the voice clip once at the chosen volume', () => {
+  const clips = voiceSet();
+  const voice = voiceSet();
+  const clock = fakeTimers();
+  const ctrl = createOrderSoundController(clips, { voice, timers: clock.timers, settings: () => ({ ...DEFAULT_ORDER_SOUND_SETTINGS, volume: 60 }) });
+  ctrl.preview('newOrder');
+  assert.equal(voice.newOrder.plays(), 1);
+  assert.equal(voice.newOrder.volume, 0.6);
+  voice.newOrder.finish();
+  assert.equal(clock.pending().length, 0);
+});
+
+test('a voice clip that fails to play falls back to the classic clip once, with no unhandled rejection', async () => {
+  const clips = voiceSet();
+  const voice = voiceSet();
+  voice.arrived.play = async () => { throw new Error('NotSupportedError'); };
+  const ctrl = createOrderSoundController(clips, { voice, settings: () => ({ ...DEFAULT_ORDER_SOUND_SETTINGS, volume: 50 }) });
+  ctrl.playArrived();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(clips.arrived.plays(), 1);
+  assert.equal(clips.arrived.volume, 0.5);
+
+  // A failure after the alert was replaced does nothing.
+  voice.amended.play = () => new Promise((_, reject) => setImmediate(() => reject(new Error('AbortError'))));
+  ctrl.playAmended();
+  ctrl.playNewOrder();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(clips.amended.plays(), 0);
+});
+
+test('saved classic and synth choices still play their own sound alongside voice', () => {
+  const clips = voiceSet();
+  const voice = voiceSet();
+  const synth = fakeSynth();
+  const ctrl = createOrderSoundController(clips, { voice, synth: synth.synth, settings: () => settingsOf({ newOrder: 'original', arrived: 'ping' }) });
+  ctrl.playNewOrder();
+  assert.equal(clips.newOrder.plays(), 1);
+  ctrl.playArrived();
+  assert.deepEqual(synth.calls.at(-1), { sound: 'ping', volume: 1, repeats: 1 });
+  ctrl.playAmended();
+  assert.equal(voice.amended.plays(), 1);
+  assert.equal(voice.newOrder.plays() + voice.arrived.plays(), 0);
+});
+
+test('the three voice MP3s ship in public/ and the classic WAVs stay', () => {
+  for (const file of ['voice-new-order.mp3', 'voice-customer-arrived.mp3', 'voice-order-amended.mp3']) {
+    const buf = readFileSync(`public/${file}`);
+    assert.ok(buf.length > 10_000, file);
+    const id3 = buf.subarray(0, 3).toString('ascii') === 'ID3';
+    const frame = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    assert.ok(id3 || frame, `${file} is not an MP3`);
+  }
+  for (const file of ['order-chime.wav', 'arrived-chime.wav', 'order-amended-ringtone.wav']) {
+    assert.equal(readFileSync(`public/${file}`).subarray(0, 4).toString('ascii'), 'RIFF');
+  }
 });

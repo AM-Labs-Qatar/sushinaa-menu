@@ -20,7 +20,7 @@ export type AudioClip = {
 
 export type OrderSoundClips = Record<OrderSoundEvent, AudioClip>;
 
-/** New-order chime plays 3 times (~2.2s × 3 ≈ 6.6s) so kitchen hears it clearly. */
+/** New order plays 3 times so the kitchen hears it clearly. */
 export const NEW_ORDER_CHIME_PLAYS = 3;
 
 export type OrderSoundController = {
@@ -30,10 +30,12 @@ export type OrderSoundController = {
   playAmended(): void;
   /** Plays one event's chosen sound once at the chosen volume, even when alerts are muted. Stops any other sound first. */
   preview(event: OrderSoundEvent): void;
+  /** Stops whatever is sounding (used when alerts are muted). */
+  stop(): void;
   dispose(): void;
 };
 
-export type SynthSound = Exclude<OrderSoundChoice, 'original'>;
+export type SynthSound = Exclude<OrderSoundChoice, 'original' | 'voice'>;
 type Tone = { at: number; freq: number; dur: number; wave: OscillatorType; peak: number };
 
 /**
@@ -183,67 +185,105 @@ export type OrderSoundOptions = {
   /** Read at play time, so a change on the settings panel applies to the next alert. */
   settings?: () => OrderSoundSettings;
   synth?: SynthPlayer;
+  /** The spoken MP3s for 'voice'. Without them, 'voice' plays the classic clip. */
+  voice?: OrderSoundClips;
+  /** Injected in tests; the browser's timers by default. */
+  timers?: { set(run: () => void, ms: number): unknown; clear(id: unknown): void };
 };
+
+/** Pause between repeats of a clip, counted from its 'ended' event, so repeats never overlap. */
+export const REPEAT_GAP_MS = 600;
 
 /**
  * One owner for kitchen alert playback. Each event plays this tablet's chosen sound
- * (order-sound-settings.ts) at its chosen volume; the defaults are the original WAVs:
- * - New order: longer chime (replays twice, 3 plays total ≈ 6.6s). A synth choice also plays 3 times.
- * - Amended order: distinct loud ringtone (~4.6s), plays once per edit.
- * - Customer arrived: arrival chime, plays once.
+ * (order-sound-settings.ts) at its chosen volume; the default is the voice alert:
+ * - New order: plays 3 times. Each repeat waits for the clip's 'ended' event plus a short gap,
+ *   so a 3.4s voice clip never cuts into or overlaps itself.
+ * - Customer arrived and order amended: play once.
+ * Only one alert sounds at a time: a new alert, a preview, stop() or dispose() stops the last one,
+ * resets it to the start and clears its pending repeat and 'ended' listener.
  */
 export function createOrderSoundController(clips: OrderSoundClips, options: OrderSoundOptions = {}): OrderSoundController {
   const settings = options.settings ?? (() => DEFAULT_ORDER_SOUND_SETTINGS);
-  const synth = options.synth;
-  let remainingNewOrderPlays = 0;
+  const { synth, voice } = options;
+  const timers = options.timers ?? {
+    set: (run: () => void, ms: number) => setTimeout(run, ms),
+    clear: (id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>),
+  };
+  const allClips = [...ORDER_SOUND_EVENTS.map((event) => clips[event]), ...(voice ? ORDER_SOUND_EVENTS.map((event) => voice[event]) : [])];
+  // The clip now sounding, with what it takes to stop it.
+  let current: { clip: AudioClip; onEnded: () => void; timer?: unknown } | null = null;
 
-  const onNewOrderEnded = () => {
-    if (remainingNewOrderPlays <= 0) return;
-    remainingNewOrderPlays -= 1;
-    clips.newOrder.currentTime = 0;
-    void clips.newOrder.play().catch(() => {
-      remainingNewOrderPlays = 0;
-    });
+  const stop = () => {
+    if (current) {
+      const { clip, onEnded, timer } = current;
+      current = null;
+      if (timer !== undefined) timers.clear(timer);
+      clip.removeEventListener?.('ended', onEnded);
+      clip.pause();
+      clip.currentTime = 0;
+    }
+    synth?.stop();
   };
 
-  clips.newOrder.addEventListener?.('ended', onNewOrderEnded);
+  const playClip = (clip: AudioClip, level: number, plays: number, gap: number, fallback?: AudioClip) => {
+    let remaining = plays - 1;
+    const entry: { clip: AudioClip; onEnded: () => void; timer?: unknown } = { clip, onEnded: () => {} };
+    const start = () => {
+      entry.timer = undefined;
+      clip.currentTime = 0;
+      void clip.play().catch(() => {
+        if (current !== entry) return;
+        stop();
+        // A voice clip that cannot load or play falls back to the classic clip once.
+        if (fallback) playClip(fallback, level, plays, 0);
+      });
+    };
+    entry.onEnded = () => {
+      if (current !== entry || remaining <= 0) {
+        if (current === entry) {
+          clip.removeEventListener?.('ended', entry.onEnded);
+          current = null;
+        }
+        return;
+      }
+      remaining -= 1;
+      if (gap > 0) entry.timer = timers.set(start, gap);
+      else start();
+    };
+    clip.volume = level;
+    clip.addEventListener?.('ended', entry.onEnded);
+    current = entry;
+    start();
+  };
 
   const play = (event: OrderSoundEvent, plays: number) => {
+    stop();
     const { volume, sounds } = settings();
     const level = volumeLevel(volume);
     const choice = sounds[event];
-    if (choice !== 'original' && synth?.play(choice, level, plays)) return;
-    const clip = clips[event];
-    if (event === 'newOrder') remainingNewOrderPlays = plays - 1;
-    clip.volume = level;
-    clip.currentTime = 0;
-    void clip.play().catch(() => {
-      if (event === 'newOrder') remainingNewOrderPlays = 0;
-    });
-  };
-
-  const stopAll = () => {
-    remainingNewOrderPlays = 0;
-    for (const event of ORDER_SOUND_EVENTS) clips[event].pause();
-    synth?.stop();
+    if (choice === 'voice' && voice) return playClip(voice[event], level, plays, REPEAT_GAP_MS, clips[event]);
+    if (choice !== 'original' && choice !== 'voice' && synth?.play(choice, level, plays)) return;
+    playClip(clips[event], level, plays, 0);
   };
 
   return {
     unlock() {
-      for (const clip of [clips.newOrder, clips.arrived, clips.amended]) {
+      for (const clip of allClips) {
         if (!clip.paused) continue;
         clip.muted = true;
         void clip.play()
           .then(() => {
+            if (current?.clip === clip) return;
             clip.pause();
             clip.currentTime = 0;
-            clip.muted = false;
           })
-          .catch(() => {
+          .catch(() => {})
+          .finally(() => {
             clip.muted = false;
           });
       }
-      if (ORDER_SOUND_EVENTS.some((event) => settings().sounds[event] !== 'original')) synth?.unlock();
+      if (ORDER_SOUND_EVENTS.some((event) => !['original', 'voice'].includes(settings().sounds[event]))) synth?.unlock();
     },
     playNewOrder() {
       play('newOrder', NEW_ORDER_CHIME_PLAYS);
@@ -255,12 +295,11 @@ export function createOrderSoundController(clips: OrderSoundClips, options: Orde
       play('amended', 1);
     },
     preview(event) {
-      stopAll();
       play(event, 1);
     },
+    stop,
     dispose() {
-      clips.newOrder.removeEventListener?.('ended', onNewOrderEnded);
-      stopAll();
+      stop();
       synth?.dispose();
     },
   };

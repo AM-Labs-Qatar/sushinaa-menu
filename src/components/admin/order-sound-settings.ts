@@ -1,13 +1,18 @@
 /**
  * Per-device Live orders sound settings. Like the mute ('sushinaa-order-sound')
  * and auto-print keys, they live in this tablet's localStorage, not in the CMS.
- * Bad, missing or old values fall back to the defaults: the original sounds at full volume.
+ * Bad or missing values fall back field by field to the defaults: voice alerts at full volume.
+ * A valid saved choice (for example 'original') is always kept.
  */
 export const ORDER_SOUND_EVENTS = ['newOrder', 'arrived', 'amended'] as const;
 export type OrderSoundEvent = (typeof ORDER_SOUND_EVENTS)[number];
 
-/** 'original' is each event's bundled WAV; the rest are Web Audio alerts (order-sound.ts). */
-export const ORDER_SOUND_CHOICES = ['original', 'bell', 'ping', 'beeps'] as const;
+/**
+ * 'voice' is each event's spoken MP3 (its chime plus "New order.", "Customer has arrived." or "Order updated.").
+ * 'original' is each event's classic WAV. bell, ping and beeps are Web Audio alerts (order-sound.ts).
+ * Saved ids never change, so a tablet's saved choice keeps working.
+ */
+export const ORDER_SOUND_CHOICES = ['voice', 'original', 'bell', 'ping', 'beeps'] as const;
 export type OrderSoundChoice = (typeof ORDER_SOUND_CHOICES)[number];
 
 export type OrderSoundSettings = {
@@ -20,7 +25,7 @@ export const ORDER_SOUND_SETTINGS_KEY = 'sushinaa-order-sound-settings';
 
 export const DEFAULT_ORDER_SOUND_SETTINGS: OrderSoundSettings = Object.freeze({
   volume: 100,
-  sounds: Object.freeze({ newOrder: 'original', arrived: 'original', amended: 'original' }),
+  sounds: Object.freeze({ newOrder: 'voice', arrived: 'voice', amended: 'voice' }),
 }) as OrderSoundSettings;
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
@@ -51,9 +56,9 @@ export function parseOrderSoundSettings(raw: string | null | undefined): OrderSo
   return {
     volume: clampVolumePercent(saved.volume),
     sounds: {
-      newOrder: isChoice(sounds.newOrder) ? sounds.newOrder : 'original',
-      arrived: isChoice(sounds.arrived) ? sounds.arrived : 'original',
-      amended: isChoice(sounds.amended) ? sounds.amended : 'original',
+      newOrder: isChoice(sounds.newOrder) ? sounds.newOrder : DEFAULT_ORDER_SOUND_SETTINGS.sounds.newOrder,
+      arrived: isChoice(sounds.arrived) ? sounds.arrived : DEFAULT_ORDER_SOUND_SETTINGS.sounds.arrived,
+      amended: isChoice(sounds.amended) ? sounds.amended : DEFAULT_ORDER_SOUND_SETTINGS.sounds.amended,
     },
   };
 }
