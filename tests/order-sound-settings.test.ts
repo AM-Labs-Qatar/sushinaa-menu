@@ -19,10 +19,10 @@ function memoryStorage(seed: Record<string, string> = {}) {
   };
 }
 
-test('defaults are the original sound for every event at full volume', () => {
+test('defaults are voice alerts for every event at full volume', () => {
   assert.deepEqual(DEFAULT_ORDER_SOUND_SETTINGS, {
     volume: 100,
-    sounds: { newOrder: 'original', arrived: 'original', amended: 'original' },
+    sounds: { newOrder: 'voice', arrived: 'voice', amended: 'voice' },
   });
   assert.deepEqual(readOrderSoundSettings(memoryStorage()), DEFAULT_ORDER_SOUND_SETTINGS);
 });
@@ -40,7 +40,7 @@ test('corrupt, missing or out-of-range values fall back field by field and never
   }
   assert.deepEqual(parseOrderSoundSettings('{"volume":250,"sounds":{"newOrder":"siren","arrived":"ping","amended":null}}'), {
     volume: 100,
-    sounds: { newOrder: 'original', arrived: 'ping', amended: 'original' },
+    sounds: { newOrder: 'voice', arrived: 'ping', amended: 'voice' },
   });
   assert.equal(parseOrderSoundSettings('{"volume":-3}').volume, 0);
   assert.equal(parseOrderSoundSettings('{"volume":"50"}').volume, 100);
@@ -76,4 +76,13 @@ test('on the server (no window) reads give defaults and writes do nothing', () =
 
 test('the old mute key is untouched by the new settings key', () => {
   assert.notEqual(ORDER_SOUND_SETTINGS_KEY, 'sushinaa-order-sound');
+});
+
+test('a saved choice from before voice existed is kept, never overwritten by the new default', () => {
+  const saved = '{"volume":70,"sounds":{"newOrder":"original","arrived":"ping","amended":"bell"}}';
+  const storage = memoryStorage({ [ORDER_SOUND_SETTINGS_KEY]: saved });
+  assert.deepEqual(readOrderSoundSettings(storage), { volume: 70, sounds: { newOrder: 'original', arrived: 'ping', amended: 'bell' } });
+  assert.equal(storage.data.get(ORDER_SOUND_SETTINGS_KEY), saved, 'reading never rewrites storage');
+  assert.deepEqual(parseOrderSoundSettings('{"sounds":{"newOrder":"beeps"}}').sounds, { newOrder: 'beeps', arrived: 'voice', amended: 'voice' });
+  assert.deepEqual(parseOrderSoundSettings('{"sounds":{"newOrder":"voice","arrived":"original"}}').sounds, { newOrder: 'voice', arrived: 'original', amended: 'voice' });
 });

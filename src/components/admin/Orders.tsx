@@ -43,7 +43,8 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
     const chime=new Audio('/order-chime.wav');chime.preload='auto';
     const arrived=new Audio('/arrived-chime.wav');arrived.preload='auto';
     const amended=new Audio('/order-amended-ringtone.wav');amended.preload='auto';
-    const controller=createOrderSoundController({newOrder:chime,arrived,amended},{synth:createSynthPlayer(),settings:()=>soundSettingsRef.current});
+    const voice={newOrder:new Audio('/voice-new-order.mp3'),arrived:new Audio('/voice-customer-arrived.mp3'),amended:new Audio('/voice-order-amended.mp3')};for(const clip of Object.values(voice))clip.preload='auto';
+    const controller=createOrderSoundController({newOrder:chime,arrived,amended},{synth:createSynthPlayer(),voice,settings:()=>soundSettingsRef.current});
     soundCtrl.current=controller;
     const timer=setTimeout(()=>{try{setSound(localStorage.getItem('sushinaa-order-sound')!=='false');setAutoPrint(localStorage.getItem(AUTO_PRINT)!=='false');}catch{/* Optional preference. */}const saved=readOrderSoundSettings();soundSettingsRef.current=saved;setSoundSettings(saved);},0);
     const unlock=()=>{
@@ -155,7 +156,7 @@ export function Orders({active,onUnread,role,menu,branch='',view='active',intent
   return <section className="staff-orders ops-orders" dir={lang==='ar'?'rtl':'ltr'}>
     {paused&&<div className="ops-order-tools"><div className="ops-connection is-paused" role="status"><span className="ops-live-dot"/>{text('Updates paused, retrying','التحديثات متوقفة، جارٍ إعادة المحاولة')}{lastOk&&<small>{new Date(lastOk).toLocaleTimeString(lang,{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true})}</small>}</div></div>}
     {view==='active'&&amendedPending>0&&<div className="ops-order-tools"><div className="ops-connection is-paused ops-amended-alert" role="alert"><span className="ops-live-dot"/>{amendedPending===1?text('1 amended order waiting to print','طلب معدّل واحد بانتظار الطباعة'):text(`${amendedPending} amended orders waiting to print`,`${amendedPending} طلبات معدّلة بانتظار الطباعة`)}</div></div>}
-    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} approvalToken={approvalToken} sound={sound} soundSettings={soundSettings} onSoundSettings={changeSoundSettings} onPreviewSound={previewSound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)soundCtrl.current?.playNewOrder();}}/>
+    <OrderWorkspace key={`${view}:${branch}:${intent.key??0}`} view={view} branch={branch} role={role} menu={menu} revision={revision} refresh={refresh} intent={intent} approvalToken={approvalToken} sound={sound} soundSettings={soundSettings} onSoundSettings={changeSoundSettings} onPreviewSound={previewSound} autoPrint={autoPrint} onAutoPrint={()=>{const next=!autoPrint;autoRef.current=next;setAutoPrint(next);try{localStorage.setItem(AUTO_PRINT,String(next));}catch{/* Optional. */}}} onSound={()=>{const next=!sound;soundRef.current=next;setSound(next);try{localStorage.setItem('sushinaa-order-sound',String(next));}catch{/* Optional. */}if(next)soundCtrl.current?.playNewOrder();else soundCtrl.current?.stop();}}/>
   </section>;
 }
 function historyDate(offset=0){return qatarDate(new Date(Date.now()+offset*86400000));}
