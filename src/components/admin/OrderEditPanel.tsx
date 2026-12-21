@@ -297,6 +297,8 @@ function EditSheet({ kind, line, dish, dishes, categories, data, totals, busy, e
   const addResults = dishes.filter((item) => (!addCategory || item.section === addCategory)
     && (!addQuery || item.name.toLowerCase().includes(addQuery.toLowerCase()) || item.nameAr.includes(addQuery) || item.id.includes(addQuery.toLowerCase())));
   const [addQty, setAddQty] = useState(1);
+  // Same base price Staff Punch shows on its dish tiles.
+  const basePrice = (item: Dish) => formatMinor(Math.round(unitPrice(item, defaultSelection(item)) * 100), lang);
   const title = {
     qty: text('Quantity', 'الكمية'),
     price: text('Price', 'السعر'),
@@ -375,9 +377,14 @@ function EditSheet({ kind, line, dish, dishes, categories, data, totals, busy, e
               <button type="button" role="tab" aria-selected={!addCategory} onClick={() => setAddCategory('')}>{text('All', 'الكل')}</button>
               {addCategories.map((category) => <button key={category.id} type="button" role="tab" aria-selected={addCategory === category.id} onClick={() => setAddCategory(category.id)}>{lang === 'ar' ? category.nameAr || category.name : category.name}</button>)}
             </div>
-            <ul className="order-edit-results" aria-label={text('Menu items', 'أصناف القائمة')}>{addResults.map((item) => <li key={item.id}><button type="button" onClick={() => { setAddDish(item); setSelection(defaultSelection(item)); }}>{lang === 'ar' ? item.nameAr || item.name : item.name}</button></li>)}</ul>
+            <ul className="order-edit-results" aria-label={text('Menu items', 'أصناف القائمة')}>{addResults.map((item) => <li key={item.id}><button type="button" onClick={() => { setAddDish(item); setSelection(defaultSelection(item)); }}><span>{lang === 'ar' ? item.nameAr || item.name : item.name}</span><span className="staff-punch-dish-price" dir="ltr">{basePrice(item)}</span></button></li>)}</ul>
             {!addResults.length && <p className="ops-inline-message">{text('No items match.', 'لا توجد أصناف مطابقة.')}</p>}
           </>}
+          {kind === 'add' && addDish && <div className="order-edit-picked">
+            <span className="order-edit-picked-name">{lang === 'ar' ? addDish.nameAr || addDish.name : addDish.name}</span>
+            <span className="staff-punch-dish-price" dir="ltr">{basePrice(addDish)}</span>
+            <button type="button" onClick={() => { setAddDish(null); setAddQty(1); }}>{text('Switch', 'تبديل')}</button>
+          </div>}
           {kind === 'add' && addDish && <div className="order-edit-stepper">
             <button type="button" onClick={() => setAddQty(Math.max(1, addQty - 1))} aria-label={text('Decrease', 'إنقاص')}>−</button>
             <input inputMode="numeric" aria-label={text('Quantity', 'الكمية')} value={String(addQty)} onChange={(event) => setAddQty(Number(event.target.value))} />
