@@ -318,7 +318,7 @@ describe('one-time coupons at checkout', { concurrency: false }, () => {
   test('a multi-use code holds a redemption per order and cancel gives the use back', async () => {
     const full = await quoteOrder(input, menu, openAt);
     await coupons.createCoupon({
-      code: 'MANY10', kind: 'percent', value: 10, expiresAt: null, usageMode: 'multi', maxDiscountMinor: 150,
+      code: 'MANY10', kind: 'percent', value: 10, expiresAt: couponExpiry, usageMode: 'multi', maxDiscountMinor: 150,
     }, openAt);
     const first = await place('MANY10', 'pay_at_pickup');
     const second = await place('MANY10');
