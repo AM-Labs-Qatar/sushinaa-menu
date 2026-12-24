@@ -68,6 +68,7 @@ function couponErrorMessage(error: string, text: Text) {
   if (error === 'INVALID_CODE') return text('Use 4 to 16 letters or digits.', 'استخدم 4 إلى 16 حرفاً أو رقماً.');
   if (error === 'INVALID_VALUE') return text('Check the discount, limits and dates.', 'تحقق من الخصم والحدود والتواريخ.');
   if (error === 'EXPIRES_REQUIRED') return text('Choose an end date.', 'اختر تاريخ الانتهاء.');
+  if (error === 'ENDS_AFTER_STARTS') return text('The end must be after the start.', 'يجب أن يكون الانتهاء بعد البداية.');
   if (error === 'BRANCHES_REQUIRED') return text('Choose at least one branch.', 'اختر فرعاً واحداً على الأقل.');
   if (error === 'CHANNELS_REQUIRED') return text('Choose at least one channel.', 'اختر قناة واحدة على الأقل.');
   if (error === 'load') return text('Could not load coupons.', 'تعذّر تحميل القسائم.');
@@ -341,7 +342,7 @@ function draftFrom(coupon: Coupon | null, branches: CouponBranch[], limitUses: b
     carCollection: coupon ? coupon.channels !== 'pos' : true,
     staffPos: coupon ? coupon.channels !== 'online' : true,
     limitUses: coupon ? coupon.maxUses != null : limitUses,
-    maxUses: String(coupon?.maxUses ?? 1),
+    maxUses: coupon?.maxUses != null ? String(coupon.maxUses) : '',
     onePerCustomer: coupon?.onePerCustomer ?? false,
     ends: coupon?.expiresAt ? qatarDateTimeParts(coupon.expiresAt) : qatarEndOfDay(7),
   };
@@ -362,7 +363,7 @@ function rulesBody(draft: RulesDraft, kind: CouponKind, branches: CouponBranch[]
       onePerCustomer: draft.onePerCustomer,
       minOrder: draft.minOrder.trim() || null,
       maxDiscount: kind === 'percent' ? draft.maxDiscount.trim() || null : null,
-      branchIds: draft.branchIds.length === branches.length ? null : draft.branchIds,
+      branchIds: branches.every((branch) => draft.branchIds.includes(branch.slug)) ? null : draft.branchIds,
       channels,
       expiresAt,
     },
@@ -397,7 +398,6 @@ export function CreateCouponDialog({
     setUsageMode(mode);
     setDraft((current) => ({
       ...current,
-      limitUses: mode === 'multi' && Boolean(approvalToken),
       onePerCustomer: mode === 'multi' ? current.onePerCustomer : false,
     }));
   }
@@ -434,6 +434,7 @@ export function CreateCouponDialog({
     if ('error' in rules) { setError(rules.error); return; }
     const startsAt = isoFromParts(starts);
     if (!startsAt) { setError('INVALID_VALUE'); return; }
+    if (String(rules.body.expiresAt) <= startsAt) { setError('ENDS_AFTER_STARTS'); return; }
     setBusy(true);
     setError('');
     try {
@@ -531,6 +532,7 @@ function EditCouponDialog({
     if (busy) return;
     const rules = rulesBody(draft, coupon.kind, branches);
     if ('error' in rules) { setError(rules.error); return; }
+    if (coupon.startsAt && String(rules.body.expiresAt) <= coupon.startsAt) { setError('ENDS_AFTER_STARTS'); return; }
     setBusy(true);
     setError('');
     try {
@@ -558,7 +560,16 @@ function EditCouponDialog({
       onClose={onClose}
       onSubmit={(event) => void save(event)}
     >
-      <RulesFields text={text} kind={coupon.kind} draft={draft} setDraft={setDraft} branches={branches} busy={busy} />
+      <RulesFields
+        text={text}
+        kind={coupon.kind}
+        draft={draft}
+        setDraft={setDraft}
+        branches={branches}
+        busy={busy}
+        usageMode={coupon.usageMode}
+        legacyNoEnd={coupon.expiresAt === null}
+      />
     </CouponDialog>
   );
 }
@@ -573,6 +584,7 @@ function RulesFields({
   usageMode = 'multi',
   starts,
   onStarts,
+  legacyNoEnd = false,
 }: {
   text: Text;
   kind: CouponKind;
@@ -583,6 +595,7 @@ function RulesFields({
   usageMode?: CouponUsageMode;
   starts?: DateParts;
   onStarts?: (value: DateParts) => void;
+  legacyNoEnd?: boolean;
 }) {
   const set = <K extends keyof RulesDraft>(key: K, value: RulesDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const single = usageMode === 'single';
@@ -633,7 +646,16 @@ function RulesFields({
         <fieldset className="coupons-expires">
           <legend>{text('Redemptions', 'مرات الاستخدام')}</legend>
           <label className="coupons-check">
-            <input type="checkbox" checked={draft.limitUses} disabled={busy} onChange={(event) => set('limitUses', event.target.checked)} />
+            <input
+              type="checkbox"
+              checked={draft.limitUses}
+              disabled={busy}
+              onChange={(event) => setDraft((current) => ({
+                ...current,
+                limitUses: event.target.checked,
+                maxUses: event.target.checked ? '' : current.maxUses,
+              }))}
+            />
             {text('Cap total redemptions', 'تحديد إجمالي مرات الاستخدام')}
           </label>
           {draft.limitUses && (
@@ -656,6 +678,9 @@ function RulesFields({
       )}
       <fieldset className="coupons-expires">
         <legend>{text('Ends', 'الانتهاء')}</legend>
+        {legacyNoEnd && (
+          <p className="admin-hint">{text('This older coupon had no end date. Saving will apply the end date shown.', 'هذه القسيمة القديمة بلا تاريخ انتهاء. الحفظ سيطبّق تاريخ الانتهاء الظاهر.')}</p>
+        )}
         <div className="coupons-expiry-presets" role="group" aria-label={text('Quick end date', 'انتهاء سريع')}>
           {PRESETS.map((preset) => (
             <button key={preset.days} type="button" className="coupons-expiry-preset" disabled={busy} onClick={() => set('ends', qatarEndOfDay(preset.days))}>
@@ -663,17 +688,17 @@ function RulesFields({
             </button>
           ))}
         </div>
-        <DateFields text={text} value={draft.ends} onChange={(ends) => set('ends', ends)} />
+        <DateFields text={text} value={draft.ends} onChange={(ends) => set('ends', ends)} minDate={starts?.date} />
       </fieldset>
     </>
   );
 }
 
-function DateFields({ text, value, onChange }: { text: Text; value: DateParts; onChange: (value: DateParts) => void }) {
+function DateFields({ text, value, onChange, minDate }: { text: Text; value: DateParts; onChange: (value: DateParts) => void; minDate?: string }) {
   return (
     <div className="coupons-expiry-fields">
       <label>{text('Date (Qatar)', 'التاريخ (قطر)')}
-        <input type="date" value={value.date} min={qatarDateTimeParts(new Date()).date} onChange={(event) => onChange({ ...value, date: event.target.value })} required />
+        <input type="date" value={value.date} min={minDate} onChange={(event) => onChange({ ...value, date: event.target.value })} required />
       </label>
       <label>{text('Time (Qatar)', 'الوقت (قطر)')}
         <input type="time" value={value.time} onChange={(event) => onChange({ ...value, time: event.target.value })} required />

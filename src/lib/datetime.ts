@@ -61,7 +61,9 @@ export function qatarDateTimeParts(at: Date | string | number) {
 export function isoFromQatarDateTime(date: string, time: string) {
   if (!date || !time) return '';
   const parsed = new Date(`${date}T${time}:00+03:00`);
-  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+  if (Number.isNaN(parsed.getTime())) return '';
+  const parts = qatarDateTimeParts(parsed);
+  return parts.date === date && parts.time === time ? parsed.toISOString() : '';
 }
 
 /** Qatar 23:59 on the calendar day `daysFromNow` after `now`. */
