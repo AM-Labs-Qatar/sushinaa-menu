@@ -239,7 +239,9 @@ test('admin can view and print the X-report and closed business days history', a
   await expect(page.getByRole('heading', { name: 'X-report', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'View X-report' }).click();
   await expect(page.getByRole('heading', { name: 'X-report (mid-shift, not closed)' })).toBeVisible();
-  await expect(page.locator('.ops-shift-receipt-paper .ticket-sheet').first()).toContainText('X-report (mid-shift, not closed)');
+  await expect(page.locator('.ops-x-report')).toContainText('Today so far. This does not close the shift or the business day.');
+  await expect(page.locator('.ops-x-report')).toContainText('Day totals');
+  await expect(page.locator('.ops-x-report-print .ticket-sheet').first()).toContainText('X-report (mid-shift, not closed)');
   await expect(page.getByRole('button', { name: 'Print', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 

@@ -86,10 +86,20 @@ function ShiftReceiptStage({
   );
 }
 
+function XReportRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="ops-x-report-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
 function XReportStage({
   report,
   logo,
   branches,
+  lang,
   closeLabel,
   onClose,
   onPrintError,
@@ -98,6 +108,7 @@ function XReportStage({
   report: XReport;
   logo?: string;
   branches: Parameters<typeof configuredBranches>[0];
+  lang: 'en' | 'ar';
   closeLabel: string;
   onClose: () => void;
   onPrintError: () => void;
@@ -106,13 +117,19 @@ function XReportStage({
   const paperRef = useRef<HTMLDivElement>(null);
   const [printing, setPrinting] = useState(false);
   const banner = 'X-report (mid-shift, not closed)';
+  const money = (minor: number) => formatMinor(minor, lang);
+  const branchName = configuredBranches(branches).find((branch) => branch.slug === report.branchId)?.name
+    ?? report.branchId;
+  const summary = report.daySummary;
+  const live = report.liveShift;
+  const liveSummary = live?.summary ?? null;
   const previewDay: BusinessDayClose = {
     id: 'BD-00000000-0000-0000-0000-000000000000',
     branchId: report.branchId,
     businessDate: report.businessDate,
     closedAt: report.generatedAt,
-    closedBy: report.liveShift?.openedBy ?? report.closedShifts.at(-1)?.closedBy ?? '',
-    summary: report.daySummary,
+    closedBy: live?.openedBy ?? report.closedShifts.at(-1)?.closedBy ?? '',
+    summary,
     emailStatus: null,
     emailDetail: null,
   };
@@ -131,7 +148,7 @@ function XReportStage({
   }
 
   return (
-    <div className="ops-panel ops-shift-receipt-stage">
+    <div className="ops-panel ops-shift-receipt-stage ops-x-report-stage">
       <div className="ops-shift-receipt-head">
         <h2>{text('X-report (mid-shift, not closed)', 'تقرير س (أثناء الوردية، غير مغلق)')}</h2>
         <div className="ops-shift-actions">
@@ -143,17 +160,107 @@ function XReportStage({
           </button>
         </div>
       </div>
-      <div className="ops-shift-receipt-paper" ref={paperRef}>
-        {report.liveShift?.summary && (
+      <article className="ops-x-report">
+        <p className="ops-x-report-kicker">{text('Today so far. This does not close the shift or the business day.', 'اليوم حتى الآن. هذا لا يغلق الوردية ولا يوم العمل.')}</p>
+        <p className="ops-x-report-meta">
+          <span>{branchName}</span>
+          <span>{formatQatarDateTime(report.generatedAt)}</span>
+        </p>
+
+        <section className="ops-x-report-block">
+          <h3>{text('Day totals', 'إجمالي اليوم')}</h3>
+          <XReportRow label={text('Orders', 'الطلبات')} value={String(summary.orderCount)} />
+          <XReportRow label={text('Cash sales', 'مبيعات النقد')} value={money(summary.cashMinor)} />
+          <XReportRow label={text('Card sales', 'مبيعات البطاقة')} value={money(summary.cardMinor)} />
+          <XReportRow label={text('Sadad POS', 'سداد نقطة البيع')} value={money(summary.sadadPosMinor)} />
+          <XReportRow label={text('Website (Sadad)', 'الموقع (سداد)')} value={money(summary.sadadMinor)} />
+          {summary.payAtPickupMinor > 0 && (
+            <XReportRow label={text('Pay at pickup', 'الدفع عند الاستلام')} value={money(summary.payAtPickupMinor)} />
+          )}
+          <XReportRow
+            label={text(`Refunds (${summary.refundCount})`, `المبالغ المستردة (${summary.refundCount})`)}
+            value={money(summary.refundMinor)}
+          />
+          <XReportRow label={text('Pay in', 'إيداع')} value={money(summary.payInMinor)} />
+          <XReportRow label={text('Pay out', 'صرف')} value={money(summary.payOutMinor)} />
+          <XReportRow label={text('Safe drop', 'إيداع الخزنة')} value={money(summary.safeDropMinor)} />
+          <div className="ops-x-report-row is-total">
+            <span>{text('Total sales', 'إجمالي المبيعات')}</span>
+            <strong>{money(summary.totalSalesMinor)}</strong>
+          </div>
+        </section>
+
+        {live && liveSummary && (
+          <section className="ops-x-report-block">
+            <h3>{text('Open shift', 'الوردية المفتوحة')}</h3>
+            <p className="ops-shift-meta-row">
+              <span>{live.openedBy}</span>
+              <span>{text('Opened', 'فُتحت')} {formatQatarDateTime(live.openedAt)}</span>
+            </p>
+            <XReportRow label={text('Opening float', 'الرصيد الافتتاحي')} value={money(liveSummary.openingFloatMinor)} />
+            <XReportRow label={text('Cash sales', 'مبيعات النقد')} value={money(liveSummary.cashMinor)} />
+            <XReportRow label={text('Expected cash', 'النقد المتوقع')} value={money(liveSummary.expectedCashMinor)} />
+            <XReportRow label={text('Card sales', 'مبيعات البطاقة')} value={money(liveSummary.cardMinor)} />
+            <XReportRow label={text('Orders', 'الطلبات')} value={String(liveSummary.orderCount)} />
+            <div className="ops-x-report-row is-total">
+              <span>{text('Shift sales', 'مبيعات الوردية')}</span>
+              <strong>{money(liveSummary.totalSalesMinor)}</strong>
+            </div>
+          </section>
+        )}
+
+        <section className="ops-x-report-block">
+          <h3>{text('Closed shifts', 'الورديات المغلقة')}</h3>
+          {report.closedShifts.length === 0 ? (
+            <p className="ops-inline-message">{text('No shifts closed yet today.', 'لا توجد ورديات مغلقة اليوم بعد.')}</p>
+          ) : (
+            <div className="ops-shift-table-wrap">
+              <table className="ops-shift-table">
+                <thead>
+                  <tr>
+                    <th>{text('Cashier', 'الكاشير')}</th>
+                    <th>{text('Closed', 'أُغلقت')}</th>
+                    <th>{text('Cash', 'نقد')}</th>
+                    <th>{text('Card', 'بطاقة')}</th>
+                    <th>{text('Over/short', 'زيادة/نقص')}</th>
+                    <th>{text('Sales', 'المبيعات')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.closedShifts.map((shift) => (
+                    <tr key={shift.id}>
+                      <td>{shift.closedBy ?? shift.openedBy}</td>
+                      <td>{shift.closedAt ? formatQatarDateTime(shift.closedAt) : '—'}</td>
+                      <td>{shift.summary ? money(shift.summary.cashMinor) : '—'}</td>
+                      <td>{shift.summary ? money(shift.summary.cardMinor) : '—'}</td>
+                      <td>{shift.summary?.overShortMinor != null ? money(shift.summary.overShortMinor) : '—'}</td>
+                      <td>{shift.summary ? money(shift.summary.totalSalesMinor) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </article>
+      <div className="ops-x-report-print" ref={paperRef} aria-hidden="true">
+        {live?.summary && (
           <CashierOutReport
-            shift={report.liveShift}
+            shift={live}
             logo={logo}
             branches={branches}
             embedded
             banner={banner}
           />
         )}
-        <DayClosingReport day={previewDay} logo={logo} branches={branches} embedded banner={banner} />
+        <DayClosingReport
+          day={previewDay}
+          logo={logo}
+          branches={branches}
+          embedded
+          banner={banner}
+          midShift
+        />
       </div>
     </div>
   );
@@ -653,6 +760,7 @@ export function ShiftsPanel({
             report={xReport}
             logo={logo}
             branches={menu.branches}
+            lang={lang}
             closeLabel={text('Close', 'إغلاق')}
             onClose={() => setXReport(null)}
             onPrintError={() => setError('PRINT_FAILED')}
@@ -962,6 +1070,12 @@ export function ShiftsPanel({
                 onChange={(e) => setVarianceInput(e.target.value)}
               />
             </label>
+            <p className="ops-shift-meta">
+              {text(
+                'If counted cash or card is off by more than this amount, the close is marked over threshold. Default is 20.00.',
+                'إذا اختلف عد النقد أو البطاقة بأكثر من هذا المبلغ، يُعلَّم الإغلاق بأنه فوق الحد. الافتراضي 20.00.',
+              )}
+            </p>
             <label className="staff-tender-reason">
               {text('Owner emails', 'بريد المالك')}
               <input
@@ -970,6 +1084,12 @@ export function ShiftsPanel({
                 onChange={(e) => setOwnerEmailsInput(e.target.value)}
               />
             </label>
+            <p className="ops-shift-meta">
+              {text(
+                'Optional. After the business day is closed, a summary can be emailed to these addresses. Separate several with commas. Leave empty to skip.',
+                'اختياري. بعد إغلاق يوم العمل يمكن إرسال ملخص إلى هذه العناوين. افصل بين أكثر من عنوان بفاصلة. اتركه فارغاً للتخطي.',
+              )}
+            </p>
             <div className="ops-shift-actions">
               <button type="submit" className="primary" disabled={busy}>
                 {text('Save settings', 'حفظ الإعدادات')}
