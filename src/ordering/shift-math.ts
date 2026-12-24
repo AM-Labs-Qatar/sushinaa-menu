@@ -81,7 +81,66 @@ export type ShiftSummary = {
   payOutMinor: number;
   safeDropMinor: number;
   cashMovements: ShiftCashMovementLine[];
+  tenderBreakdown: TenderBreakdownLine[];
+  varianceAlertMinor: number;
 };
+
+export type TenderBreakdownLine = {
+  key: string;
+  label: string;
+  labelAr: string;
+  amountMinor: number;
+  count: number;
+  affectsDrawerCash: boolean;
+};
+
+export const DEFAULT_VARIANCE_ALERT_MINOR = 2000;
+
+export function exceedsVarianceAlert(
+  overShortMinor: number | null | undefined,
+  cardOverShortMinor: number | null | undefined,
+  thresholdMinor: number,
+): boolean {
+  const cash = overShortMinor != null && Math.abs(overShortMinor) > thresholdMinor;
+  const card = cardOverShortMinor != null && Math.abs(cardOverShortMinor) > thresholdMinor;
+  return cash || card;
+}
+
+const TENDER_SOURCES = [
+  { key: 'cash', label: 'Cash', labelAr: 'نقد', affectsDrawerCash: true },
+  { key: 'card', label: 'Card', labelAr: 'بطاقة', affectsDrawerCash: false },
+  { key: 'sadad_app', label: 'Sadad POS', labelAr: 'سداد نقطة البيع', affectsDrawerCash: false },
+  { key: 'sadad', label: 'Website (Sadad)', labelAr: 'الموقع (سداد)', affectsDrawerCash: false },
+  { key: 'pay_at_pickup', label: 'Pay at pickup', labelAr: 'الدفع عند الاستلام', affectsDrawerCash: false },
+] as const;
+
+export function tenderBreakdownFromNamed(row: {
+  cashMinor?: number;
+  cardMinor?: number;
+  sadadPosMinor?: number;
+  sadadMinor?: number;
+  payAtPickupMinor?: number;
+  sadadOrderCount?: number;
+  payAtPickupCount?: number;
+  posOrderCount?: number;
+}): TenderBreakdownLine[] {
+  const amounts: Record<string, { amountMinor: number; count: number }> = {
+    cash: { amountMinor: finiteMinor(row.cashMinor), count: 0 },
+    card: { amountMinor: finiteMinor(row.cardMinor), count: 0 },
+    sadad_app: { amountMinor: finiteMinor(row.sadadPosMinor), count: 0 },
+    sadad: { amountMinor: finiteMinor(row.sadadMinor), count: finiteMinor(row.sadadOrderCount) },
+    pay_at_pickup: { amountMinor: finiteMinor(row.payAtPickupMinor), count: finiteMinor(row.payAtPickupCount) },
+  };
+  return TENDER_SOURCES.map((source) => ({
+    ...source,
+    amountMinor: amounts[source.key].amountMinor,
+    count: amounts[source.key].count,
+  }));
+}
+
+export function drawerCashMinor(lines: readonly TenderBreakdownLine[]): number {
+  return lines.filter((line) => line.affectsDrawerCash).reduce((sum, line) => sum + line.amountMinor, 0);
+}
 
 /** One closed shift's frozen figures, embedded in a day-close consolidation. */
 export type DayShiftBreakdown = {
@@ -130,6 +189,7 @@ export type DaySummary = {
   safeDropMinor: number;
   openOrderCount: number;
   unpaidOrderCount: number;
+  varianceAlertMinor: number;
 };
 
 export type ShiftOrderFact = {
@@ -181,6 +241,8 @@ export function normalizeShiftSummary(raw: unknown): ShiftSummary {
     payOutMinor: finiteMinor(row.payOutMinor),
     safeDropMinor: finiteMinor(row.safeDropMinor),
     cashMovements: Array.isArray(row.cashMovements) ? row.cashMovements : [],
+    tenderBreakdown: Array.isArray(row.tenderBreakdown) ? row.tenderBreakdown : tenderBreakdownFromNamed(row),
+    varianceAlertMinor: row.varianceAlertMinor == null ? DEFAULT_VARIANCE_ALERT_MINOR : finiteMinor(row.varianceAlertMinor),
   };
 }
 
@@ -248,6 +310,7 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
     safeDropMinor: finiteMinor(row.safeDropMinor) || breakdown.reduce((sum, item) => sum + item.safeDropMinor, 0),
     openOrderCount: finiteMinor(row.openOrderCount),
     unpaidOrderCount: finiteMinor(row.unpaidOrderCount),
+    varianceAlertMinor: row.varianceAlertMinor == null ? DEFAULT_VARIANCE_ALERT_MINOR : finiteMinor(row.varianceAlertMinor),
   };
 }
 
@@ -276,14 +339,22 @@ export function computeShiftSummary(input: {
   refunds?: readonly { totalMinor: number }[];
   crossShiftCashRefundMinor?: number;
   cashMovements?: readonly ShiftCashMovementLine[];
+  varianceAlertMinor?: number;
 }): ShiftSummary {
   const orderIds = new Set(input.orders.map((order) => order.id));
   let cashMinor = 0;
   let cardMinor = 0;
+  let cashCount = 0;
+  let cardCount = 0;
   for (const tender of input.tenders) {
     if (!orderIds.has(tender.orderId)) continue;
-    if (tender.kind === 'cash') cashMinor += tender.amountMinor;
-    else if (tender.kind === 'card') cardMinor += tender.amountMinor;
+    if (tender.kind === 'cash') {
+      cashMinor += tender.amountMinor;
+      cashCount += 1;
+    } else if (tender.kind === 'card') {
+      cardMinor += tender.amountMinor;
+      cardCount += 1;
+    }
   }
 
   let posOrderCount = 0;
@@ -332,11 +403,21 @@ export function computeShiftSummary(input: {
     else if (movement.kind === 'safe_drop') safeDropMinor += movement.amountMinor;
   }
 
-  const expectedCashMinor = input.openingFloatMinor + cashMinor - finiteMinor(input.crossShiftCashRefundMinor)
+  const tenderBreakdown: TenderBreakdownLine[] = TENDER_SOURCES.map((source) => {
+    if (source.key === 'cash') return { ...source, amountMinor: cashMinor, count: cashCount };
+    if (source.key === 'card') return { ...source, amountMinor: cardMinor, count: cardCount };
+    if (source.key === 'sadad_app') return { ...source, amountMinor: sadadPosMinor, count: input.orders.filter((order) => order.paymentMethod === 'sadad_app').length };
+    if (source.key === 'sadad') return { ...source, amountMinor: sadadMinor, count: sadadOrderCount };
+    return { ...source, amountMinor: payAtPickupMinor, count: payAtPickupCount };
+  });
+  const drawerCash = drawerCashMinor(tenderBreakdown);
+
+  const expectedCashMinor = input.openingFloatMinor + drawerCash - finiteMinor(input.crossShiftCashRefundMinor)
     + payInMinor - payOutMinor - safeDropMinor;
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
   const countedCardMinor = input.countedCardMinor == null ? null : input.countedCardMinor;
   const cardOverShortMinor = countedCardMinor == null ? null : countedCardMinor - cardMinor;
+  const varianceAlertMinor = input.varianceAlertMinor == null ? DEFAULT_VARIANCE_ALERT_MINOR : input.varianceAlertMinor;
 
   return {
     orderCount: input.orders.length,
@@ -364,6 +445,8 @@ export function computeShiftSummary(input: {
     payOutMinor,
     safeDropMinor,
     cashMovements,
+    tenderBreakdown,
+    varianceAlertMinor,
   };
 }
 
@@ -428,6 +511,7 @@ export function computeDaySummary(
     safeDropMinor: breakdown.reduce((sum, row) => sum + row.safeDropMinor, 0),
     openOrderCount: 0,
     unpaidOrderCount: 0,
+    varianceAlertMinor: DEFAULT_VARIANCE_ALERT_MINOR,
   };
 }
 

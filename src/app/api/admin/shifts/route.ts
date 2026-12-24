@@ -2,6 +2,7 @@ import { auditContext } from '@/cms/audit';
 import { openShiftBody, shiftsQuery } from '@/ordering/contracts';
 import { failure, jsonBody, OrderError, reply, requireStaff } from '@/ordering/http';
 import { rateAllowed } from '@/ordering/rate-limit';
+import { loadPosShiftSettings } from '@/ordering/shift-settings';
 import { getShiftState, listClosedBusinessDays, listClosedShifts, listTodayShifts, openShift } from '@/ordering/shifts';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,8 @@ export async function GET(request: Request) {
       const history = await listClosedShifts(staff.role, query.branch);
       const todayShifts = await listTodayShifts(staff.role, staff.branchScope, query.branch);
       const dayHistory = await listClosedBusinessDays(staff.role, query.branch);
-      return reply({ ...state, history, todayShifts, dayHistory });
+      const settings = await loadPosShiftSettings();
+      return reply({ ...state, history, todayShifts, dayHistory, settings });
     }
     return reply(state);
   } catch (error) {

@@ -6,7 +6,7 @@ import type { Role } from '@/cms/permissions';
 import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
-import { denominationTotalMinor, parseShiftMoneyMinor } from '@/ordering/shift-math';
+import { denominationTotalMinor, exceedsVarianceAlert, parseShiftMoneyMinor } from '@/ordering/shift-math';
 import { formatOrderNumber } from '@/ordering/order-number';
 import type { ShiftCashMovementLine } from '@/ordering/shift-math';
 import type { BusinessDayClose, OpenOrdersResult, ShiftRecord, ShiftState, TodayShiftRow, XReport } from '@/ordering/shifts';
@@ -25,6 +25,7 @@ type ShiftApiResponse = ShiftState & {
   history?: ShiftRecord[];
   todayShifts?: TodayShiftRow[];
   dayHistory?: BusinessDayClose[];
+  settings?: { varianceAlertMinor: number; ownerEmails: string[] };
 };
 
 function formatMajorInput(minor: number | null): string {
@@ -112,6 +113,8 @@ function XReportStage({
     closedAt: report.generatedAt,
     closedBy: report.liveShift?.openedBy ?? report.closedShifts.at(-1)?.closedBy ?? '',
     summary: report.daySummary,
+    emailStatus: null,
+    emailDetail: null,
   };
 
   async function handlePrint() {
@@ -254,6 +257,8 @@ export function ShiftsPanel({
   const [confirmOpenOrders, setConfirmOpenOrders] = useState(false);
   const [xReport, setXReport] = useState<XReport | null>(null);
   const [selectedDay, setSelectedDay] = useState<BusinessDayClose | null>(null);
+  const [varianceInput, setVarianceInput] = useState('20.00');
+  const [ownerEmailsInput, setOwnerEmailsInput] = useState('');
 
   const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
 
@@ -294,6 +299,10 @@ export function ShiftsPanel({
         setData(body);
         setMovements(nextMovements);
         setOpenOrders(nextOpenOrders);
+        if (body.settings) {
+          setVarianceInput(formatMajorInput(body.settings.varianceAlertMinor));
+          setOwnerEmailsInput(body.settings.ownerEmails.join(', '));
+        }
         setFloatInput(formatMajorInput(body.previousClosingCashMinor));
         setFloatQty(quantitiesFromBreakdown(null));
         setFloatMode('denominations');
@@ -479,6 +488,33 @@ export function ShiftsPanel({
     }
   }
 
+  async function handleSaveSettings(event: FormEvent) {
+    event.preventDefault();
+    if (busy || role !== 'admin') return;
+    const varianceAlertMinor = parseShiftMoneyMinor(varianceInput);
+    if (varianceAlertMinor == null) {
+      setError('INVALID_VARIANCE');
+      return;
+    }
+    const ownerEmails = ownerEmailsInput.split(',').map((email) => email.trim()).filter(Boolean);
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/admin/shifts/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ varianceAlertMinor, ownerEmails }),
+      });
+      const body = await res.json().catch(() => ({})) as { code?: string };
+      if (!res.ok) throw new Error(body.code || 'SETTINGS_FAILED');
+      notify({ tone: 'ok', text: text('Shift settings saved', 'تم حفظ إعدادات الوردية') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'SETTINGS_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleXReport() {
     if (busy || role !== 'admin') return;
     setBusy(true);
@@ -551,6 +587,7 @@ export function ShiftsPanel({
     if (error === 'INVALID_COUNTED') return text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.');
     if (error === 'INVALID_CARD') return text('Enter a valid card terminal total, or leave it blank.', 'أدخل إجمالي جهاز البطاقة بشكل صحيح، أو اتركه فارغاً.');
     if (error === 'INVALID_MOVEMENT') return text('Enter a cash movement amount and a reason.', 'أدخل مبلغ حركة النقد والسبب.');
+    if (error === 'INVALID_VARIANCE') return text('Enter a valid variance alert threshold.', 'أدخل حد تنبيه فرق صحيح.');
     if (error === 'SHIFT_ALREADY_OPEN') return text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.');
     if (error === 'DAY_ALREADY_CLOSED' || error === 'SHIFT_ALREADY_CLOSED_TODAY') {
       return text("Today's business day is already closed. Open again after 6:00 AM.", 'تم إغلاق يوم العمل بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.');
@@ -909,6 +946,34 @@ export function ShiftsPanel({
             )}
           </p>
 
+          <form className="ops-panel ops-shift-form" onSubmit={handleSaveSettings}>
+            <div className="ops-shift-head-row">
+              <h2>{text('Day close settings', 'إعدادات إغلاق اليوم')}</h2>
+            </div>
+            <label className="staff-tender-reason">
+              {text('Variance alert threshold (QAR)', 'حد تنبيه الفرق (ر.ق)')}
+              <input
+                inputMode="decimal"
+                value={varianceInput}
+                disabled={busy}
+                onChange={(e) => setVarianceInput(e.target.value)}
+              />
+            </label>
+            <label className="staff-tender-reason">
+              {text('Owner emails', 'بريد المالك')}
+              <input
+                value={ownerEmailsInput}
+                disabled={busy}
+                onChange={(e) => setOwnerEmailsInput(e.target.value)}
+              />
+            </label>
+            <div className="ops-shift-actions">
+              <button type="submit" className="primary" disabled={busy}>
+                {text('Save settings', 'حفظ الإعدادات')}
+              </button>
+            </div>
+          </form>
+
           <section className="ops-panel ops-shift-form">
             <div className="ops-shift-head-row">
               <h2>{text('X-report', 'تقرير س')}</h2>
@@ -941,6 +1006,7 @@ export function ShiftsPanel({
                         <th>{text('Closed', 'الإغلاق')}</th>
                         <th>{text('Counted cash', 'النقد المعدود')}</th>
                         <th>{text('Over / short', 'الفرق')}</th>
+                        <th>{text('Alert', 'التنبيه')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -951,6 +1017,7 @@ export function ShiftsPanel({
                           <td>{row.closedAt ? formatQatarDateTime(row.closedAt) : text('Open', 'مفتوحة')}</td>
                           <td dir="ltr">{row.countedCashMinor != null ? formatMinor(row.countedCashMinor, lang) : '-'}</td>
                           <td dir="ltr">{row.overShortMinor != null ? formatMinor(row.overShortMinor, lang) : '-'}</td>
+                          <td>{row.overThreshold ? <span className="ops-pay-badge is-cash">{text('Over threshold', 'فوق الحد')}</span> : '-'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1048,6 +1115,7 @@ export function ShiftsPanel({
                     <th>{text('Website (Sadad)', 'الموقع (سداد)')}</th>
                     <th>{text('Refunds', 'المرتجعات')}</th>
                     <th>{text('Over / Short', 'الفرق')}</th>
+                    <th>{text('Alert', 'التنبيه')}</th>
                     <th />
                   </tr>
                 </thead>
@@ -1063,6 +1131,7 @@ export function ShiftsPanel({
                       <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.refundMinor ?? 0, lang)}</td>
                       <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '-'}</td>
+                      <td>{row.summary && exceedsVarianceAlert(row.summary.overShortMinor, row.summary.cardOverShortMinor, row.summary.varianceAlertMinor) ? <span className="ops-pay-badge is-cash">{text('Over threshold', 'فوق الحد')}</span> : '-'}</td>
                       <td>
                         <button type="button" className="ops-quiet-button" onClick={() => setSelectedHistory(row)}>
                           {text('View', 'عرض')}
@@ -1111,6 +1180,8 @@ export function ShiftsPanel({
                     <th>{text('Total sales', 'إجمالي المبيعات')}</th>
                     <th>{text('Cash over / short', 'فرق النقد')}</th>
                     <th>{text('Card over / short', 'فرق البطاقة')}</th>
+                    <th>{text('Alert', 'التنبيه')}</th>
+                    <th>{text('Email', 'البريد')}</th>
                     <th />
                   </tr>
                 </thead>
@@ -1127,6 +1198,8 @@ export function ShiftsPanel({
                         <td dir="ltr">{formatMinor(row.summary.totalSalesMinor, lang)}</td>
                         <td dir="ltr">{formatMinor(cashOverShort, lang)}</td>
                         <td dir="ltr">{row.summary.cardOverShortMinor != null ? formatMinor(row.summary.cardOverShortMinor, lang) : '-'}</td>
+                        <td>{row.summary.shifts.some((shift) => exceedsVarianceAlert(shift.overShortMinor, shift.cardOverShortMinor, row.summary.varianceAlertMinor)) ? <span className="ops-pay-badge is-cash">{text('Over threshold', 'فوق الحد')}</span> : '-'}</td>
+                        <td>{row.emailStatus === 'sent' ? text('Sent', 'أُرسل') : row.emailStatus === 'failed' ? text('Failed', 'فشل') : text('Skipped', 'تم التخطي')}</td>
                         <td>
                           <button type="button" className="ops-quiet-button" onClick={() => setSelectedDay(row)}>
                             {text('View', 'عرض')}

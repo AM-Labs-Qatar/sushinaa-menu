@@ -1,7 +1,7 @@
 import { BRANCHES, configuredBranches } from '@/branches/branches';
 import { minorAmount } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
-import { QAR_DENOMINATIONS, type DenominationBreakdown } from '@/ordering/shift-math';
+import { exceedsVarianceAlert, QAR_DENOMINATIONS, type DenominationBreakdown } from '@/ordering/shift-math';
 import type { ShiftRecord } from '@/ordering/shifts';
 import { qatarTime, receiptBranchPhone } from '@/ordering/ticket';
 import { ThermalBrand, ThermalPaper } from './ThermalPaper';
@@ -120,6 +120,9 @@ export function CashierOutReport({
       <hr className="thermal-rule" />
 
       <Row label="Total Sales (QAR)" value={minorAmount(summary.totalSalesMinor)} bold />
+      {exceedsVarianceAlert(summary.overShortMinor, summary.cardOverShortMinor, summary.varianceAlertMinor) && (
+        <p className="thermal-note">Over threshold</p>
+      )}
       {shift.closeNote && <p className="thermal-note">Note: {shift.closeNote}</p>}
     </ThermalPaper>
   );

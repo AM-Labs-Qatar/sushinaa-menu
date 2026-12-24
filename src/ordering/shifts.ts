@@ -12,10 +12,13 @@ import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import { activeStatuses, statusInSql } from './status';
 import { sadadTxnSql } from './ledger';
 import { afterChange } from './write';
+import { loadPosShiftSettings } from './shift-settings';
+import { sendOwnerDayCloseEmail, type DayEmailStatus } from './owner-day-email';
 import {
   computeDaySummary,
   computeShiftSummary,
   denominationTotalMinor,
+  exceedsVarianceAlert,
   normalizeDaySummary,
   normalizeShiftSummary,
   parseDenominationBreakdown,
@@ -53,6 +56,8 @@ export type BusinessDayClose = {
   closedAt: string;
   closedBy: string;
   summary: DaySummary;
+  emailStatus: DayEmailStatus | null;
+  emailDetail: string | null;
 };
 
 /** Safe operational status when the business day is closed (no financial totals). */
@@ -141,6 +146,10 @@ function rowToDayClose(row: DbRow): BusinessDayClose {
     closedAt: String(row.closed_at),
     closedBy: String(row.closed_by),
     summary: normalizeDaySummary(JSON.parse(summaryRaw)),
+    emailStatus: row.email_status === 'sent' || row.email_status === 'skipped' || row.email_status === 'failed'
+      ? row.email_status
+      : null,
+    emailDetail: row.email_detail == null ? null : String(row.email_detail),
   };
 }
 
@@ -262,6 +271,9 @@ export type TodayShiftRow = {
   status: 'open' | 'closed';
   countedCashMinor: number | null;
   overShortMinor: number | null;
+  cardOverShortMinor: number | null;
+  varianceAlertMinor: number | null;
+  overThreshold: boolean;
 };
 
 /** Live board orders that are not finished. Used before close; never blocks. */
@@ -330,6 +342,11 @@ export async function listTodayShifts(
       status: closed ? 'closed' : 'open',
       countedCashMinor: closed && row.counted_cash_minor != null ? Number(row.counted_cash_minor) : null,
       overShortMinor: summary?.overShortMinor ?? null,
+      cardOverShortMinor: summary?.cardOverShortMinor ?? null,
+      varianceAlertMinor: summary?.varianceAlertMinor ?? null,
+      overThreshold: summary
+        ? exceedsVarianceAlert(summary.overShortMinor, summary.cardOverShortMinor, summary.varianceAlertMinor)
+        : false,
     };
   });
 }
@@ -506,6 +523,7 @@ export async function closeShift(
 
     const facts = await loadWindowFacts(tx, shift.branchId, shift.openedAt, closedAt);
     const cashMovements = await loadShiftCashMovements(tx, shiftId);
+    const settings = await loadPosShiftSettings(tx);
     const summary = computeShiftSummary({
       openingFloatMinor: shift.openingFloatMinor,
       countedCashMinor: input.countedCashMinor,
@@ -517,6 +535,7 @@ export async function closeShift(
       refunds: facts.refunds,
       crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
       cashMovements,
+      varianceAlertMinor: settings.varianceAlertMinor,
     });
 
     const result = await tx.batch([
@@ -612,6 +631,8 @@ export async function closeBusinessDay(
         summary: shift.summary!,
       })),
     );
+    const settings = await loadPosShiftSettings(tx);
+    summary.varianceAlertMinor = settings.varianceAlertMinor;
     const openOrders = await listOpenOrdersForBranch(tx, branch);
     summary.openOrderCount = openOrders.openTotal;
     summary.unpaidOrderCount = openOrders.unpaidTotal;
@@ -651,7 +672,38 @@ export async function closeBusinessDay(
       closedAt,
       closedBy,
       summary,
+      emailStatus: null,
+      emailDetail: null,
     };
+  }).then(async (closed) => {
+    let status: DayEmailStatus = 'skipped';
+    let detail = 'Email is not configured';
+    try {
+      const outcome = await sendOwnerDayCloseEmail(closed);
+      status = outcome.status;
+      detail = outcome.detail;
+    } catch (error) {
+      status = 'failed';
+      detail = error instanceof Error ? error.message.slice(0, 200) : 'Send failed';
+    }
+    try {
+      await db.batch([
+        {
+          sql: `UPDATE business_day_closes SET email_status=?, email_detail=? WHERE id=?`,
+          args: [status, detail, closed.id],
+        },
+        auditInsert(ctx, {
+          action: 'business_day.email',
+          entityType: 'business_day',
+          entityId: closed.id,
+          label: closed.branchId,
+          diff: { emailStatus: status },
+        }),
+      ]);
+    } catch {
+      // Close Day already committed. Email bookkeeping must not undo it.
+    }
+    return { ...closed, emailStatus: status, emailDetail: detail };
   });
 }
 
@@ -830,6 +882,7 @@ export async function getXReport(
     const open = rowToShift(openRow);
     const facts = await loadWindowFacts(db, open.branchId, open.openedAt, generatedAt);
     const cashMovements = await loadShiftCashMovements(db, open.id);
+    const settings = await loadPosShiftSettings();
     const summary = computeShiftSummary({
       openingFloatMinor: open.openingFloatMinor,
       countedCashMinor: null,
@@ -840,6 +893,7 @@ export async function getXReport(
       refunds: facts.refunds,
       crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
       cashMovements,
+      varianceAlertMinor: settings.varianceAlertMinor,
     });
     liveShift = { ...open, summary };
   }

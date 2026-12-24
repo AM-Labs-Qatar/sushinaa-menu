@@ -1,6 +1,6 @@
 import { BRANCHES, configuredBranches } from '@/branches/branches';
 import { minorAmount } from '@/lib/money';
-import { QAR_DENOMINATIONS, type DenominationBreakdown } from '@/ordering/shift-math';
+import { exceedsVarianceAlert, QAR_DENOMINATIONS, type DenominationBreakdown } from '@/ordering/shift-math';
 import type { BusinessDayClose } from '@/ordering/shifts';
 import { qatarTime, receiptBranchPhone } from '@/ordering/ticket';
 import { ThermalBrand, ThermalPaper } from './ThermalPaper';
@@ -120,6 +120,9 @@ export function DayClosingReport({
           <Row label="- Orders" value={String(shift.orderCount)} />
           <Row label={`- Refunds (${shift.refundCount})`} value={minorAmount(shift.refundMinor)} />
           <Row label="- Shift Sales" value={minorAmount(shift.totalSalesMinor)} bold />
+          {exceedsVarianceAlert(shift.overShortMinor, shift.cardOverShortMinor, summary.varianceAlertMinor) && (
+            <p className="thermal-note">Over threshold</p>
+          )}
           {index < summary.shifts.length - 1 && <hr className="thermal-rule" />}
         </div>
       ))}

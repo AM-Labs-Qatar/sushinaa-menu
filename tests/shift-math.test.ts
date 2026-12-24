@@ -10,6 +10,8 @@ import {
   parseDenominationBreakdown,
   parseShiftMoneyMinor,
   qatarBusinessDate,
+  exceedsVarianceAlert,
+  drawerCashMinor,
 } from '../src/ordering/shift-math';
 
 test('computeShiftSummary separates cash, card, split tenders, POS Sadad, Sadad website, and refunds', () => {
@@ -198,6 +200,8 @@ test('legacy shift and day JSON without card or denomination fields still normal
   assert.equal(legacy.countedCardMinor, null);
   assert.equal(legacy.cardOverShortMinor, null);
   assert.equal(legacy.countedDenominations, null);
+  assert.equal(legacy.varianceAlertMinor, 2000);
+  assert.equal(legacy.tenderBreakdown.find((line) => line.key === 'cash')?.amountMinor, 4000);
   const day = normalizeDaySummary({
     shiftCount: 1, shifts: [], orderCount: 0, cashMinor: 0, cardMinor: 0, sadadPosMinor: 0,
     sadadMinor: 0, payAtPickupMinor: 0, totalSalesMinor: 0,
@@ -224,6 +228,40 @@ test('expected cash includes pay-ins, pay-outs, and safe drops, and ignores void
   assert.equal(summary.safeDropMinor, 1000);
   assert.equal(summary.expectedCashMinor, 10500);
   assert.equal(summary.overShortMinor, 0);
+});
+
+test('variance flag is off at and below the threshold, and on above it', () => {
+  assert.equal(exceedsVarianceAlert(2000, null, 2000), false);
+  assert.equal(exceedsVarianceAlert(1999, 0, 2000), false);
+  assert.equal(exceedsVarianceAlert(-2001, null, 2000), true);
+  assert.equal(exceedsVarianceAlert(0, 2001, 2000), true);
+});
+
+test('tender breakdown equals the named cash, card, Sadad, and pickup fields', () => {
+  const summary = computeShiftSummary({
+    openingFloatMinor: 50000,
+    countedCashMinor: 58500,
+    orders: [
+      { id: 'o1', orderNumber: 1, paymentMethod: 'cash', totalMinor: 4000, paidAt: '2026-10-23T12:00:00Z', sadadReference: null },
+      { id: 'o2', orderNumber: 2, paymentMethod: 'card', totalMinor: 6000, paidAt: '2026-10-23T12:05:00Z', sadadReference: null },
+      { id: 'o4', orderNumber: 4, paymentMethod: 'sadad', totalMinor: 9000, paidAt: '2026-10-23T12:15:00Z', sadadReference: 'TXN-999' },
+      { id: 'o5', orderNumber: 5, paymentMethod: 'sadad_app', totalMinor: 3500, paidAt: '2026-10-23T12:20:00Z', sadadReference: null },
+      { id: 'o6', orderNumber: 6, paymentMethod: 'pay_at_pickup', totalMinor: 1500, paidAt: '2026-10-23T12:25:00Z', sadadReference: null },
+    ],
+    tenders: [
+      { orderId: 'o1', kind: 'cash', amountMinor: 4000 },
+      { orderId: 'o2', kind: 'card', amountMinor: 6000 },
+    ],
+  });
+  const byKey = Object.fromEntries(summary.tenderBreakdown.map((line) => [line.key, line]));
+  assert.equal(byKey.cash.amountMinor, summary.cashMinor);
+  assert.equal(byKey.card.amountMinor, summary.cardMinor);
+  assert.equal(byKey.sadad_app.amountMinor, summary.sadadPosMinor);
+  assert.equal(byKey.sadad.amountMinor, summary.sadadMinor);
+  assert.equal(byKey.pay_at_pickup.amountMinor, summary.payAtPickupMinor);
+  assert.equal(drawerCashMinor(summary.tenderBreakdown), summary.cashMinor);
+  assert.equal(byKey.cash.affectsDrawerCash, true);
+  assert.equal(byKey.card.affectsDrawerCash, false);
 });
 
 test('cash handed back for an order paid in an earlier shift lowers expected cash', () => {

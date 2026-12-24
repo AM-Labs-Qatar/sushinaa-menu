@@ -128,6 +128,10 @@ export const closeBusinessDayBody = z.object({
 export const businessDayId = z.string().regex(/^BD-[0-9a-f-]{36}$/);
 export const cashMovementId = z.string().regex(/^CM-[0-9a-f-]{36}$/);
 export const cashMovementKinds = ['pay_in', 'pay_out', 'safe_drop'] as const;
+export const posShiftSettingsBody = z.object({
+  varianceAlertMinor: z.number().int().min(0).max(100_000_000),
+  ownerEmails: z.array(z.string().trim().email().max(120)).max(10),
+}).strict();
 export const cashMovementBody = z.object({
   kind: z.enum(cashMovementKinds),
   amountMinor: z.number().int().positive().max(100_000_000),

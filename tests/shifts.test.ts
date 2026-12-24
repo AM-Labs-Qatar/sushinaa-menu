@@ -605,6 +605,20 @@ test('closed-days list is admin-only', async () => {
   assert.equal('dayHistory' in staffBody, false);
 });
 
+test('email is skipped when unconfigured and Close Day still succeeds', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'al-khor' as const };
+  const day = await closeBusinessDay(scope, { branchId: 'al-khor' }, adminCtx, 'admin', new Date('2026-11-05T18:30:00Z'));
+  assert.equal(day.emailStatus, 'skipped');
+  assert.equal(day.summary.varianceAlertMinor, 2000);
+  const stored = await getClosedBusinessDay('admin', day.id);
+  assert.equal(stored.emailStatus, 'skipped');
+  const audit = await db.execute({
+    sql: `SELECT action FROM audit WHERE entity_id=? AND action='business_day.email'`,
+    args: [day.id],
+  });
+  assert.equal(audit.rows.length, 1);
+});
+
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {
   await assert.rejects(() => listClosedShifts('branch_staff', 'down-town'), /FORBIDDEN/);
   await assert.rejects(() => getClosedShift('branch_staff', 'SH-00000000-0000-0000-0000-000000000000'), /FORBIDDEN/);
