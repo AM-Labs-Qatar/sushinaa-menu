@@ -11,9 +11,12 @@ async function selectShiftBranch(page: import('@playwright/test').Page, branchId
 
 async function confirmCloseDay(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Close day' }).click();
-  const tick = page.getByLabel('Close the day with these orders still open');
+  const confirm = page.getByRole('button', { name: 'Confirm close day' });
+  await confirm.waitFor();
+  const tick = page.getByRole('checkbox', { name: 'Close the day with these orders still open' });
   if (await tick.count()) await tick.check();
-  await page.getByRole('button', { name: 'Confirm close day' }).click();
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
 }
 
 test('admin opens a shift, closes it without closing the day, then closes the day', async ({ page, baseURL }) => {

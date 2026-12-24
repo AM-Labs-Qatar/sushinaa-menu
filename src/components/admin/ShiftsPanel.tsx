@@ -784,6 +784,7 @@ export function ShiftsPanel({
           <label className="staff-tender-reason">
             {text('Card terminal total (optional)', 'إجمالي جهاز البطاقة (اختياري)')}
             <input
+              className="ops-shift-money"
               inputMode="decimal"
               placeholder="0.00"
               value={cardInput}
@@ -882,6 +883,7 @@ export function ShiftsPanel({
             <label className="staff-tender-reason">
               {text('Amount (QAR)', 'المبلغ (ر.ق)')}
               <input
+                className="ops-shift-money"
                 inputMode="decimal"
                 value={movementAmount}
                 disabled={busy}
@@ -953,6 +955,7 @@ export function ShiftsPanel({
             <label className="staff-tender-reason">
               {text('Variance alert threshold (QAR)', 'حد تنبيه الفرق (ر.ق)')}
               <input
+                className="ops-shift-money"
                 inputMode="decimal"
                 value={varianceInput}
                 disabled={busy}

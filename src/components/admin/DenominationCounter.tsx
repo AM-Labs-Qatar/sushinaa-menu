@@ -87,6 +87,11 @@ export function DenominationCounter({
 
       {mode === 'denominations' ? (
         <div className="ops-denomination-grid">
+          <div className="ops-denomination-row ops-denomination-head" aria-hidden="true">
+            <span>{text('Note', 'الفئة')}</span>
+            <span>{text('Qty', 'العدد')}</span>
+            <span>{text('Amount', 'المبلغ')}</span>
+          </div>
           {QAR_DENOMINATIONS.map((face) => {
             const qty = quantities[`${face}`] ?? '0';
             const lineMinor = /^\d+$/.test(qty.trim()) ? Number(qty) * face * 100 : 0;
@@ -104,8 +109,8 @@ export function DenominationCounter({
               </label>
             );
           })}
-          <p className="ops-shift-meta">
-            {text('Counted total:', 'الإجمالي المعدود:')}{' '}
+          <p className="ops-denomination-row ops-denomination-total">
+            <span>{text('Counted total:', 'الإجمالي المعدود:')}</span>
             <strong dir="ltr">{countedMinor == null ? '-' : formatMinor(countedMinor, lang)}</strong>
           </p>
           {countedMinor === 0 && previousTotal && previousTotal !== '0' && previousTotal !== '0.00' && (
@@ -121,6 +126,7 @@ export function DenominationCounter({
         <label className="staff-tender-reason">
           {totalLabel}
           <input
+            className="ops-shift-money"
             inputMode="decimal"
             value={totalInput}
             disabled={disabled}
