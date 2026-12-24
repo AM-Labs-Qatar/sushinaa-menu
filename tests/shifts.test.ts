@@ -28,6 +28,9 @@ let getShiftState: (typeof import('../src/ordering/shifts'))['getShiftState'];
 let listClosedShifts: (typeof import('../src/ordering/shifts'))['listClosedShifts'];
 let getClosedShift: (typeof import('../src/ordering/shifts'))['getClosedShift'];
 let getClosedBusinessDay: (typeof import('../src/ordering/shifts'))['getClosedBusinessDay'];
+let recordCashMovement: (typeof import('../src/ordering/shifts'))['recordCashMovement'];
+let voidCashMovement: (typeof import('../src/ordering/shifts'))['voidCashMovement'];
+let listCashMovements: (typeof import('../src/ordering/shifts'))['listCashMovements'];
 let opsRoute: typeof import('../src/app/api/admin/operations/route');
 let shiftsRoute: typeof import('../src/app/api/admin/shifts/route');
 let dir: string;
@@ -92,6 +95,9 @@ before(async () => {
     listClosedShifts,
     getClosedShift,
     getClosedBusinessDay,
+    recordCashMovement,
+    voidCashMovement,
+    listCashMovements,
   } = await import('../src/ordering/shifts'));
   opsRoute = await import('../src/app/api/admin/operations/route');
   shiftsRoute = await import('../src/app/api/admin/shifts/route');
@@ -392,6 +398,43 @@ test('denomination breakdown must add up to the submitted cash amount', async ()
   assert.equal(closed.summary?.countedDenominations?.['200'], 1);
   assert.equal(closed.summary?.countedCardMinor, 0);
   assert.equal(closed.summary?.cardOverShortMinor, 0);
+});
+
+test('cash movements stay on the open shift of the caller branch, and voids write audit rows', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
+  const other = { kind: 'branch' as const, branchId: 'al-thumama' as const };
+  const shift = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 10000 }, ctx, new Date('2026-11-03T10:00:00Z'));
+  const recorded = await recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 1500, reason: 'Change fund' }, ctx, new Date('2026-11-03T10:05:00Z'));
+  assert.equal(recorded.kind, 'pay_in');
+  await assert.rejects(
+    () => recordCashMovement(other, shift.id, { kind: 'pay_out', amountMinor: 100, reason: 'Nope' }, ctx, new Date('2026-11-03T10:06:00Z')),
+    /NOT_FOUND/,
+  );
+  const listed = await listCashMovements(scope, shift.id);
+  assert.equal(listed.length, 1);
+  assert.equal('expectedCashMinor' in listed[0], false);
+
+  const voided = await voidCashMovement(scope, shift.id, recorded.id, ctx, new Date('2026-11-03T10:07:00Z'));
+  assert.ok(voided.voidedAt);
+  const audit = await db.execute({
+    sql: `SELECT action FROM audit WHERE entity_id=? AND action IN ('shift.cash_movement_recorded','shift.cash_movement_voided') ORDER BY at`,
+    args: [shift.id],
+  });
+  assert.deepEqual(audit.rows.map((row) => String(row.action)), ['shift.cash_movement_recorded', 'shift.cash_movement_voided']);
+
+  const kept = await recordCashMovement(scope, shift.id, { kind: 'safe_drop', amountMinor: 2000, reason: 'Safe' }, ctx, new Date('2026-11-03T10:08:00Z'));
+  const closed = await closeShift(scope, shift.id, { countedCashMinor: 8000 }, ctx, new Date('2026-11-03T11:00:00Z'));
+  assert.equal(closed.summary?.safeDropMinor, 2000);
+  assert.equal(closed.summary?.payInMinor, 0);
+  assert.equal(closed.summary?.expectedCashMinor, 8000);
+  await assert.rejects(
+    () => recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 100, reason: 'Late' }, ctx, new Date('2026-11-03T11:01:00Z')),
+    /SHIFT_ALREADY_CLOSED/,
+  );
+  await assert.rejects(
+    () => voidCashMovement(scope, shift.id, kept.id, ctx, new Date('2026-11-03T11:02:00Z')),
+    /SHIFT_ALREADY_CLOSED/,
+  );
 });
 
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {

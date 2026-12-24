@@ -206,6 +206,26 @@ test('legacy shift and day JSON without card or denomination fields still normal
   assert.equal(day.refundCount, 0);
 });
 
+test('expected cash includes pay-ins, pay-outs, and safe drops, and ignores voided movements', () => {
+  const summary = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: 10500,
+    orders: [],
+    tenders: [],
+    cashMovements: [
+      { id: 'CM-1', kind: 'pay_in', amountMinor: 2000, reason: 'Change', createdBy: 'a', createdAt: '2026-10-23T10:00:00Z', voidedAt: null, voidedBy: null },
+      { id: 'CM-2', kind: 'pay_out', amountMinor: 500, reason: 'Milk', createdBy: 'a', createdAt: '2026-10-23T10:05:00Z', voidedAt: null, voidedBy: null },
+      { id: 'CM-3', kind: 'safe_drop', amountMinor: 1000, reason: 'Safe', createdBy: 'a', createdAt: '2026-10-23T10:10:00Z', voidedAt: null, voidedBy: null },
+      { id: 'CM-4', kind: 'pay_in', amountMinor: 9000, reason: 'Wrong', createdBy: 'a', createdAt: '2026-10-23T10:15:00Z', voidedAt: '2026-10-23T10:16:00Z', voidedBy: 'a' },
+    ],
+  });
+  assert.equal(summary.payInMinor, 2000);
+  assert.equal(summary.payOutMinor, 500);
+  assert.equal(summary.safeDropMinor, 1000);
+  assert.equal(summary.expectedCashMinor, 10500);
+  assert.equal(summary.overShortMinor, 0);
+});
+
 test('cash handed back for an order paid in an earlier shift lowers expected cash', () => {
   const summary = computeShiftSummary({
     openingFloatMinor: 10000,

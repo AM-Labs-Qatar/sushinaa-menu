@@ -126,6 +126,13 @@ export const closeBusinessDayBody = z.object({
   branchId: branchId,
 }).strict();
 export const businessDayId = z.string().regex(/^BD-[0-9a-f-]{36}$/);
+export const cashMovementId = z.string().regex(/^CM-[0-9a-f-]{36}$/);
+export const cashMovementKinds = ['pay_in', 'pay_out', 'safe_drop'] as const;
+export const cashMovementBody = z.object({
+  kind: z.enum(cashMovementKinds),
+  amountMinor: z.number().int().positive().max(100_000_000),
+  reason: z.string().trim().min(1).max(200),
+}).strict();
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

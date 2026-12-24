@@ -124,3 +124,26 @@ test('denomination counter and total override work on open and close, including 
   await expect(receipt).toContainText('Card Terminal Count');
   await expect(receipt).toContainText('QAR 200 x 1');
 });
+
+test('cashier can record and void a cash movement while the shift is open', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-25T15:00:00+03:00'));
+  expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
+
+  await page.goto('/admin');
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await page.getByLabel('Opening float (QAR)').fill('100.00');
+  await page.getByRole('button', { name: 'Open shift' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Cash movements', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Safe drop' }).click();
+  await expect(page.getByText('Safe drop: cash moved from the drawer to the safe')).toBeVisible();
+  await page.getByLabel('Amount (QAR)').fill('20.00');
+  await page.getByLabel('Reason').fill('Afternoon drop');
+  await page.getByRole('button', { name: 'Record movement' }).click();
+  await expect(page.getByText('Afternoon drop')).toBeVisible();
+  await page.getByRole('button', { name: 'Void' }).click();
+  await expect(page.locator('.ops-cash-movements li.is-voided')).toContainText('Afternoon drop');
+  await expect(page.getByText('Expected cash')).toHaveCount(0);
+});

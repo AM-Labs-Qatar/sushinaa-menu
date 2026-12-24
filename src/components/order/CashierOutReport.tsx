@@ -68,6 +68,16 @@ export function CashierOutReport({
       <Row label="- Beginning Balance" value={minorAmount(summary.openingFloatMinor)} />
       {summary.openingFloatDenominations && <DenominationRows breakdown={summary.openingFloatDenominations} />}
       <Row label="- Total Cash Sales" value={minorAmount(summary.cashMinor)} />
+      <Row label="- Pay In" value={minorAmount(summary.payInMinor ?? 0)} />
+      <Row label="- Pay Out" value={minorAmount(summary.payOutMinor ?? 0)} />
+      <Row label="- Safe Drop" value={minorAmount(summary.safeDropMinor ?? 0)} />
+      {(summary.cashMovements ?? []).map((movement) => (
+        <Row
+          key={movement.id}
+          label={`  ${movement.kind === 'pay_in' ? 'Pay in' : movement.kind === 'pay_out' ? 'Pay out' : 'Safe drop'}${movement.voidedAt ? ' (voided)' : ''}: ${movement.reason}`}
+          value={minorAmount(movement.amountMinor)}
+        />
+      ))}
       <Row label="- Total Cash In Register" value={minorAmount(summary.expectedCashMinor)} bold />
       <hr className="thermal-rule" />
       <Row

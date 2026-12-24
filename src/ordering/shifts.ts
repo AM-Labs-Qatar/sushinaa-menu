@@ -21,6 +21,8 @@ import {
   qatarBusinessDate,
   type DaySummary,
   type DenominationBreakdown,
+  type ShiftCashMovementKind,
+  type ShiftCashMovementLine,
   type ShiftOrderFact,
   type ShiftSummary,
   type ShiftTenderFact,
@@ -219,6 +221,31 @@ async function loadWindowFacts(
   return { orders, tenders, refunds, crossShiftCashRefundMinor };
 }
 
+function rowToMovement(row: DbRow): ShiftCashMovementLine {
+  const kind = String(row.kind);
+  return {
+    id: String(row.id),
+    kind: kind === 'pay_out' || kind === 'safe_drop' ? kind : 'pay_in',
+    amountMinor: Number(row.amount_minor),
+    reason: String(row.reason),
+    createdBy: String(row.created_by),
+    createdAt: String(row.created_at),
+    voidedAt: row.voided_at == null ? null : String(row.voided_at),
+    voidedBy: row.voided_by == null ? null : String(row.voided_by),
+  };
+}
+
+async function loadShiftCashMovements(
+  executor: Pick<typeof db, 'execute'>,
+  shiftId: string,
+): Promise<ShiftCashMovementLine[]> {
+  const rows = (await executor.execute({
+    sql: `SELECT * FROM shift_cash_movements WHERE shift_id=? ORDER BY created_at ASC, id ASC`,
+    args: [shiftId],
+  })).rows;
+  return rows.map(rowToMovement);
+}
+
 export async function getShiftState(
   scope: BranchScope,
   branchId?: string,
@@ -297,9 +324,9 @@ export async function openShift(
 
       await tx.batch([
         {
-          sql: `INSERT INTO cashier_shifts (id, branch_id, business_date, status, opened_at, opened_by, opening_float_minor)
-            VALUES (?, ?, ?, 'open', ?, ?, ?)`,
-          args: [id, branch, businessDate, at, actor, input.openingFloatMinor],
+          sql: `INSERT INTO cashier_shifts (id, branch_id, business_date, status, opened_at, opened_by, opening_float_minor, opening_float_denominations_json)
+            VALUES (?, ?, ?, 'open', ?, ?, ?, ?)`,
+          args: [id, branch, businessDate, at, actor, input.openingFloatMinor, openingFloatDenominations ? JSON.stringify(openingFloatDenominations) : null],
         },
         afterChange(auditInsert(ctx, {
           action: 'shift.opened',
@@ -379,6 +406,7 @@ export async function closeShift(
     const note = input.note?.trim() ? input.note.trim() : null;
 
     const facts = await loadWindowFacts(tx, shift.branchId, shift.openedAt, closedAt);
+    const cashMovements = await loadShiftCashMovements(tx, shiftId);
     const summary = computeShiftSummary({
       openingFloatMinor: shift.openingFloatMinor,
       countedCashMinor: input.countedCashMinor,
@@ -389,14 +417,15 @@ export async function closeShift(
       tenders: facts.tenders,
       refunds: facts.refunds,
       crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
+      cashMovements,
     });
 
     const result = await tx.batch([
       {
         sql: `UPDATE cashier_shifts
-          SET status='closed', closed_at=?, closed_by=?, counted_cash_minor=?, close_note=?, summary_json=?
+          SET status='closed', closed_at=?, closed_by=?, counted_cash_minor=?, close_note=?, summary_json=?, counted_denominations_json=?
           WHERE id=? AND status='open'`,
-        args: [closedAt, closedBy, input.countedCashMinor, note, JSON.stringify(summary), shiftId],
+        args: [closedAt, closedBy, input.countedCashMinor, note, JSON.stringify(summary), countedDenominations ? JSON.stringify(countedDenominations) : null, shiftId],
       },
       afterChange(auditInsert(ctx, {
         action: 'shift.closed',
@@ -548,6 +577,113 @@ export async function getClosedShift(role: Role, shiftId: string): Promise<Shift
   })).rows[0];
   if (!row) throw new OrderError('NOT_FOUND', 404);
   return rowToShift(row);
+}
+
+const CASH_MOVEMENT_KINDS = new Set<ShiftCashMovementKind>(['pay_in', 'pay_out', 'safe_drop']);
+
+async function loadShiftInScope(
+  executor: Pick<typeof db, 'execute'>,
+  scope: BranchScope,
+  shiftId: string,
+): Promise<ShiftRecord> {
+  const branch = branchClause(scope);
+  const row = (await executor.execute({
+    sql: `SELECT * FROM cashier_shifts WHERE id=? AND ${branch.sql}`,
+    args: [shiftId, ...branch.args],
+  })).rows[0];
+  if (!row) throw new OrderError('NOT_FOUND', 404);
+  return rowToShift(row);
+}
+
+/** List cash movements for a shift on the caller's branch. Never includes expected cash. */
+export async function listCashMovements(scope: BranchScope, shiftId: string): Promise<ShiftCashMovementLine[]> {
+  await initOrders();
+  await loadShiftInScope(db, scope, shiftId);
+  return loadShiftCashMovements(db, shiftId);
+}
+
+export async function recordCashMovement(
+  scope: BranchScope,
+  shiftId: string,
+  input: { kind: string; amountMinor: number; reason: string },
+  ctx: AuditContext,
+  now = new Date(),
+): Promise<ShiftCashMovementLine> {
+  await initOrders();
+  if (!CASH_MOVEMENT_KINDS.has(input.kind as ShiftCashMovementKind)) throw new OrderError('INVALID', 400);
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) throw new OrderError('INVALID', 400);
+  const reason = input.reason.trim();
+  if (reason.length < 1 || reason.length > 200) throw new OrderError('INVALID', 400);
+  const kind = input.kind as ShiftCashMovementKind;
+  const id = `CM-${randomUUID()}`;
+  const at = now.toISOString();
+  const actor = ctx.actor ?? 'staff';
+
+  return withWriteTransaction(async (tx) => {
+    const shift = await loadShiftInScope(tx, scope, shiftId);
+    if (shift.status !== 'open') throw new OrderError('SHIFT_ALREADY_CLOSED', 409);
+    await tx.batch([
+      {
+        sql: `INSERT INTO shift_cash_movements (id, shift_id, branch_id, kind, amount_minor, reason, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [id, shiftId, shift.branchId, kind, input.amountMinor, reason, actor, at],
+      },
+      afterChange(auditInsert(ctx, {
+        action: 'shift.cash_movement_recorded',
+        entityType: 'shift',
+        entityId: shiftId,
+        label: shift.branchId,
+        diff: { movementId: id, kind, amountMinor: input.amountMinor, reason },
+      })),
+    ]);
+    return {
+      id,
+      kind,
+      amountMinor: input.amountMinor,
+      reason,
+      createdBy: actor,
+      createdAt: at,
+      voidedAt: null,
+      voidedBy: null,
+    };
+  });
+}
+
+export async function voidCashMovement(
+  scope: BranchScope,
+  shiftId: string,
+  movementId: string,
+  ctx: AuditContext,
+  now = new Date(),
+): Promise<ShiftCashMovementLine> {
+  await initOrders();
+  return withWriteTransaction(async (tx) => {
+    const shift = await loadShiftInScope(tx, scope, shiftId);
+    if (shift.status !== 'open') throw new OrderError('SHIFT_ALREADY_CLOSED', 409);
+    const row = (await tx.execute({
+      sql: `SELECT * FROM shift_cash_movements WHERE id=? AND shift_id=?`,
+      args: [movementId, shiftId],
+    })).rows[0];
+    if (!row) throw new OrderError('NOT_FOUND', 404);
+    if (row.voided_at) throw new OrderError('INVALID', 409);
+    const voidedAt = now.toISOString();
+    const voidedBy = ctx.actor ?? 'staff';
+    const result = await tx.batch([
+      {
+        sql: `UPDATE shift_cash_movements SET voided_at=?, voided_by=? WHERE id=? AND shift_id=? AND voided_at IS NULL`,
+        args: [voidedAt, voidedBy, movementId, shiftId],
+      },
+      afterChange(auditInsert(ctx, {
+        action: 'shift.cash_movement_voided',
+        entityType: 'shift',
+        entityId: shiftId,
+        label: shift.branchId,
+        diff: { movementId, kind: String(row.kind), amountMinor: Number(row.amount_minor) },
+      })),
+    ]);
+    if (result[0].rowsAffected !== 1) throw new OrderError('INVALID', 409);
+    return { ...rowToMovement(row), voidedAt, voidedBy };
+  });
 }
 
 /** Admin-only: read one closed business-day report by ID. */

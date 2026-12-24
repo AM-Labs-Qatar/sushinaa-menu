@@ -42,6 +42,19 @@ export function parseDenominationBreakdown(raw: unknown): DenominationBreakdown 
   return out;
 }
 
+export type ShiftCashMovementKind = 'pay_in' | 'pay_out' | 'safe_drop';
+
+export type ShiftCashMovementLine = {
+  id: string;
+  kind: ShiftCashMovementKind;
+  amountMinor: number;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+  voidedAt: string | null;
+  voidedBy: string | null;
+};
+
 export type ShiftSummary = {
   orderCount: number;
   posOrderCount: number;
@@ -64,6 +77,10 @@ export type ShiftSummary = {
   cardOverShortMinor: number | null;
   countedDenominations: DenominationBreakdown | null;
   openingFloatDenominations: DenominationBreakdown | null;
+  payInMinor: number;
+  payOutMinor: number;
+  safeDropMinor: number;
+  cashMovements: ShiftCashMovementLine[];
 };
 
 /** One closed shift's frozen figures, embedded in a day-close consolidation. */
@@ -89,6 +106,9 @@ export type DayShiftBreakdown = {
   refundCount: number;
   refundMinor: number;
   totalSalesMinor: number;
+  payInMinor: number;
+  payOutMinor: number;
+  safeDropMinor: number;
 };
 
 export type DaySummary = {
@@ -105,6 +125,9 @@ export type DaySummary = {
   totalSalesMinor: number;
   countedCardMinor: number | null;
   cardOverShortMinor: number | null;
+  payInMinor: number;
+  payOutMinor: number;
+  safeDropMinor: number;
 };
 
 export type ShiftOrderFact = {
@@ -152,6 +175,10 @@ export function normalizeShiftSummary(raw: unknown): ShiftSummary {
     cardOverShortMinor: row.cardOverShortMinor == null ? null : finiteMinor(row.cardOverShortMinor),
     countedDenominations: parseDenominationBreakdown(row.countedDenominations),
     openingFloatDenominations: parseDenominationBreakdown(row.openingFloatDenominations),
+    payInMinor: finiteMinor(row.payInMinor),
+    payOutMinor: finiteMinor(row.payOutMinor),
+    safeDropMinor: finiteMinor(row.safeDropMinor),
+    cashMovements: Array.isArray(row.cashMovements) ? row.cashMovements : [],
   };
 }
 
@@ -194,6 +221,9 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
       refundCount: finiteMinor(shift.refundCount),
       refundMinor: finiteMinor(shift.refundMinor),
       totalSalesMinor: finiteMinor(shift.totalSalesMinor),
+      payInMinor: finiteMinor(shift.payInMinor),
+      payOutMinor: finiteMinor(shift.payOutMinor),
+      safeDropMinor: finiteMinor(shift.safeDropMinor),
     };
   });
   const card = sumEnteredCard(breakdown);
@@ -211,6 +241,9 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
     totalSalesMinor: finiteMinor(row.totalSalesMinor),
     countedCardMinor: row.countedCardMinor == null ? card.countedCardMinor : finiteMinor(row.countedCardMinor),
     cardOverShortMinor: row.cardOverShortMinor == null ? card.cardOverShortMinor : finiteMinor(row.cardOverShortMinor),
+    payInMinor: finiteMinor(row.payInMinor) || breakdown.reduce((sum, item) => sum + item.payInMinor, 0),
+    payOutMinor: finiteMinor(row.payOutMinor) || breakdown.reduce((sum, item) => sum + item.payOutMinor, 0),
+    safeDropMinor: finiteMinor(row.safeDropMinor) || breakdown.reduce((sum, item) => sum + item.safeDropMinor, 0),
   };
 }
 
@@ -224,7 +257,8 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
  * - Online website orders (`sadad`) are a separate section with their provider
  *   reference and excluded from expected cash.
  * - Expected cash = opening float + cash tenders - cash handed back this shift
- *   for orders paid before it opened (their cash sits in an earlier drawer).
+ *   for orders paid before it opened (their cash sits in an earlier drawer)
+ *   + pay-ins - pay-outs - safe drops.
  * - Over / short = counted cash - expected cash.
  */
 export function computeShiftSummary(input: {
@@ -237,6 +271,7 @@ export function computeShiftSummary(input: {
   tenders: readonly ShiftTenderFact[];
   refunds?: readonly { totalMinor: number }[];
   crossShiftCashRefundMinor?: number;
+  cashMovements?: readonly ShiftCashMovementLine[];
 }): ShiftSummary {
   const orderIds = new Set(input.orders.map((order) => order.id));
   let cashMinor = 0;
@@ -282,7 +317,19 @@ export function computeShiftSummary(input: {
   for (const refund of refunds) refundMinor += finiteMinor(refund.totalMinor);
 
   const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
-  const expectedCashMinor = input.openingFloatMinor + cashMinor - finiteMinor(input.crossShiftCashRefundMinor);
+  const cashMovements = [...(input.cashMovements ?? [])];
+  let payInMinor = 0;
+  let payOutMinor = 0;
+  let safeDropMinor = 0;
+  for (const movement of cashMovements) {
+    if (movement.voidedAt) continue;
+    if (movement.kind === 'pay_in') payInMinor += movement.amountMinor;
+    else if (movement.kind === 'pay_out') payOutMinor += movement.amountMinor;
+    else if (movement.kind === 'safe_drop') safeDropMinor += movement.amountMinor;
+  }
+
+  const expectedCashMinor = input.openingFloatMinor + cashMinor - finiteMinor(input.crossShiftCashRefundMinor)
+    + payInMinor - payOutMinor - safeDropMinor;
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
   const countedCardMinor = input.countedCardMinor == null ? null : input.countedCardMinor;
   const cardOverShortMinor = countedCardMinor == null ? null : countedCardMinor - cardMinor;
@@ -309,6 +356,10 @@ export function computeShiftSummary(input: {
     cardOverShortMinor,
     countedDenominations: input.countedDenominations ?? null,
     openingFloatDenominations: input.openingFloatDenominations ?? null,
+    payInMinor,
+    payOutMinor,
+    safeDropMinor,
+    cashMovements,
   };
 }
 
@@ -349,6 +400,9 @@ export function computeDaySummary(
       refundCount: summary.refundCount,
       refundMinor: summary.refundMinor,
       totalSalesMinor: summary.totalSalesMinor,
+      payInMinor: summary.payInMinor,
+      payOutMinor: summary.payOutMinor,
+      safeDropMinor: summary.safeDropMinor,
     };
   });
 
@@ -365,6 +419,9 @@ export function computeDaySummary(
     refundMinor: breakdown.reduce((sum, row) => sum + row.refundMinor, 0),
     totalSalesMinor: breakdown.reduce((sum, row) => sum + row.totalSalesMinor, 0),
     ...sumEnteredCard(breakdown),
+    payInMinor: breakdown.reduce((sum, row) => sum + row.payInMinor, 0),
+    payOutMinor: breakdown.reduce((sum, row) => sum + row.payOutMinor, 0),
+    safeDropMinor: breakdown.reduce((sum, row) => sum + row.safeDropMinor, 0),
   };
 }
 

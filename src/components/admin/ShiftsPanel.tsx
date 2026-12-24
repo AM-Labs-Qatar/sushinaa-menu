@@ -7,6 +7,7 @@ import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { denominationTotalMinor, parseShiftMoneyMinor } from '@/ordering/shift-math';
+import type { ShiftCashMovementLine } from '@/ordering/shift-math';
 import type { BusinessDayClose, ShiftRecord, ShiftState } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
 import { DayClosingReport } from '@/components/order/DayClosingReport';
@@ -168,6 +169,10 @@ export function ShiftsPanel({
   const [justClosedDay, setJustClosedDay] = useState<BusinessDayClose | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<ShiftRecord | null>(null);
   const [confirmCloseDay, setConfirmCloseDay] = useState(false);
+  const [movements, setMovements] = useState<ShiftCashMovementLine[]>([]);
+  const [movementKind, setMovementKind] = useState<'pay_in' | 'pay_out' | 'safe_drop'>('pay_in');
+  const [movementAmount, setMovementAmount] = useState('');
+  const [movementReason, setMovementReason] = useState('');
 
   const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
 
@@ -181,11 +186,21 @@ export function ShiftsPanel({
     return body;
   }
 
+  async function fetchMovements(shiftId: string | undefined, signal?: AbortSignal) {
+    if (!shiftId) return [] as ShiftCashMovementLine[];
+    const res = await fetch(`/api/admin/shifts/${shiftId}/cash-movements`, { cache: 'no-store', signal });
+    const body = await res.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[]; code?: string };
+    if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
+    return body.movements ?? [];
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     fetchBranch(activeBranch, controller.signal)
-      .then((body) => {
+      .then(async (body) => {
+        const nextMovements = await fetchMovements(body.openShift?.id, controller.signal);
         setData(body);
+        setMovements(nextMovements);
         setFloatInput(formatMajorInput(body.previousClosingCashMinor));
         setFloatQty(quantitiesFromBreakdown(null));
         setFloatMode('denominations');
@@ -247,6 +262,7 @@ export function ShiftsPanel({
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
+      setMovements(await fetchMovements(refreshed.openShift?.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OPEN_FAILED');
     } finally {
@@ -295,11 +311,70 @@ export function ShiftsPanel({
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
+      setMovements(await fetchMovements(refreshed.openShift?.id));
       setFloatInput(formatMajorInput(refreshed.previousClosingCashMinor));
       setFloatQty(quantitiesFromBreakdown(null));
       setFloatMode('denominations');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CLOSE_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRecordMovement(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !data?.openShift) return;
+    const amountMinor = parseShiftMoneyMinor(movementAmount);
+    if (amountMinor == null || amountMinor <= 0) {
+      setError('INVALID_MOVEMENT');
+      return;
+    }
+    if (!movementReason.trim()) {
+      setError('INVALID_MOVEMENT');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: movementKind, amountMinor, reason: movementReason.trim() }),
+      });
+      const body = await res.json().catch(() => ({})) as { code?: string };
+      if (!res.ok) throw new Error(body.code || 'MOVEMENT_FAILED');
+      setMovementAmount('');
+      setMovementReason('');
+      const listed = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, { cache: 'no-store' });
+      const listedBody = await listed.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[] };
+      setMovements(listedBody.movements ?? []);
+      notify({ tone: 'ok', text: text('Cash movement recorded', 'تم تسجيل حركة النقد') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'MOVEMENT_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVoidMovement(movementId: string) {
+    if (busy || !data?.openShift) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements/${movementId}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({})) as { code?: string };
+      if (!res.ok) throw new Error(body.code || 'MOVEMENT_FAILED');
+      const listed = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, { cache: 'no-store' });
+      const listedBody = await listed.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[] };
+      setMovements(listedBody.movements ?? []);
+      notify({ tone: 'ok', text: text('Cash movement voided', 'تم إلغاء حركة النقد') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'MOVEMENT_FAILED');
     } finally {
       setBusy(false);
     }
@@ -323,6 +398,7 @@ export function ShiftsPanel({
       setConfirmCloseDay(false);
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
+      setMovements(await fetchMovements(refreshed.openShift?.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CLOSE_DAY_FAILED');
       setConfirmCloseDay(false);
@@ -340,6 +416,7 @@ export function ShiftsPanel({
     if (error === 'INVALID_FLOAT') return text('Enter a valid opening float amount.', 'أدخل مبلغ رصيد افتتاحي صحيح.');
     if (error === 'INVALID_COUNTED') return text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.');
     if (error === 'INVALID_CARD') return text('Enter a valid card terminal total, or leave it blank.', 'أدخل إجمالي جهاز البطاقة بشكل صحيح، أو اتركه فارغاً.');
+    if (error === 'INVALID_MOVEMENT') return text('Enter a cash movement amount and a reason.', 'أدخل مبلغ حركة النقد والسبب.');
     if (error === 'SHIFT_ALREADY_OPEN') return text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.');
     if (error === 'DAY_ALREADY_CLOSED' || error === 'SHIFT_ALREADY_CLOSED_TODAY') {
       return text("Today's business day is already closed. Open again after 6:00 AM.", 'تم إغلاق يوم العمل بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.');
@@ -544,6 +621,95 @@ export function ShiftsPanel({
             )}
           </p>
         </form>
+      )}
+
+      {data?.openShift && (
+        <section className="ops-panel ops-shift-form">
+          <div className="ops-shift-head-row">
+            <h2>{text('Cash movements', 'حركات النقد')}</h2>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              'Record cash added to the drawer, cash paid out, or cash moved to the safe. Void a wrong entry while the shift is open.',
+              'سجّل النقد المضاف إلى الدرج، أو المدفوع، أو المنقول إلى الخزنة. يمكن إلغاء قيد خاطئ ما دامت الوردية مفتوحة.',
+            )}
+          </p>
+          <form className="ops-shift-form" onSubmit={handleRecordMovement}>
+            <div className="ops-shift-actions">
+              {([
+                ['pay_in', text('Pay in', 'إيداع')],
+                ['pay_out', text('Pay out', 'صرف')],
+                ['safe_drop', text('Safe drop', 'إيداع الخزنة')],
+              ] as const).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={movementKind === kind ? 'primary' : undefined}
+                  disabled={busy}
+                  onClick={() => setMovementKind(kind)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="ops-shift-meta">
+              {movementKind === 'pay_in'
+                ? text('Pay in: cash added to the drawer', 'إيداع: نقد أُضيف إلى الدرج')
+                : movementKind === 'pay_out'
+                  ? text('Pay out: cash paid out of the drawer', 'صرف: نقد دُفع من الدرج')
+                  : text('Safe drop: cash moved from the drawer to the safe', 'إيداع الخزنة: نقد نُقل من الدرج إلى الخزنة')}
+            </p>
+            <label className="staff-tender-reason">
+              {text('Amount (QAR)', 'المبلغ (ر.ق)')}
+              <input
+                inputMode="decimal"
+                value={movementAmount}
+                disabled={busy}
+                onChange={(e) => setMovementAmount(e.target.value)}
+              />
+            </label>
+            <label className="staff-tender-reason">
+              {text('Reason', 'السبب')}
+              <input
+                maxLength={200}
+                value={movementReason}
+                disabled={busy}
+                onChange={(e) => setMovementReason(e.target.value)}
+              />
+            </label>
+            <div className="ops-shift-actions">
+              <button type="submit" className="primary" disabled={busy || !movementAmount.trim() || !movementReason.trim()}>
+                {text('Record movement', 'تسجيل الحركة')}
+              </button>
+            </div>
+          </form>
+          {movements.length === 0 ? (
+            <p className="ops-inline-message">{text('No cash movements on this shift yet.', 'لا توجد حركات نقد لهذه الوردية بعد.')}</p>
+          ) : (
+            <ul className="ops-cash-movements">
+              {movements.map((movement) => (
+                <li key={movement.id} className={movement.voidedAt ? 'is-voided' : undefined}>
+                  <span>
+                    {movement.kind === 'pay_in'
+                      ? text('Pay in', 'إيداع')
+                      : movement.kind === 'pay_out'
+                        ? text('Pay out', 'صرف')
+                        : text('Safe drop', 'إيداع الخزنة')}
+                  </span>
+                  <span dir="ltr">{formatMinor(movement.amountMinor, lang)}</span>
+                  <span>{movement.reason}</span>
+                  <span>{movement.createdBy}</span>
+                  <span>{formatQatarDateTime(movement.createdAt)}</span>
+                  {!movement.voidedAt && (
+                    <button type="button" className="ops-quiet-button" disabled={busy} onClick={() => void handleVoidMovement(movement.id)}>
+                      {text('Void', 'إلغاء')}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       {role === 'admin' && data && !data.dayClosed && !data.openShift && (

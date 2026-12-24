@@ -60,6 +60,9 @@ export function DayClosingReport({
 
       <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>Day Totals</p>
       <Row label="- Cash Sales" value={minorAmount(summary.cashMinor)} />
+      <Row label="- Pay In" value={minorAmount(summary.payInMinor ?? 0)} />
+      <Row label="- Pay Out" value={minorAmount(summary.payOutMinor ?? 0)} />
+      <Row label="- Safe Drop" value={minorAmount(summary.safeDropMinor ?? 0)} />
       <Row label="- Card Sales" value={minorAmount(summary.cardMinor)} />
       {summary.countedCardMinor != null && (
         <>
@@ -99,6 +102,9 @@ export function DayClosingReport({
             value={shift.overShortMinor != null ? minorAmount(shift.overShortMinor) : '0.00'}
           />
           <Row label="- Cash" value={minorAmount(shift.cashMinor)} />
+          <Row label="- Pay In" value={minorAmount(shift.payInMinor ?? 0)} />
+          <Row label="- Pay Out" value={minorAmount(shift.payOutMinor ?? 0)} />
+          <Row label="- Safe Drop" value={minorAmount(shift.safeDropMinor ?? 0)} />
           <Row label="- Card" value={minorAmount(shift.cardMinor)} />
           {shift.countedCardMinor != null && (
             <>
