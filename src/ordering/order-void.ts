@@ -6,6 +6,7 @@ import { OrderError } from "./http";
 import { initOrders } from "./checkout/repository";
 import type { VoidOrderInput, VoidReasonCode } from "./contracts";
 import { voidNeedsRefundAttestation, voidReasonCodes } from "./contracts";
+import { consumeSupervisorApproval } from "./supervisor-approval";
 import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
 import { afterChange, throwStaleOrNotFound } from "./write";
@@ -65,8 +66,27 @@ export async function voidOrder(
   input: VoidOrderInput,
   ctx: AuditContext,
   role: Role,
+  approvalToken?: string,
 ): Promise<void> {
-  if (role !== "admin") throw new OrderError("FORBIDDEN", 403);
+  if (role !== "admin") {
+    await initOrders();
+    const branch = branchClause(scope);
+    const current = (
+      await db.execute({
+        sql: `SELECT status FROM orders WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN}`,
+        args: [id, ...branch.args],
+      })
+    ).rows[0];
+    if (!current) throw new OrderError("NOT_FOUND", 404);
+    if (String(current.status) !== "completed") throw new OrderError("FORBIDDEN", 403);
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: "void_completed",
+      orderId: id,
+      branchId: scope.kind === "branch" ? scope.branchId : "",
+      actor: ctx.actor ?? "",
+    });
+  }
   const reason = input.reason;
   if (!(voidReasonCodes as readonly string[]).includes(reason)) throw new OrderError("INVALID", 400);
   const note = (input.note ?? "").trim();

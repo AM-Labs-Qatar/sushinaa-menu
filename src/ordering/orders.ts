@@ -9,6 +9,7 @@ import { amendedAutoClaimPredicate, amendedWaitingPredicate, autoClaimPredicate 
 import { PRINT_CLAIM_MS } from './printing';
 import type { Role } from '@/cms/permissions';
 import type { OrderQuery, StatusInput, OrderSummary, OrderDetailData } from './contracts';
+import { voidNeedsRefundAttestation } from './contracts';
 import { OrderError } from './http';
 import type { BranchId } from '@/branches/branches';
 import { branchClause, type BranchScope } from './scope';
@@ -268,12 +269,12 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
 export async function transitionOrder(scope: BranchScope, id: string, input: StatusInput, ctx: AuditContext, now = new Date(), role: Role = 'branch_staff', approvalToken?: string) {
   await initOrders();
   const branch = branchClause(scope);
-  if (input.to === 'refunded' && role !== 'admin') throw new OrderError('FORBIDDEN', 403);
+  if (input.to === 'refunded' && role !== 'admin' && input.expected !== 'completed') throw new OrderError('FORBIDDEN', 403);
   if (!isTransitionEdge(input.expected, input.to)) throw new OrderError('INVALID_TRANSITION', 409);
-  if (input.to === 'refunded' && isProductionDeployment()) throw new OrderError('INVALID_TRANSITION', 409);
+  if (input.to === 'refunded' && isProductionDeployment() && input.expected !== 'completed') throw new OrderError('INVALID_TRANSITION', 409);
   const at = now.toISOString();
   const current = (await db.execute({
-    sql: `SELECT total_minor, payment_method, paid_at FROM orders WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN}`,
+    sql: `SELECT total_minor, payment_method, paid_at, status FROM orders WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN}`,
     args: [id, ...branch.args],
   })).rows[0];
   if (!current) throw new OrderError('NOT_FOUND', 404);
@@ -287,6 +288,24 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
       branchId: scope.kind === 'branch' ? scope.branchId : '',
       actor: ctx.actor ?? '',
     });
+  }
+  if (role !== 'admin' && input.to === 'refunded') {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: 'refund',
+      orderId: id,
+      branchId: scope.kind === 'branch' ? scope.branchId : '',
+      actor: ctx.actor ?? '',
+    });
+  }
+  if (input.to === 'refunded') {
+    if (voidNeedsRefundAttestation({
+      paymentMethod: String(current.payment_method),
+      paidAt: nullable(current.paid_at),
+      status: String(current.status),
+    }) && input.refundHandled !== true) {
+      throw new OrderError('REFUND_REQUIRED', 409);
+    }
   }
   const totalMinor = Number(current.total_minor);
   const completed = input.to === 'completed';
@@ -305,7 +324,7 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
         AND (?!='refunded' OR paid_at IS NOT NULL)
         AND (?!='completed' OR paid_at IS NOT NULL OR ?=1)`,
       args: [input.to, at, input.to, at, id, ...branch.args, input.expected, totalMinor, input.to, input.to, allowUnpaidComplete] },
-    afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(completed ? { settledMinor: totalMinor } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
+    afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' || input.to === 'refunded' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(input.to === 'refunded' ? { refund: { reason: input.reason, note: input.note ?? '', ...(input.refundHandled ? { refundHandled: true } : {}) } } : {}), ...(completed ? { settledMinor: totalMinor } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
     ...(recordPickupPayment ? counterSettlementStatements(id, at) : []),
     ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
     ...(input.to === 'cancelled' ? [releaseCouponStatement(id, at)] : []),
