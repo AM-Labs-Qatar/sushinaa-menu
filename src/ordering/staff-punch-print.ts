@@ -33,6 +33,13 @@ export async function claimAndPrintStaffOrder(
   if (!claim?.ok) return 'failed';
   const body = await claim.json().catch(() => ({})) as { claimId?: string };
   if (!body.claimId) return 'failed';
+  const release = () =>
+    fetchFn(`/api/staff/orders/${id}/print/release`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claimId: body.claimId }),
+    }).catch(() => undefined);
+
   try {
     await options.printFn(id);
     const done = await fetchFn(`/api/staff/orders/${id}/print/done`, {
@@ -40,8 +47,11 @@ export async function claimAndPrintStaffOrder(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ claimId: body.claimId }),
     });
-    return done.ok ? 'printed' : 'failed';
+    if (done.ok) return 'printed';
+    await release();
+    return 'failed';
   } catch {
+    await release();
     return 'failed';
   }
 }

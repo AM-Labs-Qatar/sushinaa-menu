@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CashierOutReport } from '../src/components/order/CashierOutReport';
+import { DayClosingReport } from '../src/components/order/DayClosingReport';
 import assert from 'node:assert/strict';
 import {
   computeDaySummary,
@@ -383,4 +384,48 @@ test('CashierOutReport shows dash for uncounted card and reconciles cross-shift 
   assert.match(countedHtml, /<span>Card<\/span><span>42\.00<\/span><span>2\.00<\/span>/);
   assert.doesNotMatch(countedHtml, /Prior Shift Cash Refunds/);
   assert.doesNotMatch(countedHtml, /Cash Back Adjustments/);
+});
+
+test('DayClosingReport prints dash for uncounted cash/over-short and breaks out cash refunds', () => {
+  const uncountedShift = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: null,
+    countedCardMinor: null,
+    orders: [
+      { id: 'o1', orderNumber: 1, paymentMethod: 'cash', totalMinor: 5000, paidAt: '2026-10-23T12:00:00Z', sadadReference: null },
+    ],
+    tenders: [{ orderId: 'o1', kind: 'cash', amountMinor: 5000 }],
+    crossShiftCashRefundMinor: 1200,
+    cashBackRefundMinor: 300,
+  });
+  const day = computeDaySummary([{
+    id: 'SH-1',
+    openedBy: 'cashier1',
+    closedBy: null,
+    openedAt: '2026-10-23T08:00:00.000Z',
+    closedAt: null,
+    openingFloatMinor: 10000,
+    countedCashMinor: null,
+    summary: uncountedShift,
+  }]);
+  const html = renderToStaticMarkup(createElement(DayClosingReport, {
+    day: {
+      id: 'BD-1',
+      branchId: 'down-town',
+      businessDate: '2026-10-23',
+      closedAt: '2026-10-23T12:30:00.000Z',
+      closedBy: 'cashier1',
+      summary: day,
+      emailStatus: null,
+      emailDetail: null,
+    },
+    embedded: true,
+    midShift: true,
+  }));
+  assert.match(html, /<span>- Counted Cash<\/span><span>-<\/span>/);
+  assert.match(html, /<span>- Over\/Short<\/span><span>-<\/span>/);
+  assert.doesNotMatch(html, /<span>- Counted Cash<\/span><span>0\.00<\/span>/);
+  assert.doesNotMatch(html, /<span>- Over\/Short<\/span><span>0\.00<\/span>/);
+  assert.match(html, /<span>- Prior Shift Cash Refunds<\/span><span>12\.00<\/span>/);
+  assert.match(html, /<span>- Cash Back Adjustments<\/span><span>3\.00<\/span>/);
 });

@@ -64,11 +64,42 @@ test('Staff Punch print claim failure is reported so the screen can retry', asyn
   assert.equal(prints, 1);
 });
 
-test('Staff Punch iframe print failure is reported instead of swallowed', async () => {
+test('Staff Punch iframe print failure is reported and releases the print claim', async () => {
+  const calls: Array<{ url: string; body: string }> = [];
   const result = await claimAndPrintStaffOrder('SU-8', {
     storedPreference: 'true',
-    fetchFn: async () => new Response(JSON.stringify({ claimId: 'claim-2' }), { status: 200 }),
+    fetchFn: async (url, init) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') });
+      return new Response(JSON.stringify({ claimId: 'claim-2' }), { status: 200 });
+    },
     printFn: async () => { throw new Error('iframe print failed'); },
   });
   assert.equal(result, 'failed');
+  assert.deepEqual(calls.map((c) => c.url), [
+    '/api/staff/orders/SU-8/print',
+    '/api/staff/orders/SU-8/print/release',
+  ]);
+  assert.deepEqual(JSON.parse(calls[1].body), { claimId: 'claim-2' });
+});
+
+test('Staff Punch /print/done failure releases the print claim', async () => {
+  const calls: Array<{ url: string; body: string }> = [];
+  const result = await claimAndPrintStaffOrder('SU-10', {
+    storedPreference: 'true',
+    fetchFn: async (url, init) => {
+      const target = String(url);
+      calls.push({ url: target, body: String(init?.body ?? '') });
+      if (target.endsWith('/print')) return new Response(JSON.stringify({ claimId: 'claim-3' }), { status: 200 });
+      if (target.endsWith('/print/done')) return new Response('{}', { status: 500 });
+      return new Response(JSON.stringify({ released: true }), { status: 200 });
+    },
+    printFn: async () => undefined,
+  });
+  assert.equal(result, 'failed');
+  assert.deepEqual(calls.map((c) => c.url), [
+    '/api/staff/orders/SU-10/print',
+    '/api/staff/orders/SU-10/print/done',
+    '/api/staff/orders/SU-10/print/release',
+  ]);
+  assert.deepEqual(JSON.parse(calls[2].body), { claimId: 'claim-3' });
 });

@@ -639,7 +639,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             <p>
               {group.label}
               {group.selectMany ? ` (${text('select 1+', 'اختر ١ أو أكثر')})` : ''}
-              {units.length > 1 ? ` · #${activeUnit + 1}` : ''}
+              {units.length > 1 ? ` #${activeUnit + 1}` : ''}
             </p>
             <div className="staff-punch-opts" role={group.multi ? 'group' : 'radiogroup'} aria-label={group.label}>
               {group.options.map((option) => {
@@ -663,7 +663,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         ))}
 
         <label className="staff-punch-note">{units.length > 1
-          ? text(`Note · item ${activeUnit + 1}`, `ملاحظة · قطعة ${activeUnit + 1}`)
+          ? text(`Note for item ${activeUnit + 1}`, `ملاحظة للقطعة ${activeUnit + 1}`)
           : text('Note', 'ملاحظة')}
           <input
             value={notes[activeUnit] ?? ''}
@@ -684,7 +684,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             <button type="button" onClick={() => changeQty(units.length + 1)} aria-label={text('Increase', 'زيادة')}>+</button>
           </div>
           <button type="button" className="primary" disabled={!sheetReady} onClick={addLine}>
-            {editKey ? text('Save', 'حفظ') : text('Add', 'إضافة')} · <span dir="ltr">{formatMinor(sheetTotal, lang)}</span>
+            <span>{editKey ? text('Save', 'حفظ') : text('Add', 'إضافة')}</span><span dir="ltr">{formatMinor(sheetTotal, lang)}</span>
           </button>
         </div>
       </div>

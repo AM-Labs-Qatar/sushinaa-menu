@@ -490,16 +490,6 @@ export function releaseCouponStatements(orderId: string, at: string): SqlStateme
   ];
 }
 
-export async function releaseCouponForOrder(orderId: string, now = new Date()): Promise<Coupon | null> {
-  await initDb();
-  const at = now.toISOString();
-  const updated = (await db.execute({
-    sql: `UPDATE coupons SET ${releaseHeld.set} WHERE ${releaseHeld.from} AND held_order_id=? RETURNING ${COLUMNS}`,
-    args: [at, orderId],
-  })).rows[0];
-  return updated ? couponFrom(updated) : null;
-}
-
 export async function releaseStaleHolds(now: Date, ttlMs = HOLD_TTL_MS) {
   await initDb();
   return expireHeldByTtl(db, now, ttlMs);

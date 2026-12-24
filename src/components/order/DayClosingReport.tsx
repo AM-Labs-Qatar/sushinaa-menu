@@ -73,7 +73,7 @@ export function DayClosingReport({
           <Row label="- Card Terminal Count" value={minorAmount(summary.countedCardMinor)} />
           <Row
             label="- Card Over/Short"
-            value={summary.cardOverShortMinor != null ? minorAmount(summary.cardOverShortMinor) : '0.00'}
+            value={summary.cardOverShortMinor != null ? minorAmount(summary.cardOverShortMinor) : '-'}
           />
         </>
       )}
@@ -83,6 +83,12 @@ export function DayClosingReport({
         <Row label="- Pay at Pickup" value={minorAmount(summary.payAtPickupMinor)} />
       )}
       <Row label={`- Refunds (${summary.refundCount})`} value={minorAmount(summary.refundMinor)} />
+      {summary.crossShiftCashRefundMinor > 0 && (
+        <Row label="- Prior Shift Cash Refunds" value={minorAmount(summary.crossShiftCashRefundMinor)} />
+      )}
+      {summary.cashBackRefundMinor > 0 && (
+        <Row label="- Cash Back Adjustments" value={minorAmount(summary.cashBackRefundMinor)} />
+      )}
       <Row label="Total Sales (QAR)" value={minorAmount(summary.totalSalesMinor)} bold />
       <hr className="thermal-rule" />
 
@@ -98,12 +104,12 @@ export function DayClosingReport({
           {shift.openingFloatDenominations && <DenominationRows breakdown={shift.openingFloatDenominations} />}
           <Row
             label="- Counted Cash"
-            value={shift.countedCashMinor != null ? minorAmount(shift.countedCashMinor) : '0.00'}
+            value={shift.countedCashMinor != null ? minorAmount(shift.countedCashMinor) : '-'}
           />
           {shift.countedDenominations && <DenominationRows breakdown={shift.countedDenominations} />}
           <Row
             label="- Over/Short"
-            value={shift.overShortMinor != null ? minorAmount(shift.overShortMinor) : '0.00'}
+            value={shift.overShortMinor != null ? minorAmount(shift.overShortMinor) : '-'}
           />
           <Row label="- Cash" value={minorAmount(shift.cashMinor)} />
           <Row label="- Pay In" value={minorAmount(shift.payInMinor ?? 0)} />
@@ -115,12 +121,18 @@ export function DayClosingReport({
               <Row label="- Card Terminal Count" value={minorAmount(shift.countedCardMinor)} />
               <Row
                 label="- Card Over/Short"
-                value={shift.cardOverShortMinor != null ? minorAmount(shift.cardOverShortMinor) : '0.00'}
+                value={shift.cardOverShortMinor != null ? minorAmount(shift.cardOverShortMinor) : '-'}
               />
             </>
           )}
           <Row label="- Orders" value={String(shift.orderCount)} />
           <Row label={`- Refunds (${shift.refundCount})`} value={minorAmount(shift.refundMinor)} />
+          {shift.crossShiftCashRefundMinor > 0 && (
+            <Row label="- Prior Shift Cash Refunds" value={minorAmount(shift.crossShiftCashRefundMinor)} />
+          )}
+          {shift.cashBackRefundMinor > 0 && (
+            <Row label="- Cash Back Adjustments" value={minorAmount(shift.cashBackRefundMinor)} />
+          )}
           <Row label="- Shift Sales" value={minorAmount(shift.totalSalesMinor)} bold />
           {exceedsVarianceAlert(shift.overShortMinor, shift.cardOverShortMinor, summary.varianceAlertMinor) && (
             <p className="thermal-note">Over threshold</p>

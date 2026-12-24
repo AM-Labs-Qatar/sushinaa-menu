@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { db, initDb } from '@/cms/db';
+import type { DbTransaction } from '@/cms/sql';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { hashPassword, verifyPassword } from '@/cms/passwords';
 import { BRANCHES, type BranchId } from '@/branches/branches';
@@ -128,8 +129,11 @@ type ApprovalRow = {
   used_at: string | null;
 };
 
-async function loadApproval(token: string): Promise<ApprovalRow | null> {
-  const row = (await db.execute({
+async function loadApproval(
+  token: string,
+  executor: Pick<DbTransaction, 'execute'> = db,
+): Promise<ApprovalRow | null> {
+  const row = (await executor.execute({
     sql: 'SELECT id, staff_username, action, order_id, branch_id, expires_at, used_at FROM supervisor_approvals WHERE token_hash=?',
     args: [createHash('sha256').update(token).digest('hex')],
   })).rows[0];
@@ -166,23 +170,52 @@ function approvalMatches(row: ApprovalRow, input: {
  * staff member. The used-mark is atomic, so two concurrent consumes cannot
  * both succeed.
  */
-export async function consumeSupervisorApproval(input: {
+type ApprovalCheckInput = {
   token?: string;
   action: SupervisorPinAction;
   orderId?: string;
   branchId: string;
   actor: string;
   now?: number;
-}): Promise<void> {
-  await initDb();
+};
+
+/**
+ * Validate a supervisor approval on an active transaction without consuming it.
+ * Call markSupervisorApprovalUsedOn only after the conditional write applies,
+ * so a 409/conflict never burns the single-use token.
+ */
+export async function assertSupervisorApprovalOn(
+  executor: Pick<DbTransaction, 'execute'>,
+  input: ApprovalCheckInput,
+): Promise<string> {
   if (!input.token) throw new OrderError('APPROVAL_REQUIRED', 403);
   const now = input.now ?? Date.now();
-  const row = await loadApproval(input.token);
+  const row = await loadApproval(input.token, executor);
   if (!row || !approvalMatches(row, { ...input, now })) throw new OrderError('APPROVAL_INVALID', 403);
+  return row.id;
+}
+
+/** Consume a previously validated approval inside the same write transaction. */
+export async function markSupervisorApprovalUsedOn(
+  executor: Pick<DbTransaction, 'execute'>,
+  approvalId: string,
+  nowMs: number,
+): Promise<void> {
+  const result = await executor.execute({
+    sql: 'UPDATE supervisor_approvals SET used_at=? WHERE id=? AND used_at IS NULL',
+    args: [new Date(nowMs).toISOString(), approvalId],
+  });
+  if (result.rowsAffected !== 1) throw new OrderError('APPROVAL_INVALID', 403);
+}
+
+export async function consumeSupervisorApproval(input: ApprovalCheckInput): Promise<void> {
+  await initDb();
+  const now = input.now ?? Date.now();
+  const id = await assertSupervisorApprovalOn(db, { ...input, now });
   const result = await db.batch([
     {
       sql: 'UPDATE supervisor_approvals SET used_at=? WHERE id=? AND used_at IS NULL',
-      args: [new Date(now).toISOString(), row.id],
+      args: [new Date(now).toISOString(), id],
     },
   ], 'write');
   if (result[0].rowsAffected !== 1) throw new OrderError('APPROVAL_INVALID', 403);

@@ -22,6 +22,19 @@ function codeOf(error: unknown) {
   return error.code;
 }
 
+async function releaseHeldViaStatements(orderId: string, now: Date): Promise<boolean> {
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO orders (id,branch_id,status,payment_method,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at)
+      VALUES (?,'down-town','placed','mock','s',?,'r','{}',100,'QAR','Guest','55551234','Q1',?,?)`,
+    args: [orderId, orderId, now.toISOString(), now.toISOString()],
+  });
+  const batch = await db.batch([
+    { sql: 'UPDATE orders SET updated_at=? WHERE id=?', args: [now.toISOString(), orderId] },
+    ...coupons.releaseCouponStatements(orderId, now.toISOString()),
+  ], 'write');
+  return batch[1].rowsAffected === 1;
+}
+
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sn-coupons-'));
   process.env.CMS_DATABASE_URL = `file:${dir}/coupons.db`;
@@ -130,7 +143,7 @@ test('a second claim loses, the same order can retry, and redeem then release st
   assert.equal(redeemed.heldOrderId, null);
   const redeemedAgain = await coupons.redeemCouponForOrder(winnerId!, NOW);
   assert.equal(redeemedAgain.status, 'redeemed');
-  assert.equal(await coupons.releaseCouponForOrder(winnerId!, NOW), null);
+  assert.equal(await releaseHeldViaStatements(winnerId!, NOW), false);
   const still = (await coupons.listCoupons()).find((row) => row.code === 'RACECODE');
   assert.equal(still?.status, 'redeemed');
 });
@@ -138,13 +151,14 @@ test('a second claim loses, the same order can retry, and redeem then release st
 test('release returns a held code to available and a stale hold can be claimed', async () => {
   await coupons.createCoupon({ code: 'HOLDME', kind: 'amount', value: 100, expiresAt: LATER }, NOW);
   await coupons.claimCoupon('HOLDME', 'order-hold', ORDER, NOW);
-  const released = await coupons.releaseCouponForOrder('order-hold', NOW);
+  assert.equal(await releaseHeldViaStatements('order-hold', NOW), true);
+  const released = (await coupons.listCoupons()).find((row) => row.code === 'HOLDME');
   assert.equal(released?.status, 'available');
   assert.equal(released?.heldOrderId, null);
-  assert.equal(await coupons.releaseCouponForOrder('order-hold', NOW), null);
+  assert.equal(await releaseHeldViaStatements('order-hold', NOW), false);
   const next = await coupons.claimCoupon('hold-me', 'order-next', ORDER, NOW);
   assert.equal(next.heldOrderId, 'order-next');
-  assert.equal(await coupons.releaseCouponForOrder('order-next', NOW) !== null, true);
+  assert.equal(await releaseHeldViaStatements('order-next', NOW), true);
 
   await coupons.claimCoupon('HOLDME', 'order-stale', ORDER, NOW);
   const edge = new Date(NOW.getTime() + coupons.HOLD_TTL_MS);
@@ -187,7 +201,7 @@ test('expired, disabled, and held codes are not usable, and preview does not con
 
   await coupons.claimCoupon('LIVE10', 'order-live', ORDER, NOW);
   await assert.rejects(coupons.previewCoupon('LIVE10', { ...ORDER, subtotalMinor: 1000 }, NOW), (error) => codeOf(error) === 'UNAVAILABLE');
-  await coupons.releaseCouponForOrder('order-live', NOW);
+  await releaseHeldViaStatements('order-live', NOW);
 
   const disabled = await coupons.disableCoupon(preview.coupon.id, NOW);
   assert.equal(disabled.status, 'disabled');
