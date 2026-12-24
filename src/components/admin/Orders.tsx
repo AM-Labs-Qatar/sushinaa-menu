@@ -162,14 +162,14 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
       </div>
       <span className="ops-filter-sep" aria-hidden="true"/>
       <div className="ops-status-tabs" role="group" aria-label={text('My orders filter','تصفية طلباتي')}>
-        <button type="button" aria-pressed={mine} onClick={()=>{setMine(v=>!v);setPage(1);}} className="ops-status-tab ops-mine-tab">{mine?text('My orders · On','طلباتي · مفعّل'):text('My orders','طلباتي')}</button>
+        <button type="button" aria-pressed={mine} onClick={()=>{setMine(v=>!v);setPage(1);}} className="ops-status-tab ops-mine-tab">{mine&&<OpsIcon name="check" size={14}/>}{text('My orders','طلباتي')}</button>
       </div>
       <span className="ops-filter-sep" aria-hidden="true"/>
       <div className="ops-status-tabs" role="radiogroup" aria-label={text('Order status','حالة الطلب')}>
         {filters.map(value=><button key={value} type="button" role="radio" aria-checked={status===value} onClick={()=>selectStatus(value)} className={`ops-status-tab status-tab-${value||'all'}`}>{value?staffLabels[value as StaffStatus][lang]:voided?text('All voided','كل الملغاة'):history?text('All history','كل السجل'):text('All active','كل النشطة')}{!history&&!voided&&counts&&<span>{num(value?counts[value as 'received'|'preparing'|'ready']:counts.active)}</span>}</button>)}
       </div>
       <div className="ops-order-controls">
-        <div className="ops-order-search"><OpsIcon name="search" size={16}/><input type="search" maxLength={80} value={q} onChange={e=>setQ(e.target.value)} aria-label={text('Search orders','البحث في الطلبات')} placeholder={text('Search…','بحث…')}/></div>
+        <div className="ops-control-field ops-order-search"><OpsIcon name="search" size={16}/><input type="search" maxLength={80} value={q} onChange={e=>setQ(e.target.value)} aria-label={text('Search orders','البحث في الطلبات')} placeholder={text('Search…','بحث…')}/></div>
         <select aria-label={(history||voided)?text('History period','فترة السجل'):text('Date filter','تصفية التاريخ')} value={period} onChange={e=>{const value=e.target.value;setPeriod(value);setPage(1);applyPeriod(value,setFrom,setTo,history||voided);}}>
           {!history&&!voided&&<option value="all">{text('All dates','كل التواريخ')}</option>}
           <option value="today">{text('Today','اليوم')}</option>
@@ -180,10 +180,10 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
         </select>
         {period==='custom'&&<><input type="date" aria-label={text('From','من')} min={(history||voided)?historyEarliestDate():undefined} max={(history||voided)?historyLatestDate():undefined} value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/><input type="date" aria-label={text('To','إلى')} min={(history||voided)?historyEarliestDate():undefined} max={(history||voided)?historyLatestDate():undefined} value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></>}
         {!history&&!voided&&<button type="button" aria-pressed={unprinted} className="ops-unprinted-toggle" onClick={()=>{setUnprinted(v=>!v);setPage(1);}}><OpsIcon name="print" size={15}/>{text('Not printed','لم تُطبع')}{counts?` ${num(counts.unprinted)}`:''}</button>}
-        {!history&&!voided&&<button type="button" className="ops-quiet-button" aria-pressed={sound} aria-label={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')} onClick={onSound} title={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')}><OpsIcon name={sound?'sound':'muted'} size={16}/></button>}
+        {!history&&!voided&&<button type="button" className="ops-quiet-button ops-icon-btn" aria-pressed={sound} aria-label={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')} onClick={onSound} title={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')}><OpsIcon name={sound?'sound':'muted'} size={16}/></button>}
         {!history&&!voided&&<OrderSoundSettings settings={soundSettings} muted={!sound} onChange={onSoundSettings} onPreview={onPreviewSound}/>}
         {!history&&!voided&&<button type="button" className="ops-quiet-button" aria-pressed={autoPrint} onClick={onAutoPrint}>{text('Auto-print on this device','طباعة تلقائية على هذا الجهاز')}</button>}
-        <button type="button" className="ops-quiet-button" onClick={refresh} title={text('Refresh','تحديث')}><OpsIcon name="refresh" size={16}/></button>
+        <button type="button" className="ops-quiet-button ops-icon-btn" onClick={refresh} aria-label={text('Refresh','تحديث')} title={text('Refresh','تحديث')}><OpsIcon name="refresh" size={16}/></button>
         {(history||voided)&&valid&&!(role!=='admin'&&approvalToken)&&<a className="ops-export" href={`/api/admin/orders/export?${queryKey}`}><OpsIcon name="export" size={15}/>{text('Export CSV','تصدير CSV')}</a>}
       </div>
     </div>

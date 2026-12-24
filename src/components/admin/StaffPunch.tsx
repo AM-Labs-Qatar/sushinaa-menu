@@ -13,6 +13,7 @@ import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelecti
 import { formatMinor } from '@/lib/money';
 import { knownCouponMessage, readCouponQuote, type AppliedCoupon, type CouponRejection } from '@/components/checkout/CouponField';
 import { printKitchenCopies } from './print-ticket';
+import { OpsIcon } from './OperationsUI';
 import { AUTO_PRINT_EVENT, AUTO_PRINT_STORAGE_KEY as AUTO_PRINT, autoPrintEnabled } from '@/ordering/live-auto-print';
 import { claimAndPrintStaffOrder } from '@/ordering/staff-punch-print';
 import {
@@ -436,12 +437,14 @@ export function StaffPunch({ menu, branchId }: Props) {
 
   return <section className="staff-punch" dir={ar ? 'rtl' : 'ltr'} aria-busy={busy}>
     <header className="staff-punch-bar">
-      {!branchId && <label className="staff-punch-branch">{text('Branch', 'الفرع')}
-        <select value={branch} disabled={busy} onChange={(e) => setBranch(e.target.value)}>
+      {!branchId && <label className="ops-control-field staff-punch-branch">
+        <OpsIcon name="branches" size={16} />
+        <select aria-label={text('Branch', 'الفرع')} value={branch} disabled={busy} onChange={(e) => setBranch(e.target.value)}>
           {branches.map((b) => <option key={b.slug} value={b.slug}>{ar ? b.nameAr : b.name}</option>)}
         </select>
       </label>}
-      <div className="staff-punch-search">
+      <div className="ops-control-field staff-punch-search">
+        <OpsIcon name="search" size={16} />
         <input
           type="search"
           value={query}
