@@ -7,8 +7,9 @@ import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { denominationTotalMinor, parseShiftMoneyMinor } from '@/ordering/shift-math';
+import { formatOrderNumber } from '@/ordering/order-number';
 import type { ShiftCashMovementLine } from '@/ordering/shift-math';
-import type { BusinessDayClose, ShiftRecord, ShiftState } from '@/ordering/shifts';
+import type { BusinessDayClose, OpenOrdersResult, ShiftRecord, ShiftState, TodayShiftRow } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
 import { DayClosingReport } from '@/components/order/DayClosingReport';
 import {
@@ -20,7 +21,7 @@ import {
 import { useNotify } from './Notices';
 import { printThermalHtml } from './print-ticket';
 
-type ShiftApiResponse = ShiftState & { history?: ShiftRecord[] };
+type ShiftApiResponse = ShiftState & { history?: ShiftRecord[]; todayShifts?: TodayShiftRow[] };
 
 function formatMajorInput(minor: number | null): string {
   if (minor == null) return '0.00';
@@ -173,6 +174,9 @@ export function ShiftsPanel({
   const [movementKind, setMovementKind] = useState<'pay_in' | 'pay_out' | 'safe_drop'>('pay_in');
   const [movementAmount, setMovementAmount] = useState('');
   const [movementReason, setMovementReason] = useState('');
+  const [openOrders, setOpenOrders] = useState<OpenOrdersResult | null>(null);
+  const [showOpenOrders, setShowOpenOrders] = useState(false);
+  const [confirmOpenOrders, setConfirmOpenOrders] = useState(false);
 
   const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
 
@@ -182,6 +186,16 @@ export function ShiftsPanel({
       signal,
     });
     const body = await res.json().catch(() => ({})) as ShiftApiResponse & { code?: string };
+    if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
+    return body;
+  }
+
+  async function fetchOpenOrders(branch: BranchId, signal?: AbortSignal) {
+    const res = await fetch(`/api/admin/shifts/open-orders?branch=${encodeURIComponent(branch)}`, {
+      cache: 'no-store',
+      signal,
+    });
+    const body = await res.json().catch(() => ({})) as OpenOrdersResult & { code?: string };
     if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
     return body;
   }
@@ -199,8 +213,10 @@ export function ShiftsPanel({
     fetchBranch(activeBranch, controller.signal)
       .then(async (body) => {
         const nextMovements = await fetchMovements(body.openShift?.id, controller.signal);
+        const nextOpenOrders = await fetchOpenOrders(activeBranch, controller.signal);
         setData(body);
         setMovements(nextMovements);
+        setOpenOrders(nextOpenOrders);
         setFloatInput(formatMajorInput(body.previousClosingCashMinor));
         setFloatQty(quantitiesFromBreakdown(null));
         setFloatMode('denominations');
@@ -224,6 +240,8 @@ export function ShiftsPanel({
     setCardInput('');
     setCloseNote('');
     setConfirmCloseDay(false);
+    setConfirmOpenOrders(false);
+    setShowOpenOrders(false);
     setError('');
   }
 
@@ -263,6 +281,7 @@ export function ShiftsPanel({
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
       setMovements(await fetchMovements(refreshed.openShift?.id));
+      setOpenOrders(await fetchOpenOrders(activeBranch));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OPEN_FAILED');
     } finally {
@@ -312,6 +331,7 @@ export function ShiftsPanel({
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
       setMovements(await fetchMovements(refreshed.openShift?.id));
+      setOpenOrders(await fetchOpenOrders(activeBranch));
       setFloatInput(formatMajorInput(refreshed.previousClosingCashMinor));
       setFloatQty(quantitiesFromBreakdown(null));
       setFloatMode('denominations');
@@ -380,8 +400,25 @@ export function ShiftsPanel({
     }
   }
 
+  async function beginCloseDayConfirm() {
+    if (busy || role !== 'admin') return;
+    setBusy(true);
+    setError('');
+    try {
+      const next = await fetchOpenOrders(activeBranch);
+      setOpenOrders(next);
+      setConfirmOpenOrders(false);
+      setConfirmCloseDay(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'LOAD_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCloseDay() {
     if (busy || role !== 'admin') return;
+    if ((openOrders?.openTotal ?? 0) > 0 && !confirmOpenOrders) return;
     setBusy(true);
     setError('');
     try {
@@ -396,9 +433,11 @@ export function ShiftsPanel({
       setJustClosedDay(closed);
       setJustClosed(null);
       setConfirmCloseDay(false);
+      setConfirmOpenOrders(false);
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
       setMovements(await fetchMovements(refreshed.openShift?.id));
+      setOpenOrders(await fetchOpenOrders(activeBranch));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CLOSE_DAY_FAILED');
       setConfirmCloseDay(false);
@@ -454,15 +493,6 @@ export function ShiftsPanel({
             </select>
           </label>
         )}
-        {data && (
-          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.dayClosed ? 'is-pickup' : 'is-split'}`}>
-            {data.openShift
-              ? text('Shift open', 'الوردية مفتوحة')
-              : data.dayClosed
-                ? text('Day closed', 'اليوم مغلق')
-                : text('Ready for shift', 'جاهز لفتح وردية')}
-          </span>
-        )}
       </div>
 
       {error && (
@@ -502,6 +532,25 @@ export function ShiftsPanel({
       {!data && !error && (
         <p className="ops-inline-message">{text('Loading shift status…', 'جارٍ تحميل حالة الوردية…')}</p>
       )}
+
+      {data && (
+        <section className="ops-shift-tier">
+          <div className="ops-shift-head-row">
+            <h2>{text('Shift', 'الوردية')}</h2>
+            <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.dayClosed ? 'is-pickup' : 'is-split'}`}>
+              {data.openShift
+                ? text('Shift open', 'الوردية مفتوحة')
+                : data.dayClosed
+                  ? text('Day closed', 'اليوم مغلق')
+                  : text('Ready for shift', 'جاهز لفتح وردية')}
+            </span>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              'Closing a shift hands over the drawer. The business day stays open.',
+              'إغلاق الوردية يسلّم الدرج. يوم العمل يبقى مفتوحاً.',
+            )}
+          </p>
 
       {data && !data.openShift && data.dayClosed && (
         <section className="ops-panel ops-shift-form">
@@ -605,6 +654,31 @@ export function ShiftsPanel({
               onChange={(e) => setCloseNote(e.target.value)}
             />
           </label>
+          {openOrders && openOrders.openTotal > 0 && (
+            <div className="ops-shift-notice">
+              <p>
+                {text(
+                  `${openOrders.openTotal} orders still open, ${openOrders.unpaidTotal} unpaid. The next shift can finish them.`,
+                  `${openOrders.openTotal} طلبات ما زالت مفتوحة، منها ${openOrders.unpaidTotal} غير مدفوعة. يمكن للوردية التالية إنهاؤها.`,
+                )}
+              </p>
+              <button type="button" className="ops-quiet-button" onClick={() => setShowOpenOrders((value) => !value)}>
+                {showOpenOrders ? text('Hide orders', 'إخفاء الطلبات') : text('Show orders', 'عرض الطلبات')}
+              </button>
+              {showOpenOrders && (
+                <ul className="ops-open-orders">
+                  {openOrders.orders.map((order) => (
+                    <li key={order.id}>
+                      <span>#{formatOrderNumber(order.orderNumber)}</span>
+                      <span>{order.status}</span>
+                      <span>{order.unpaid ? text('Unpaid', 'غير مدفوع') : text('Paid', 'مدفوع')}</span>
+                      <span dir="ltr">{formatMinor(order.totalMinor, lang)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="ops-shift-actions">
             <button
               type="submit"
@@ -711,8 +785,56 @@ export function ShiftsPanel({
           )}
         </section>
       )}
+        </section>
+      )}
 
-      {role === 'admin' && data && !data.dayClosed && !data.openShift && (
+      {role === 'admin' && data && (
+        <section className="ops-shift-tier">
+          <div className="ops-shift-head-row">
+            <h2>{text('Business day', 'يوم العمل')}</h2>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              "Closing the business day locks today's sales and creates the final day closing report.",
+              'إغلاق يوم العمل يقفل مبيعات اليوم وينشئ تقرير إغلاق اليوم النهائي.',
+            )}
+          </p>
+
+          {data.todayShifts && (
+            <section className="ops-panel ops-shift-history">
+              <h3>{text("Today's shifts", 'ورديات اليوم')}</h3>
+              {data.todayShifts.length === 0 ? (
+                <p className="ops-inline-message">{text('No shifts yet today.', 'لا توجد ورديات اليوم بعد.')}</p>
+              ) : (
+                <div className="ops-shift-table-wrap">
+                  <table className="ops-shift-table">
+                    <thead>
+                      <tr>
+                        <th>{text('Cashier', 'الكاشير')}</th>
+                        <th>{text('Opened', 'الفتح')}</th>
+                        <th>{text('Closed', 'الإغلاق')}</th>
+                        <th>{text('Counted cash', 'النقد المعدود')}</th>
+                        <th>{text('Over / short', 'الفرق')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.todayShifts.map((row) => (
+                        <tr key={row.id}>
+                          <td>{row.closedBy ?? row.openedBy}</td>
+                          <td>{formatQatarDateTime(row.openedAt)}</td>
+                          <td>{row.closedAt ? formatQatarDateTime(row.closedAt) : text('Open', 'مفتوحة')}</td>
+                          <td dir="ltr">{row.countedCashMinor != null ? formatMinor(row.countedCashMinor, lang) : '-'}</td>
+                          <td dir="ltr">{row.overShortMinor != null ? formatMinor(row.overShortMinor, lang) : '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+      {!data.dayClosed && (
         <section className="ops-panel ops-shift-form">
           <div className="ops-shift-head-row">
             <h2>{text('Close business day', 'إغلاق يوم العمل')}</h2>
@@ -724,26 +846,64 @@ export function ShiftsPanel({
               'للمسؤولين فقط. يُنشئ تقرير إغلاق اليوم النهائي بتجميع كل ورديات الكاشير لهذا اليوم.',
             )}
           </p>
-          {!confirmCloseDay ? (
+          {data.openShift ? (
+            <p className="ops-shift-meta">{text('Close the open shift first.', 'أغلق الوردية المفتوحة أولاً.')}</p>
+          ) : !confirmCloseDay ? (
             <div className="ops-shift-actions">
-              <button type="button" className="primary" disabled={busy} onClick={() => setConfirmCloseDay(true)}>
+              <button type="button" className="primary" disabled={busy} onClick={() => void beginCloseDayConfirm()}>
                 {text('Close day', 'إغلاق اليوم')}
               </button>
             </div>
           ) : (
-            <div className="ops-shift-actions">
-              <button type="button" className="primary" disabled={busy} onClick={() => void handleCloseDay()}>
-                {text('Confirm close day', 'تأكيد إغلاق اليوم')}
-              </button>
-              <button type="button" disabled={busy} onClick={() => setConfirmCloseDay(false)}>
-                {text('Cancel', 'إلغاء')}
-              </button>
+            <div className="ops-shift-form">
+              {openOrders && openOrders.openTotal > 0 && (
+                <div className="ops-shift-notice">
+                  <p>
+                    {text(
+                      `${openOrders.openTotal} orders are still open, ${openOrders.unpaidTotal} unpaid`,
+                      `${openOrders.openTotal} طلبات ما زالت مفتوحة، منها ${openOrders.unpaidTotal} غير مدفوعة`,
+                    )}
+                  </p>
+                  <ul className="ops-open-orders">
+                    {openOrders.orders.map((order) => (
+                      <li key={order.id}>
+                        <span>#{formatOrderNumber(order.orderNumber)}</span>
+                        <span>{order.status}</span>
+                        <span>{order.unpaid ? text('Unpaid', 'غير مدفوع') : text('Paid', 'مدفوع')}</span>
+                        <span dir="ltr">{formatMinor(order.totalMinor, lang)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="ops-shift-tick">
+                    <input
+                      type="checkbox"
+                      checked={confirmOpenOrders}
+                      disabled={busy}
+                      onChange={(e) => setConfirmOpenOrders(e.target.checked)}
+                    />
+                    {text('Close the day with these orders still open', 'إغلاق اليوم مع بقاء هذه الطلبات مفتوحة')}
+                  </label>
+                </div>
+              )}
+              <div className="ops-shift-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || ((openOrders?.openTotal ?? 0) > 0 && !confirmOpenOrders)}
+                  onClick={() => void handleCloseDay()}
+                >
+                  {text('Confirm close day', 'تأكيد إغلاق اليوم')}
+                </button>
+                <button type="button" disabled={busy} onClick={() => { setConfirmCloseDay(false); setConfirmOpenOrders(false); }}>
+                  {text('Cancel', 'إلغاء')}
+                </button>
+              </div>
             </div>
           )}
         </section>
       )}
 
-      {role === 'admin' && data?.history && (
+      {data.history && (
         <section className="ops-panel ops-shift-history">
           <h2>{text('Closed shifts', 'الورديات المغلقة')}</h2>
           {data.history.length === 0 ? (
@@ -804,6 +964,8 @@ export function ShiftsPanel({
               />
             </div>
           )}
+        </section>
+      )}
         </section>
       )}
     </section>

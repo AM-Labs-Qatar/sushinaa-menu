@@ -128,6 +128,8 @@ export type DaySummary = {
   payInMinor: number;
   payOutMinor: number;
   safeDropMinor: number;
+  openOrderCount: number;
+  unpaidOrderCount: number;
 };
 
 export type ShiftOrderFact = {
@@ -244,6 +246,8 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
     payInMinor: finiteMinor(row.payInMinor) || breakdown.reduce((sum, item) => sum + item.payInMinor, 0),
     payOutMinor: finiteMinor(row.payOutMinor) || breakdown.reduce((sum, item) => sum + item.payOutMinor, 0),
     safeDropMinor: finiteMinor(row.safeDropMinor) || breakdown.reduce((sum, item) => sum + item.safeDropMinor, 0),
+    openOrderCount: finiteMinor(row.openOrderCount),
+    unpaidOrderCount: finiteMinor(row.unpaidOrderCount),
   };
 }
 
@@ -422,6 +426,8 @@ export function computeDaySummary(
     payInMinor: breakdown.reduce((sum, row) => sum + row.payInMinor, 0),
     payOutMinor: breakdown.reduce((sum, row) => sum + row.payOutMinor, 0),
     safeDropMinor: breakdown.reduce((sum, row) => sum + row.safeDropMinor, 0),
+    openOrderCount: 0,
+    unpaidOrderCount: 0,
   };
 }
 

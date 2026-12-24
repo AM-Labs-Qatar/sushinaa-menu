@@ -9,6 +9,7 @@ import { initOrders } from './checkout/repository';
 import { OrderError } from './http';
 import { branchClause, type BranchScope } from './scope';
 import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
+import { activeStatuses, statusInSql } from './status';
 import { sadadTxnSql } from './ledger';
 import { afterChange } from './write';
 import {
@@ -233,6 +234,104 @@ function rowToMovement(row: DbRow): ShiftCashMovementLine {
     voidedAt: row.voided_at == null ? null : String(row.voided_at),
     voidedBy: row.voided_by == null ? null : String(row.voided_by),
   };
+}
+
+export type OpenOrderRow = {
+  id: string;
+  orderNumber: number | null;
+  status: string;
+  surface: string;
+  paymentMethod: string;
+  totalMinor: number;
+  unpaid: boolean;
+};
+
+export type OpenOrdersResult = {
+  orders: OpenOrderRow[];
+  openTotal: number;
+  unpaidTotal: number;
+  unpaidAmountMinor: number;
+};
+
+export type TodayShiftRow = {
+  id: string;
+  openedBy: string;
+  openedAt: string;
+  closedAt: string | null;
+  closedBy: string | null;
+  status: 'open' | 'closed';
+  countedCashMinor: number | null;
+  overShortMinor: number | null;
+};
+
+/** Live board orders that are not finished. Used before close; never blocks. */
+export async function listOpenOrdersForBranch(
+  executor: Pick<typeof db, 'execute'>,
+  branchId: BranchId,
+): Promise<OpenOrdersResult> {
+  const rows = (await executor.execute({
+    sql: `SELECT id, order_number, status, COALESCE(order_surface, 'pickup') AS surface, payment_method, total_minor, paid_at
+      FROM orders
+      WHERE ${CMS_KITCHEN} AND branch_id=? AND ${NOT_VOIDED} AND ${statusInSql(activeStatuses)}
+      ORDER BY created_at ASC, id ASC`,
+    args: [branchId],
+  })).rows;
+  const orders: OpenOrderRow[] = rows.map((row) => ({
+    id: String(row.id),
+    orderNumber: row.order_number == null ? null : Number(row.order_number),
+    status: String(row.status),
+    surface: String(row.surface),
+    paymentMethod: String(row.payment_method),
+    totalMinor: Number(row.total_minor),
+    unpaid: row.paid_at == null,
+  }));
+  const unpaid = orders.filter((order) => order.unpaid);
+  return {
+    orders,
+    openTotal: orders.length,
+    unpaidTotal: unpaid.length,
+    unpaidAmountMinor: unpaid.reduce((sum, order) => sum + order.totalMinor, 0),
+  };
+}
+
+export async function getOpenOrders(scope: BranchScope, branchId?: string): Promise<OpenOrdersResult> {
+  await initOrders();
+  return listOpenOrdersForBranch(db, resolveBranchId(scope, branchId));
+}
+
+/** Admin-only: today's shifts with frozen close figures only. Open shifts never expose expected cash. */
+export async function listTodayShifts(
+  role: Role,
+  scope: BranchScope,
+  branchId?: string,
+  now = new Date(),
+): Promise<TodayShiftRow[]> {
+  if (role !== 'admin') throw new OrderError('FORBIDDEN', 403);
+  await initOrders();
+  const branch = resolveBranchId(scope, branchId);
+  const businessDate = qatarBusinessDate(now);
+  const rows = (await db.execute({
+    sql: `SELECT id, opened_by, opened_at, closed_at, closed_by, status, counted_cash_minor, summary_json
+      FROM cashier_shifts WHERE branch_id=? AND business_date=?
+      ORDER BY opened_at ASC, id ASC`,
+    args: [branch, businessDate],
+  })).rows;
+  return rows.map((row) => {
+    const closed = String(row.status) === 'closed';
+    const summary = closed && typeof row.summary_json === 'string' && row.summary_json
+      ? normalizeShiftSummary(JSON.parse(row.summary_json))
+      : null;
+    return {
+      id: String(row.id),
+      openedBy: String(row.opened_by),
+      openedAt: String(row.opened_at),
+      closedAt: row.closed_at == null ? null : String(row.closed_at),
+      closedBy: row.closed_by == null ? null : String(row.closed_by),
+      status: closed ? 'closed' : 'open',
+      countedCashMinor: closed && row.counted_cash_minor != null ? Number(row.counted_cash_minor) : null,
+      overShortMinor: summary?.overShortMinor ?? null,
+    };
+  });
 }
 
 async function loadShiftCashMovements(
@@ -513,6 +612,9 @@ export async function closeBusinessDay(
         summary: shift.summary!,
       })),
     );
+    const openOrders = await listOpenOrdersForBranch(tx, branch);
+    summary.openOrderCount = openOrders.openTotal;
+    summary.unpaidOrderCount = openOrders.unpaidTotal;
 
     try {
       await tx.batch([
@@ -531,6 +633,8 @@ export async function closeBusinessDay(
             businessDate,
             shiftCount: summary.shiftCount,
             totalSalesMinor: summary.totalSalesMinor,
+            openOrderCount: summary.openOrderCount,
+            unpaidOrderCount: summary.unpaidOrderCount,
           },
         })),
       ]);

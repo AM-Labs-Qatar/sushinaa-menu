@@ -102,6 +102,7 @@ test('denomination counter and total override work on open and close, including 
   await page.goto('/admin');
   await openAdminNav(page);
   await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await page.getByLabel('Branch').selectOption('west-bay');
 
   await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
   await page.getByLabel('Quantity of QAR 200').fill('1');
@@ -132,6 +133,7 @@ test('cashier can record and void a cash movement while the shift is open', asyn
   await page.goto('/admin');
   await openAdminNav(page);
   await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await page.getByLabel('Branch').selectOption('al-khor');
   await page.getByRole('button', { name: 'Enter total instead' }).click();
   await page.getByLabel('Opening float (QAR)').fill('100.00');
   await page.getByRole('button', { name: 'Open shift' }).click();
@@ -146,4 +148,68 @@ test('cashier can record and void a cash movement while the shift is open', asyn
   await page.getByRole('button', { name: 'Void' }).click();
   await expect(page.locator('.ops-cash-movements li.is-voided')).toContainText('Afternoon drop');
   await expect(page.getByText('Expected cash')).toHaveCount(0);
+});
+
+test('open orders show a non-blocking Close Shift notice and a Close Day confirmation tick', async ({ page, browser, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
+
+  const customer = await browser.newContext({ baseURL });
+  await customer.request.get('/api/orders');
+  const menu = (await (await customer.request.get('/api/menu')).json()).menu;
+  const dish = menu.dishes.find((d: { kind: { type: string } }) => d.kind.type === 'simple');
+  const placed = await customer.request.post('/api/orders', {
+    headers: { Origin: baseURL!, 'Idempotency-Key': crypto.randomUUID() },
+    data: {
+      branchId: 'al-thumama',
+      paymentMethod: 'pay_at_pickup',
+      customer: { brand: 'toyota', name: 'Test', phone: '55551234', plate: 'Q555' },
+      lines: [{ dishId: dish.id, selection: {}, quantity: 1, note: '', expectedUnitMinor: dish.kind.priceQar * 100 }],
+    },
+  });
+  expect(placed.status(), await placed.text()).toBe(201);
+  await customer.close();
+
+  await page.goto('/admin');
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await page.getByLabel('Branch').selectOption('al-thumama');
+
+  await expect(page.getByRole('heading', { name: 'Shift', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Business day', exact: true })).toBeVisible();
+  await expect(page.getByText('Closing a shift hands over the drawer. The business day stays open.')).toBeVisible();
+  await expect(page.getByText("Closing the business day locks today's sales and creates the final day closing report.")).toBeVisible();
+
+  const panelText = await page.locator('.ops-shifts').innerText();
+  expect(panelText.includes('·')).toBe(false);
+  expect(panelText).not.toMatch(/\b[A-Z]{4,}\b/);
+
+  await page.getByRole('button', { name: 'عربي' }).click();
+  await expect(page.getByRole('heading', { name: 'الوردية', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'يوم العمل', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'English' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await page.getByLabel('Opening float (QAR)').fill('100.00');
+  await page.getByRole('button', { name: 'Open shift' }).click();
+
+  await expect(page.getByText('1 orders still open, 1 unpaid. The next shift can finish them.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close shift', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Show orders' }).click();
+  await expect(page.locator('.ops-open-orders')).toContainText('Unpaid');
+
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await page.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
+  await page.getByRole('button', { name: 'Close shift' }).click();
+  await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  await page.getByRole('button', { name: 'Close day' }).click();
+  await expect(page.getByText('1 orders are still open, 1 unpaid')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirm close day' })).toBeDisabled();
+  await page.getByLabel('Close the day with these orders still open').check();
+  await expect(page.getByRole('button', { name: 'Confirm close day' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Confirm close day' }).click();
+  await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
 });
