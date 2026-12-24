@@ -165,7 +165,12 @@ export async function persistStaffOrder(input: {
     // loads only when a code is present, like the preview in createStaffOrder.
     if (input.couponCode) {
       const { claimCouponOn } = await import('@/ordering/coupons/repository');
-      await claimCouponOn(tx, input.couponCode, id);
+      await claimCouponOn(tx, input.couponCode, id, {
+        subtotalMinor: input.subtotalMinor,
+        branchId: input.snapshot.branchId,
+        channel: 'pos',
+        customerPhone: input.phone || null,
+      });
     }
     await tx.commit();
     return { id, orderNumber, totalMinor: input.snapshot.totalMinor, status: "preparing", reused: false };

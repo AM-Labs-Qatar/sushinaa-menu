@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { prepareTestDb } from './helpers/test-db';
 import { generateCode, normalizeCode, validateManualCode } from '../src/ordering/coupons/code';
 import { applyOrderDiscount } from '../src/ordering/coupons/discount';
-import { CouponError } from '../src/ordering/coupons/types';
+import { CouponError, type CouponOrder } from '../src/ordering/coupons/types';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const LATER = '2026-12-01T00:00:00.000Z';
 const NOW = new Date('2026-11-05T12:00:00.000Z');
+const ORDER: CouponOrder = { subtotalMinor: 10000, branchId: 'down-town', channel: 'online', customerPhone: null };
 
 let dir: string;
 let coupons: typeof import('../src/ordering/coupons/repository');
@@ -109,8 +110,8 @@ test('create stores a normalized code and rejects a missing expiry or a duplicat
 test('a second claim loses, the same order can retry, and redeem then release stays burned', async () => {
   await coupons.createCoupon({ code: 'race-code', kind: 'amount', value: 100, expiresAt: LATER }, NOW);
   const [first, second] = await Promise.allSettled([
-    coupons.claimCoupon('RACE-CODE', 'order-a', NOW),
-    coupons.claimCoupon('race code', 'order-b', NOW),
+    coupons.claimCoupon('RACE-CODE', 'order-a', ORDER, NOW),
+    coupons.claimCoupon('race code', 'order-b', ORDER, NOW),
   ]);
   const won = [first, second].filter((result) => result.status === 'fulfilled');
   const lost = [first, second].filter((result) => result.status === 'rejected');
@@ -118,10 +119,10 @@ test('a second claim loses, the same order can retry, and redeem then release st
   assert.equal(lost.length, 1);
   assert.equal(codeOf(lost[0].status === 'rejected' ? lost[0].reason : undefined), 'UNAVAILABLE');
   const winnerId = won[0].status === 'fulfilled' ? won[0].value.heldOrderId : '';
-  const retry = await coupons.claimCoupon('race-code', winnerId!, NOW);
+  const retry = await coupons.claimCoupon('race-code', winnerId!, ORDER, NOW);
   assert.equal(retry.status, 'held');
   assert.equal(retry.heldOrderId, winnerId);
-  await assert.rejects(coupons.claimCoupon('race-code', 'order-c', NOW), (error) => codeOf(error) === 'UNAVAILABLE');
+  await assert.rejects(coupons.claimCoupon('race-code', 'order-c', ORDER, NOW), (error) => codeOf(error) === 'UNAVAILABLE');
 
   const redeemed = await coupons.redeemCouponForOrder(winnerId!, NOW);
   assert.equal(redeemed.status, 'redeemed');
@@ -136,20 +137,20 @@ test('a second claim loses, the same order can retry, and redeem then release st
 
 test('release returns a held code to available and a stale hold can be claimed', async () => {
   await coupons.createCoupon({ code: 'HOLDME', kind: 'amount', value: 100, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('HOLDME', 'order-hold', NOW);
+  await coupons.claimCoupon('HOLDME', 'order-hold', ORDER, NOW);
   const released = await coupons.releaseCouponForOrder('order-hold', NOW);
   assert.equal(released?.status, 'available');
   assert.equal(released?.heldOrderId, null);
   assert.equal(await coupons.releaseCouponForOrder('order-hold', NOW), null);
-  const next = await coupons.claimCoupon('hold-me', 'order-next', NOW);
+  const next = await coupons.claimCoupon('hold-me', 'order-next', ORDER, NOW);
   assert.equal(next.heldOrderId, 'order-next');
   assert.equal(await coupons.releaseCouponForOrder('order-next', NOW) !== null, true);
 
-  await coupons.claimCoupon('HOLDME', 'order-stale', NOW);
+  await coupons.claimCoupon('HOLDME', 'order-stale', ORDER, NOW);
   const edge = new Date(NOW.getTime() + coupons.HOLD_TTL_MS);
-  await assert.rejects(coupons.claimCoupon('HOLDME', 'order-other', edge), (error) => codeOf(error) === 'UNAVAILABLE');
+  await assert.rejects(coupons.claimCoupon('HOLDME', 'order-other', ORDER, edge), (error) => codeOf(error) === 'UNAVAILABLE');
   const after = new Date(NOW.getTime() + coupons.HOLD_TTL_MS + 1);
-  const taken = await coupons.claimCoupon('HOLDME', 'order-other', after);
+  const taken = await coupons.claimCoupon('HOLDME', 'order-other', ORDER, after);
   assert.equal(taken.status, 'held');
   assert.equal(taken.heldOrderId, 'order-other');
   assert.equal(await coupons.releaseStaleHolds(new Date(after.getTime() + coupons.HOLD_TTL_MS + 1)), 1);
@@ -160,8 +161,8 @@ test('release returns a held code to available and a stale hold can be claimed',
 test('an order cannot hold two codes', async () => {
   await coupons.createCoupon({ code: 'ONECODE', kind: 'amount', value: 50, expiresAt: LATER }, NOW);
   await coupons.createCoupon({ code: 'TWOCODE', kind: 'amount', value: 50, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('ONECODE', 'order-one', NOW);
-  await assert.rejects(coupons.claimCoupon('TWOCODE', 'order-one', NOW), (error) => codeOf(error) === 'CONFLICT');
+  await coupons.claimCoupon('ONECODE', 'order-one', ORDER, NOW);
+  await assert.rejects(coupons.claimCoupon('TWOCODE', 'order-one', ORDER, NOW), (error) => codeOf(error) === 'CONFLICT');
   const second = (await coupons.listCoupons()).find((row) => row.code === 'TWOCODE');
   assert.equal(second?.status, 'available');
 });
@@ -169,11 +170,11 @@ test('an order cannot hold two codes', async () => {
 test('expired, disabled, and held codes are not usable, and preview does not consume', async () => {
   const at = new Date('2026-11-05T18:00:00.000Z');
   await coupons.createCoupon({ code: 'EXPIRE1', kind: 'amount', value: 100, expiresAt: at.toISOString() }, at);
-  await assert.rejects(coupons.claimCoupon('EXPIRE1', 'order-x', at), (error) => codeOf(error) === 'EXPIRED');
-  await assert.rejects(coupons.loadUsableByCode('EXPIRE1', at), (error) => codeOf(error) === 'EXPIRED');
+  await assert.rejects(coupons.claimCoupon('EXPIRE1', 'order-x', ORDER, at), (error) => codeOf(error) === 'EXPIRED');
+  await assert.rejects(coupons.previewCoupon('EXPIRE1', ORDER, at), (error) => codeOf(error) === 'EXPIRED');
 
   await coupons.createCoupon({ code: 'LIVE10', kind: 'percent', value: 10, expiresAt: LATER }, NOW);
-  const preview = await coupons.previewCoupon('live-10', 1000, NOW);
+  const preview = await coupons.previewCoupon('live-10', { ...ORDER, subtotalMinor: 1000 }, NOW);
   assert.deepEqual(
     { discountMinor: preview.discountMinor, totalMinor: preview.totalMinor, snapshot: preview.snapshot },
     {
@@ -184,8 +185,8 @@ test('expired, disabled, and held codes are not usable, and preview does not con
   );
   assert.equal(preview.coupon.status, 'available');
 
-  await coupons.claimCoupon('LIVE10', 'order-live', NOW);
-  await assert.rejects(coupons.previewCoupon('LIVE10', 1000, NOW), (error) => codeOf(error) === 'UNAVAILABLE');
+  await coupons.claimCoupon('LIVE10', 'order-live', ORDER, NOW);
+  await assert.rejects(coupons.previewCoupon('LIVE10', { ...ORDER, subtotalMinor: 1000 }, NOW), (error) => codeOf(error) === 'UNAVAILABLE');
   await coupons.releaseCouponForOrder('order-live', NOW);
 
   const disabled = await coupons.disableCoupon(preview.coupon.id, NOW);
@@ -193,14 +194,14 @@ test('expired, disabled, and held codes are not usable, and preview does not con
   assert.ok(disabled.disabledAt);
   const disabledAgain = await coupons.disableCoupon(preview.coupon.id, NOW);
   assert.equal(disabledAgain.status, 'disabled');
-  await assert.rejects(coupons.claimCoupon('LIVE10', 'order-late', NOW), (error) => codeOf(error) === 'UNAVAILABLE');
-  await assert.rejects(coupons.loadUsableByCode('LIVE10', NOW), (error) => codeOf(error) === 'UNAVAILABLE');
-  await assert.rejects(coupons.loadUsableByCode('MISSING', NOW), (error) => codeOf(error) === 'NOT_FOUND');
+  await assert.rejects(coupons.claimCoupon('LIVE10', 'order-late', ORDER, NOW), (error) => codeOf(error) === 'UNAVAILABLE');
+  await assert.rejects(coupons.previewCoupon('LIVE10', ORDER, NOW), (error) => codeOf(error) === 'UNAVAILABLE');
+  await assert.rejects(coupons.previewCoupon('MISSING', ORDER, NOW), (error) => codeOf(error) === 'NOT_FOUND');
 });
 
 test('disable refuses a held code', async () => {
   const created = await coupons.createCoupon({ code: 'KEEPHELD', kind: 'amount', value: 100, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('KEEPHELD', 'order-keep', NOW);
+  await coupons.claimCoupon('KEEPHELD', 'order-keep', ORDER, NOW);
   await assert.rejects(coupons.disableCoupon(created.id, NOW), (error) => codeOf(error) === 'CONFLICT');
   const row = (await coupons.listCoupons()).find((item) => item.code === 'KEEPHELD');
   assert.equal(row?.status, 'held');
@@ -256,7 +257,7 @@ async function attemptStatus(orderId: string) {
 
 test('releaseHeldCoupon frees a held code and cancels its unpaid sadad or mock order', async () => {
   const sadad = await coupons.createCoupon({ code: 'FREESADAD', kind: 'amount', value: 100, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('FREESADAD', 'order-sadad-hold', NOW);
+  await coupons.claimCoupon('FREESADAD', 'order-sadad-hold', ORDER, NOW);
   await insertOrder('order-sadad-hold', 'sadad');
   await insertAttempt('order-sadad-hold', 'sadad', 'awaiting_payment');
 
@@ -269,12 +270,12 @@ test('releaseHeldCoupon frees a held code and cancels its unpaid sadad or mock o
   assert.equal(sadadOrder.paid_at, null);
   assert.equal(String(sadadOrder.closed_at), AT);
   assert.equal(await attemptStatus('order-sadad-hold'), 'cancelled');
-  const reclaimed = await coupons.claimCoupon('FREESADAD', 'order-sadad-next', NOW);
+  const reclaimed = await coupons.claimCoupon('FREESADAD', 'order-sadad-next', ORDER, NOW);
   assert.equal(reclaimed.status, 'held');
   assert.equal(reclaimed.heldOrderId, 'order-sadad-next');
 
   const mock = await coupons.createCoupon({ code: 'FREEMOCK', kind: 'percent', value: 10, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('FREEMOCK', 'order-mock-hold', NOW);
+  await coupons.claimCoupon('FREEMOCK', 'order-mock-hold', ORDER, NOW);
   await insertOrder('order-mock-hold', 'mock');
   await insertAttempt('order-mock-hold', 'mock', 'failed');
   const mockReleased = await coupons.releaseHeldCoupon(mock.id, NOW);
@@ -284,7 +285,7 @@ test('releaseHeldCoupon frees a held code and cancels its unpaid sadad or mock o
   assert.equal(await attemptStatus('order-mock-hold'), 'failed');
 
   const leftover = await coupons.createCoupon({ code: 'GONEHOLD', kind: 'amount', value: 25, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('GONEHOLD', 'order-already-cancelled', NOW);
+  await coupons.claimCoupon('GONEHOLD', 'order-already-cancelled', ORDER, NOW);
   await insertOrder('order-already-cancelled', 'sadad', { status: 'cancelled' });
   const freed = await coupons.releaseHeldCoupon(leftover.id, NOW);
   assert.equal(freed.status, 'available');
@@ -295,7 +296,7 @@ test('releaseHeldCoupon frees a held code and cancels its unpaid sadad or mock o
 
 test('releaseHeldCoupon leaves a paid order in place and disable of an available code is unchanged', async () => {
   const paid = await coupons.createCoupon({ code: 'PAIDHOLD', kind: 'amount', value: 100, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('PAIDHOLD', 'order-paid-hold', NOW);
+  await coupons.claimCoupon('PAIDHOLD', 'order-paid-hold', ORDER, NOW);
   await insertOrder('order-paid-hold', 'sadad', { status: 'paid', paidAt: AT });
   await assert.rejects(coupons.releaseHeldCoupon(paid.id, NOW), (error) => codeOf(error) === 'CONFLICT');
   const paidOrder = await orderOf('order-paid-hold');
@@ -307,7 +308,7 @@ test('releaseHeldCoupon leaves a paid order in place and disable of an available
   assert.equal(stillHeld?.heldOrderId, 'order-paid-hold');
 
   const pickup = await coupons.createCoupon({ code: 'PICKHOLD', kind: 'amount', value: 50, expiresAt: LATER }, NOW);
-  await coupons.claimCoupon('PICKHOLD', 'order-pickup-hold', NOW);
+  await coupons.claimCoupon('PICKHOLD', 'order-pickup-hold', ORDER, NOW);
   await insertOrder('order-pickup-hold', 'pay_at_pickup');
   await assert.rejects(coupons.releaseHeldCoupon(pickup.id, NOW), (error) => codeOf(error) === 'CONFLICT');
   assert.equal((await orderOf('order-pickup-hold')).status, 'placed');

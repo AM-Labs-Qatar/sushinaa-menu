@@ -9,6 +9,7 @@ import { useMenu } from "@/cms/context";
 import { LangButton, useLocale } from "@/i18n/locale";
 import { AmLabsCredit } from "@/components/site/AmLabsCredit";
 import { Nigiri } from "./Nigiri";
+import { rememberCouponFromUrl } from "@/components/checkout/coupon-link";
 import "./branch-picker.css";
 
 const PICK_MS = 860;
@@ -41,6 +42,7 @@ export function BranchPicker() {
   const chopRef = useRef<HTMLDivElement>(null);
   const sticksRef = useRef<HTMLDivElement>(null);
   const animations = useRef<Animation[]>([]);
+  useEffect(rememberCouponFromUrl, []);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => {

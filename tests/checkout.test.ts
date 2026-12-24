@@ -314,4 +314,37 @@ describe('one-time coupons at checkout', { concurrency: false }, () => {
     await assert.rejects(quoteOrder(coded('ZEROED'), menu, openAt), (error: unknown) => error instanceof CheckoutError && error.code === 'NON_POSITIVE');
     assert.equal((await couponOf('ZEROED')).status, 'available');
   });
+
+  test('a multi-use code holds a redemption per order and cancel gives the use back', async () => {
+    const full = await quoteOrder(input, menu, openAt);
+    await coupons.createCoupon({
+      code: 'MANY10', kind: 'percent', value: 10, expiresAt: null, usageMode: 'multi', maxDiscountMinor: 150,
+    }, openAt);
+    const first = await place('MANY10', 'pay_at_pickup');
+    const second = await place('MANY10');
+    const expected = Math.min(Math.floor((full.totalMinor * 10 + 50) / 100), 150);
+    assert.equal(first.order.totalMinor, full.totalMinor - expected);
+    assert.equal(second.order.totalMinor, full.totalMinor - expected);
+    const held = (await db.execute({
+      sql: `SELECT order_id, state, discount_minor, customer_phone FROM coupon_redemptions
+        WHERE coupon_id=(SELECT id FROM coupons WHERE code='MANY10') ORDER BY order_id`,
+    })).rows;
+    assert.equal(held.length, 2);
+    assert.ok(held.every((row) => row.state === 'held' && Number(row.discount_minor) === expected && row.customer_phone === '97455551234'));
+    assert.equal(Number((await db.execute({ sql: "SELECT uses_count FROM coupons WHERE code='MANY10'" })).rows[0].uses_count), 2);
+
+    await orders.transitionOrder(admin, first.order.id, { expected: 'placed', to: 'cancelled', reason: 'customer_request' }, ctx, openAt, 'admin');
+    assert.equal(String((await db.execute({
+      sql: 'SELECT state FROM coupon_redemptions WHERE order_id=?', args: [first.order.id],
+    })).rows[0].state), 'released');
+    assert.equal(Number((await db.execute({ sql: "SELECT uses_count FROM coupons WHERE code='MANY10'" })).rows[0].uses_count), 1);
+
+    const settled = await payments.settlePayment(second.order.id, payments.mockProvider.eventFor(second.order.id), {
+      sessionHash: repository.hash(second.session), method: 'mock',
+    }, openAt);
+    assert.equal(settled, true);
+    assert.equal(String((await db.execute({
+      sql: 'SELECT state FROM coupon_redemptions WHERE order_id=?', args: [second.order.id],
+    })).rows[0].state), 'redeemed');
+  });
 });

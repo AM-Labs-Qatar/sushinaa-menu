@@ -36,9 +36,12 @@ export function CashierSwitch() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, pin }),
       });
-      const body = await response.json().catch(() => ({})) as { cashier?: string };
+      const body = await response.json().catch(() => ({})) as { cashier?: string; code?: string };
       if (!response.ok || !body.cashier) {
-        setError(text('Could not switch cashier.', 'تعذّر تبديل أمين الصندوق.'));
+        setError(body.code === 'PIN_LOCKED'
+          ? text('Too many wrong PINs. Try again in 15 minutes.', 'محاولات خاطئة كثيرة. حاول بعد ١٥ دقيقة.')
+          : text('Could not switch cashier.', 'تعذّر تبديل أمين الصندوق.'));
+        setPin('');
         return;
       }
       setCashier(body.cashier);
@@ -62,6 +65,7 @@ export function CashierSwitch() {
       </label>
       <input
         aria-label={text('Cashier PIN', 'رمز أمين الصندوق')}
+        type="password"
         inputMode="numeric"
         autoComplete="off"
         maxLength={4}

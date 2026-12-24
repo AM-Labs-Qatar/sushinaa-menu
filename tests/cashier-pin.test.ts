@@ -21,6 +21,7 @@ let switchRoute: typeof import('../src/app/api/admin/cashier-switch/route');
 let createRoute: typeof import('../src/app/api/admin/orders/route');
 let statusRoute: typeof import('../src/app/api/admin/orders/[id]/status/route');
 let verifyRoute: typeof import('../src/app/api/admin/supervisor-pin/verify/route');
+let voidRoute: typeof import('../src/app/api/admin/orders/[id]/void/route');
 let staffFromToken: (typeof import('../src/cms/auth'))['staffFromToken'];
 let dir: string;
 
@@ -110,6 +111,7 @@ before(async () => {
   createRoute = await import('../src/app/api/admin/orders/route');
   statusRoute = await import('../src/app/api/admin/orders/[id]/status/route');
   verifyRoute = await import('../src/app/api/admin/supervisor-pin/verify/route');
+  voidRoute = await import('../src/app/api/admin/orders/[id]/void/route');
   ({ staffFromToken } = await import('../src/cms/auth'));
   const approval = await import('../src/ordering/supervisor-approval');
   await approval.setSupervisorPin('down-town', '1234', { actor: 'cashier-admin', ip: null, userAgent: null });
@@ -279,4 +281,74 @@ test('branch staff can cancel and refund with a supervisor PIN after a cashier s
     args: [refundId],
   })).rows[0];
   assert.equal(String(refundAudit.actor), 'cashier-two');
+});
+
+test('a staff void that fails validation keeps the supervisor approval, and the void is logged under the cashier', async () => {
+  installStaffCookie(STAFF_TOKEN);
+  const switched = await switchRoute.POST(post('http://localhost/api/admin/cashier-switch', { username: 'cashier-two', pin: '2468' }));
+  assert.equal(switched.status, 200, JSON.stringify(await switched.json()));
+  const placed = await createRoute.POST(post('http://localhost/api/admin/orders', {
+    branchId: 'down-town',
+    plate: 'PIN4',
+    instructions: '',
+    idempotencyKey: randomUUID().replace(/-/g, ''),
+    lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }],
+  }));
+  const { id } = await placed.json() as { id: string };
+  const collect = await statusRoute.POST(
+    post(`http://localhost/api/admin/orders/${id}/status`, {
+      to: 'completed', expected: 'preparing', tenders: [{ kind: 'cash', amountMinor: unit }],
+    }),
+    { params: Promise.resolve({ id }) },
+  );
+  assert.equal(collect.status, 200, JSON.stringify(await collect.json()));
+  // A website Sadad payment needs the refund attestation before any void.
+  await db.execute({ sql: "UPDATE orders SET payment_method='sadad' WHERE id=?", args: [id] });
+  const token = await issueStaffToken('void_completed', id);
+
+  installStaffCookie(STAFF_TOKEN);
+  const refused = await voidRoute.POST(
+    post(`http://localhost/api/admin/orders/${id}/void`, { reason: 'staff_error', approvalToken: token }),
+    { params: Promise.resolve({ id }) },
+  );
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json() as { code: string }).code, 'REFUND_REQUIRED');
+
+  installStaffCookie(STAFF_TOKEN);
+  const voided = await voidRoute.POST(
+    post(`http://localhost/api/admin/orders/${id}/void`, { reason: 'staff_error', refundHandled: true, approvalToken: token }),
+    { params: Promise.resolve({ id }) },
+  );
+  assert.equal(voided.status, 200, JSON.stringify(await voided.json()));
+  const audit = (await db.execute({
+    sql: `SELECT actor FROM audit WHERE entity_id=? AND action='order.voided'`,
+    args: [id],
+  })).rows[0];
+  assert.equal(String(audit.actor), 'cashier-two');
+});
+
+test('the cashier PIN locks one account after 5 wrong tries in 15 minutes, even for the right PIN', async () => {
+  installStaffCookie(ADMIN_TOKEN);
+  for (const [userId, pin] of [['US-cashier-two', '2468'], ['US-cashier-staff', '1357']] as const) {
+    const set = await pinRoute.POST(
+      post(`http://localhost/api/admin/staff/${userId}/pin`, { pin }),
+      { params: Promise.resolve({ id: userId }) },
+    );
+    assert.equal(set.status, 200, JSON.stringify(await set.json()));
+  }
+  const attempt = async (username: string, pin: string) => {
+    installStaffCookie(ADMIN_TOKEN);
+    const response = await switchRoute.POST(post('http://localhost/api/admin/cashier-switch', { username, pin }));
+    return { status: response.status, code: (await response.json() as { code?: string }).code };
+  };
+
+  for (let i = 0; i < 4; i++) assert.equal((await attempt('cashier-two', '0000')).status, 403);
+  assert.equal((await attempt('cashier-two', '2468')).status, 200, 'a success under the limit clears the count');
+
+  for (let i = 0; i < 5; i++) assert.equal((await attempt('cashier-two', '0000')).status, 403);
+  assert.deepEqual(await attempt('cashier-two', '2468'), { status: 429, code: 'PIN_LOCKED' });
+  assert.equal((await staffFromToken(ADMIN_TOKEN))?.cashier, 'cashier-two');
+
+  assert.equal((await attempt('cashier-staff', '1357')).status, 200, 'another account on the same device is not locked');
+  assert.equal((await staffFromToken(ADMIN_TOKEN))?.cashier, 'cashier-staff');
 });

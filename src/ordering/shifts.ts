@@ -123,7 +123,7 @@ async function loadWindowFacts(
   branchId: BranchId,
   fromIso: string,
   toIso: string,
-): Promise<{ orders: ShiftOrderFact[]; tenders: ShiftTenderFact[]; refunds: { totalMinor: number }[] }> {
+): Promise<{ orders: ShiftOrderFact[]; tenders: ShiftTenderFact[]; refunds: { totalMinor: number }[]; crossShiftCashRefundMinor: number }> {
   const orderRows = (await executor.execute({
     sql: `SELECT o.id, o.order_number, o.payment_method, o.total_minor, o.paid_at,
         (${sadadTxnSql('o.id')}) AS sadad_ref
@@ -164,13 +164,22 @@ async function loadWindowFacts(
     args: [branchId, fromIso, toIso],
   })).rows;
 
+  const crossShiftCashRefundMinor = Number((await executor.execute({
+    sql: `SELECT COALESCE(SUM(t.amount_minor), 0) AS n FROM order_tenders t
+      JOIN orders o ON o.id = t.order_id
+      WHERE o.branch_id=? AND t.kind='cash' AND o.paid_at IS NOT NULL AND o.paid_at<?
+        AND ((o.status='refunded' AND o.updated_at>=? AND o.updated_at<=?)
+          OR (o.status<>'refunded' AND o.voided_at IS NOT NULL AND o.voided_at>=? AND o.voided_at<=?))`,
+    args: [branchId, fromIso, fromIso, toIso, fromIso, toIso],
+  })).rows[0].n);
+
   const refunds = [
     ...voidedRows.map((row) => ({ totalMinor: Number(row.total_minor) })),
     ...refundedRows.map((row) => ({ totalMinor: Number(row.total_minor) })),
     ...cashBackRows.map((row) => ({ totalMinor: Number(row.amount_minor) })),
   ];
 
-  if (orders.length === 0) return { orders, tenders: [], refunds };
+  if (orders.length === 0) return { orders, tenders: [], refunds, crossShiftCashRefundMinor };
 
   const tenderRows = (await executor.execute({
     sql: `SELECT order_id, kind, amount_minor FROM order_tenders
@@ -184,7 +193,7 @@ async function loadWindowFacts(
     amountMinor: Number(row.amount_minor),
   }));
 
-  return { orders, tenders, refunds };
+  return { orders, tenders, refunds, crossShiftCashRefundMinor };
 }
 
 export async function getShiftState(
@@ -333,6 +342,7 @@ export async function closeShift(
       orders: facts.orders,
       tenders: facts.tenders,
       refunds: facts.refunds,
+      crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
     });
 
     const result = await tx.batch([

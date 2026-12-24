@@ -57,7 +57,8 @@ export const checkoutSchema = z.object({
 }).strict();
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 export class CheckoutError extends Error {
-  constructor(public code: 'CLOSED' | 'UNAVAILABLE' | 'OPTIONS' | 'PRICE_CHANGED' | 'LIMIT' | 'CONFLICT' | 'NOT_FOUND' | 'EXPIRED' | 'NON_POSITIVE' | 'INVALID_CODE') { super(code); }
+  constructor(public code: 'CLOSED' | 'UNAVAILABLE' | 'OPTIONS' | 'PRICE_CHANGED' | 'LIMIT' | 'CONFLICT' | 'NOT_FOUND' | 'EXPIRED' | 'NON_POSITIVE' | 'INVALID_CODE'
+    | 'MIN_ORDER_NOT_MET' | 'NOT_STARTED' | 'USAGE_LIMIT_REACHED' | 'ALREADY_USED_BY_CUSTOMER' | 'BRANCH_NOT_ELIGIBLE' | 'CHANNEL_NOT_ELIGIBLE' | 'PAUSED') { super(code); }
 }
 // The viewing menu tolerates legacy selections; checkout deliberately accepts only options belonging to this dish.
 export function validCheckoutSelection(dish: Dish, sel: Selection) {

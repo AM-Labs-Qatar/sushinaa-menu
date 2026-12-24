@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { Selection } from '@/catalog/types';
 import { cloneSelection } from '@/catalog/choice-group';
 import { selectionSchema } from './checkout/validation';
+import { applyOrderDiscount, type CouponOffer } from './coupons/discount';
+import { CouponError } from './coupons/types';
 import { activeStatuses } from './status';
 
 /** Editable while the kitchen still owns the order. Same set as the live queue. */
@@ -140,7 +142,7 @@ export type EditProjection = {
 };
 
 /** Replay edits onto the original lines. Does not read or write a total from the caller. */
-export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[]): EditProjection {
+export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[], coupon?: CouponOffer | null): EditProjection {
   const lines = clone(snapshotLines);
   let orderDiscount: Discount | null = null;
   for (const edit of edits) {
@@ -177,10 +179,18 @@ export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[]):
     if (off > 0) discounts.push({ scope: 'line', lineId: line.id, amountMinor: off });
     subtotal += net;
   }
-  const totalMinor = netOf(subtotal, orderDiscount, false);
+  let totalMinor = netOf(subtotal, orderDiscount, false);
   if (orderDiscount) {
     const off = subtotal - totalMinor;
     if (off > 0) discounts.push({ scope: 'order', lineId: null, amountMinor: off });
+  }
+  if (coupon) {
+    try {
+      totalMinor = applyOrderDiscount(totalMinor, coupon).totalMinor;
+    } catch (error) {
+      if (error instanceof CouponError && error.code === 'NON_POSITIVE') throw new EditRejection('BELOW_ZERO');
+      throw error;
+    }
   }
   if (totalMinor < 0) throw new EditRejection('BELOW_ZERO');
   return { lines, totalMinor, discounts, activeCount: lines.filter((line) => !line.voided).length };

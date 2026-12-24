@@ -19,6 +19,13 @@ const COUPON_CHECKOUT_CODE = {
   EXPIRED: 'EXPIRED',
   NON_POSITIVE: 'NON_POSITIVE',
   CONFLICT: 'CONFLICT',
+  MIN_ORDER_NOT_MET: 'MIN_ORDER_NOT_MET',
+  NOT_STARTED: 'NOT_STARTED',
+  USAGE_LIMIT_REACHED: 'USAGE_LIMIT_REACHED',
+  ALREADY_USED_BY_CUSTOMER: 'ALREADY_USED_BY_CUSTOMER',
+  BRANCH_NOT_ELIGIBLE: 'BRANCH_NOT_ELIGIBLE',
+  CHANNEL_NOT_ELIGIBLE: 'CHANNEL_NOT_ELIGIBLE',
+  PAUSED: 'PAUSED',
 } as const satisfies Record<CouponErrorCode, CheckoutError['code']>;
 
 export function couponCheckoutError(error: CouponError) {
@@ -65,7 +72,9 @@ export async function quoteOrder(input: CheckoutInput, menu: MenuData, now = new
   // Load the coupon table only when a code is present. A static import would capture CMS_DATABASE_URL before tests point it at a temporary file.
   const { previewCoupon } = await import('@/ordering/coupons/repository');
   try {
-    const preview = await previewCoupon(input.couponCode, order.totalMinor, now);
+    const preview = await previewCoupon(input.couponCode, {
+      subtotalMinor: order.totalMinor, branchId: order.branchId, channel: 'online', customerPhone: input.customer.phone,
+    }, now);
     return { ...order, totalMinor: preview.totalMinor, coupon: preview.snapshot };
   } catch (error) {
     if (error instanceof CouponError) throw couponCheckoutError(error);

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CheckoutError, type CheckoutInput } from './validation';
 import { couponCheckoutError, type OrderSnapshot } from './quote';
 import type { CustomerReceiptDetails } from '../contracts';
-import { claimCouponOn } from '@/ordering/coupons/repository';
+import { claimCouponOn, releaseRedemptionStatement } from '@/ordering/coupons/repository';
 import { CouponError } from '@/ordering/coupons/types';
 import { db, initDb } from '@/cms/db';
 import type { PaymentMethod } from '@/ordering/status';
@@ -147,12 +147,18 @@ export async function persistPendingOrder(
           sql: `UPDATE coupons SET ${releaseHeld.set} WHERE ${releaseHeld.from} AND held_order_id=?`,
           args: [now, staleId],
         });
+        await tx.execute(releaseRedemptionStatement(staleId, now));
       }
     }
     const orderNumber = await nextOrderNumber(tx, snapshot.branchId, now);
     if (snapshot.coupon) {
       try {
-        await claimCouponOn(tx, snapshot.coupon.code, id, new Date(now));
+        await claimCouponOn(tx, snapshot.coupon.code, id, {
+          subtotalMinor: snapshot.lines.reduce((sum, line) => sum + line.totalMinor, 0),
+          branchId: snapshot.branchId,
+          channel: 'online',
+          customerPhone: snapshot.customer.phone,
+        }, new Date(now));
       } catch (error) {
         if (error instanceof CouponError) throw couponCheckoutError(error);
         throw error;

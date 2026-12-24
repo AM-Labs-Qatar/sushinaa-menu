@@ -24,7 +24,7 @@ test('admin opens a shift, closes it without closing the day, then closes the da
   await page.getByLabel('Counted cash in drawer (QAR)').fill('250.00');
   await page.getByRole('button', { name: 'Close shift' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Shift Closing Report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
   const receipt = page.locator('.ops-shift-receipt-paper .ticket-sheet');
   await expect(receipt).toContainText('Shift Closing Report');
   await expect(receipt).toContainText('Cashier-Out (Cash)');
@@ -39,7 +39,7 @@ test('admin opens a shift, closes it without closing the day, then closes the da
 
   await page.getByRole('button', { name: 'Close day' }).click();
   await page.getByRole('button', { name: 'Confirm close day' }).click();
-  await expect(page.getByRole('heading', { name: 'Final Day Closing Report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
   await expect(page.getByRole('heading', { name: "Today's business day is closed" })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open shift' })).toHaveCount(0);
 });
@@ -78,7 +78,7 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   await staffPage.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
   await staffPage.getByRole('button', { name: 'Close shift' }).click();
 
-  await expect(staffPage.getByRole('heading', { name: 'Shift Closing Report' })).toBeVisible();
+  await expect(staffPage.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
   await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Shift Closing Report');
   await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Total Sales (QAR)');
   await expect(staffPage.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();

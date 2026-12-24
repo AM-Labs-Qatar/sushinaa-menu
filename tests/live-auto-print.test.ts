@@ -1,26 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  autoPrintEnabled,
   autoPrintJobsFromPoll,
-  liveOrdersAutoPrintEnabled,
-  shouldRunShellAutoPrint,
   unprintedNavCount,
 } from '../src/ordering/live-auto-print';
 import { claimAndPrintStaffOrder } from '../src/ordering/staff-punch-print';
 
-test('Live Orders auto-print stays on unless this device stored false', () => {
-  assert.equal(liveOrdersAutoPrintEnabled(null), true);
-  assert.equal(liveOrdersAutoPrintEnabled('true'), true);
-  assert.equal(liveOrdersAutoPrintEnabled('false'), false);
+test('a fresh browser never auto-prints: only a stored "true" turns it on', () => {
+  assert.equal(autoPrintEnabled(null), false);
+  assert.equal(autoPrintEnabled(''), false);
+  assert.equal(autoPrintEnabled('false'), false);
+  assert.equal(autoPrintEnabled('true'), true);
 });
 
-test('shell auto-print keeps running while staff are on Staff Punch', () => {
-  assert.equal(shouldRunShellAutoPrint(true), true);
-  const jobs = autoPrintJobsFromPoll({
-    autoPrint: [{ id: 'SU-1' }],
-    amendedAutoPrint: [{ id: 'SU-2', amendedAt: '2026-10-23T12:00:00.000Z' }],
+test('Staff Punch skips the print claim on a fresh browser', async () => {
+  let calls = 0;
+  const result = await claimAndPrintStaffOrder('SU-7', {
+    storedPreference: null,
+    fetchFn: async () => { calls += 1; return new Response('{}', { status: 200 }); },
+    printFn: async () => { calls += 1; },
   });
-  assert.deepEqual(jobs.map((job) => job.key), ['auto:SU-1', 'amended:SU-2:2026-10-23T12:00:00.000Z']);
+  assert.equal(result, 'skipped');
+  assert.equal(calls, 0);
+});
+
+test('shell auto-print jobs come from the Live orders poll, narrowed to the selected branch', () => {
+  const body = {
+    autoPrint: [{ id: 'SU-1', branchId: 'down-town' }, { id: 'SU-3', branchId: 'al-thumama' }],
+    amendedAutoPrint: [{ id: 'SU-2', branchId: 'down-town', amendedAt: '2026-10-23T12:00:00.000Z' }],
+  };
+  assert.deepEqual(autoPrintJobsFromPoll(body).map((job) => job.key), ['auto:SU-1', 'auto:SU-3', 'amended:SU-2:2026-10-23T12:00:00.000Z']);
+  assert.deepEqual(autoPrintJobsFromPoll(body, 'down-town').map((job) => job.key), ['auto:SU-1', 'amended:SU-2:2026-10-23T12:00:00.000Z']);
 });
 
 test('Live Orders nav shows the unprinted count while staff are on another section', () => {

@@ -8,6 +8,7 @@ import { cloneSelection } from '@/catalog/choice-group';
 import { useLocale } from '@/i18n/locale';
 import { useNotify } from './Notices';
 import { applyEdits, editableStatuses, editPreview, editReasonLabels, editReasons, orderTotals, type EditReason, type EditPreview, type OrderTotals, type ResolvedEdit, type WorkingLine } from '@/ordering/edits';
+import { couponFromSnapshot } from '@/ordering/coupons/discount';
 import { formatMinor, signedMinorAmount } from '@/lib/money';
 import { choiceGroups, isOptionSelected, withChoice } from '@/ordering/choice-groups';
 import { defaultSelection, unitPrice } from '@/ordering/price';
@@ -254,7 +255,7 @@ function expandsFreeEntitlementFor(
           categoryNameAr: '',
           categoryOrder: 0,
         },
-      }]);
+      }], couponFromSnapshot(data.snapshot.coupon));
       return projected.totalMinor <= data.totalMinor;
     } catch {
       return true;
@@ -332,7 +333,7 @@ function EditSheet({ kind, line, dish, dishes, categories, data, totals, busy, e
   let previewError = '';
   if (edit) {
     try {
-      next = orderTotals(applyEdits(asWorking(data.currentLines), [edit]));
+      next = orderTotals(applyEdits(asWorking(data.currentLines), [edit], couponFromSnapshot(data.snapshot.coupon)));
     } catch { previewError = text('That discount is larger than the amount due.', 'هذا الخصم أكبر من المبلغ المستحق.'); }
   }
   const preview = editPreview(totals, next, { paid: Boolean(data.paidAt), owedBackMinor: data.owedBackMinor });
@@ -445,7 +446,7 @@ function ConfirmEdit({ kind, line, data, totals, busy, error, reasons, text, lan
   let next = totals;
   let rejected = false;
   try {
-    next = orderTotals(applyEdits(asWorking(data.currentLines), [kind === 'void' ? { kind: 'void', lineId: line.id } : { kind: 'compliment', lineId: line.id }]));
+    next = orderTotals(applyEdits(asWorking(data.currentLines), [kind === 'void' ? { kind: 'void', lineId: line.id } : { kind: 'compliment', lineId: line.id }], couponFromSnapshot(data.snapshot.coupon)));
   } catch { rejected = true; }
   const preview = editPreview(totals, next, { paid: Boolean(data.paidAt), owedBackMinor: data.owedBackMinor });
   const name = lang === 'ar' ? line.nameAr || line.name : line.name;

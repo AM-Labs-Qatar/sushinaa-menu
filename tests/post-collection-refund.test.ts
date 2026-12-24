@@ -223,3 +223,30 @@ test('a completed refund is included in the open shift refund totals', async () 
   assert.equal(closed.summary?.refundCount, 1);
   assert.equal(closed.summary?.refundMinor, unit);
 });
+
+test('a cash refund of an order paid in an earlier shift comes out of the current shift expected cash', async () => {
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+  await wait();
+  const first = await openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date());
+  await wait();
+  const id = await place('REF5');
+  await collect(id);
+  await wait();
+  const closedFirst = await closeShift(dtScope, first.id, { countedCashMinor: 10000 + unit }, ctx, new Date());
+  assert.equal(closedFirst.summary?.expectedCashMinor, 10000 + unit);
+  assert.equal(closedFirst.summary?.overShortMinor, 0);
+
+  await wait();
+  const second = await openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 10000 + unit }, ctx, new Date());
+  await wait();
+  installStaffCookie(ADMIN_TOKEN);
+  const refund = await statusRoute.POST(
+    post(`http://localhost/api/admin/orders/${id}/status`, { to: 'refunded', expected: 'completed', reason: 'customer_request' }),
+    { params: Promise.resolve({ id }) },
+  );
+  assert.equal(refund.status, 200, JSON.stringify(await refund.json()));
+  const closedSecond = await closeShift(dtScope, second.id, { countedCashMinor: 10000 }, ctx, new Date(Date.now() + 60_000));
+  assert.equal(closedSecond.summary?.refundMinor, unit);
+  assert.equal(closedSecond.summary?.expectedCashMinor, 10000);
+  assert.equal(closedSecond.summary?.overShortMinor, 0);
+});

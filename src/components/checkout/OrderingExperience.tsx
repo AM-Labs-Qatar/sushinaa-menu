@@ -23,6 +23,7 @@ import { CarBrandLogo } from './CarBrandPicker';
 import { carBrandName, findCarBrand } from '@/ordering/car-brands';
 import { OrderProgress, orderPhase, orderTrackingLabel } from './OrderProgress';
 import { CouponField, knownCouponMessage, type AppliedCoupon } from './CouponField';
+import { forgetRememberedCoupon, rememberCouponFromUrl } from './coupon-link';
 import {
   clearReceiptDismissed,
   isReceiptDismissed,
@@ -223,6 +224,7 @@ function Experience({
     }).catch(() => {});
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(rememberCouponFromUrl, []);
   useEffect(() => {
     if (previousStep.current !== step) heading.current?.focus();
     previousStep.current = step;
@@ -480,6 +482,7 @@ function Experience({
       const data = await res.json();
       if (!res.ok) { setError(errorMessage(data.code)); return; }
       setReceipt(data); rememberStoredOrder(data.id, data.orderNumber);
+      if (couponCode) forgetRememberedCoupon();
       const confirmedNow = data.paymentMethod === 'pay_at_pickup' || data.paymentStatus === 'paid';
       if (confirmedNow) { cart.clear(); attempt.current = null; go('receipt'); return; }
       if (data.paymentMethod === 'sadad') {
@@ -564,7 +567,7 @@ function Experience({
       {editable ? <div className="line-qty"><button type="button" className="qty-btn" onClick={() => cart.dec(line.key)} aria-label={t.fewerOf(line.displayName)}>−</button><span className="qty-num">{line.qty}</span><button type="button" className="qty-btn" onClick={() => cart.inc(line.key)} disabled={line.qty >= 20} aria-label={t.moreOf(line.displayName)}>+</button></div> : <span className="ticket-static-qty" dir="ltr" aria-label={text(`Quantity ${line.qty}`, `الكمية ${line.qty}`)}><span className="qty-times" aria-hidden="true">×</span>{line.qty}</span>}
       <p className="line-total">{ticketMoney(line.lineTotal)}</p>
     </li>)}</ul>
-    <CouponField subtotalMinor={subtotalMinor} applied={couponQuote} text={text} onApplied={setAppliedCoupon} onPending={setCouponPending} onRemove={() => setAppliedCoupon(null)} />
+    <CouponField subtotalMinor={subtotalMinor} branchId={branchId} phone={customer.phone} applied={couponQuote} text={text} onApplied={setAppliedCoupon} onPending={setCouponPending} onRemove={() => setAppliedCoupon(null)} />
     {couponQuote && <p className="order-discount ticket-coupon-discount"><span>{text('Discounts', 'الخصومات')}</span><span dir="ltr">−{money(couponQuote.discountMinor)}</span></p>}
     <div className="ticket-sum"><span>{t.total}</span><strong>{couponQuote ? money(couponQuote.totalMinor) : serverMinor != null ? money(serverMinor) : ticketMoney(cart.totalQar)}</strong></div>
   </section>; }
