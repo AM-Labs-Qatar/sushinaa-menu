@@ -13,7 +13,7 @@ test('a shared ?coupon= link is remembered and auto-applies on the ticket', asyn
   const headers = await signIn(page, baseURL!);
   const created = await page.request.post('/api/admin/coupons', {
     headers,
-    data: { code: 'LINK10', kind: 'percent', value: '10', usageMode: 'multi', expiresAt: null },
+    data: { code: 'LINK10', kind: 'percent', value: '10', usageMode: 'multi', expiresAt: '2027-06-01T00:00:00.000Z' },
   });
   expect([201, 409]).toContain(created.status());
 
@@ -54,7 +54,7 @@ test('admin coupons list shows multi-use badges and the create summary', async (
   const headers = await signIn(page, baseURL!);
   expect([201, 409]).toContain((await page.request.post('/api/admin/coupons', {
     headers,
-    data: { code: 'LISTVIEW', kind: 'amount', value: '5', usageMode: 'multi', expiresAt: null },
+    data: { code: 'LISTVIEW', kind: 'amount', value: '5', usageMode: 'multi', expiresAt: '2027-06-01T00:00:00.000Z' },
   })).status());
 
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -74,10 +74,14 @@ test('admin coupons list shows multi-use badges and the create summary', async (
   await page.getByLabel('Percent off').fill('15');
   await expect(page.locator('.coupons-summary')).toContainText('15% off');
   await expect(page.locator('.coupons-summary')).toContainText('Single-use');
-  await expect(page.locator('.coupons-summary')).toContainText('Once');
+  await expect(page.locator('.coupons-summary')).toContainText('One redemption');
+  await expect(page.getByRole('group', { name: 'Branches' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Every branch' })).toBeChecked();
+  await expect(page.getByLabel('Date (Qatar)')).toBeVisible();
   await page.getByRole('radio', { name: 'Multi-use' }).click();
   await expect(page.locator('.coupons-summary')).toContainText('Multi-use');
   await expect(page.locator('.coupons-summary')).toContainText('Unlimited');
+  await expect(page.getByText('One redemption per customer phone')).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.setViewportSize({ width: 390, height: 844 });

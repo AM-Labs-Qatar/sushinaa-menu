@@ -296,16 +296,22 @@ test('create can save a single-use coupon or a multi-use coupon', async () => {
   assert.equal(singleRow.expiresAt, LATER);
   assert.equal(singleRow.maxUses, null);
 
+  const unbounded = await listRoute.POST(post('http://localhost/api/admin/coupons', {
+    code: 'no-end', kind: 'amount', value: '8', usageMode: 'multi',
+  }));
+  assert.equal(unbounded.status, 400);
+  assert.deepEqual(await unbounded.json(), { code: 'EXPIRES_REQUIRED' });
+
   const multi = await listRoute.POST(post('http://localhost/api/admin/coupons', {
     code: 'many-times', kind: 'amount', value: '8', usageMode: 'multi',
-    maxUses: 12, onePerCustomer: true, expiresAt: null,
+    maxUses: 12, onePerCustomer: true, expiresAt: LATER,
   }));
   assert.equal(multi.status, 201);
   const multiRow = await multi.json() as Coupon;
   assert.equal(multiRow.code, 'MANYTIMES');
   assert.equal(multiRow.usageMode, 'multi');
   assert.equal(multiRow.status, 'available');
-  assert.equal(multiRow.expiresAt, null);
+  assert.equal(multiRow.expiresAt, LATER);
   assert.equal(multiRow.maxUses, 12);
   assert.equal(multiRow.onePerCustomer, true);
 
@@ -320,13 +326,13 @@ test('an admin can create a multi-use code, pause it, edit its rules, and resume
   const created = await listRoute.POST(post('http://localhost/api/admin/coupons', {
     code: 'summer-sale', kind: 'percent', value: '20', usageMode: 'multi',
     maxUses: 50, onePerCustomer: true, minOrder: '40', maxDiscount: '15',
-    branchIds: ['down-town'], channels: 'online', expiresAt: null,
+    branchIds: ['down-town'], channels: 'online', expiresAt: LATER,
   }));
   assert.equal(created.status, 201);
   const row = await created.json() as Coupon;
   assert.equal(row.code, 'SUMMERSALE');
   assert.equal(row.usageMode, 'multi');
-  assert.equal(row.expiresAt, null);
+  assert.equal(row.expiresAt, LATER);
   assert.equal(row.maxUses, 50);
   assert.equal(row.minOrderMinor, 4000);
   assert.equal(row.maxDiscountMinor, 1500);

@@ -237,7 +237,7 @@ export async function createCoupon(input: CreateCouponInput, now = new Date()): 
     startsAt: input.startsAt ?? null,
     expiresAt: input.expiresAt,
   });
-  if (rules.usageMode === 'single' && !rules.expiresAt) throw new CouponError('EXPIRES_REQUIRED');
+  if (!rules.expiresAt) throw new CouponError('EXPIRES_REQUIRED');
   const at = now.toISOString();
   const id = randomUUID();
   try {
@@ -266,7 +266,7 @@ export async function editCoupon(id: string, edit: CouponEdit, now = new Date())
     if (current.status === 'disabled') throw new CouponError('CONFLICT');
     const rules = checkedRules({ ...current, ...edit });
     if (rules.maxDiscountMinor !== null && current.kind !== 'percent') throw new CouponError('INVALID_VALUE');
-    if (rules.usageMode === 'single' && !rules.expiresAt) throw new CouponError('EXPIRES_REQUIRED');
+    if (!rules.expiresAt) throw new CouponError('EXPIRES_REQUIRED');
     const updated = (await tx.execute({
       sql: `UPDATE coupons SET usage_mode=?, max_uses=?, one_per_customer=?, min_order_minor=?, max_discount_minor=?,
         branch_ids_json=?, channels=?, starts_at=?, expires_at=?, updated_at=?
