@@ -49,8 +49,7 @@ function PayRow({ label, cashierOut, overShort }: { label: string; cashierOut: s
 
 /**
  * 80mm thermal Cashier-Out Report. Layout follows the restaurant's printed
- * close-shift slip. Amounts come from recorded tenders; pay types the app
- * does not record stay on the slip at 0.00.
+ * close-shift slip. Rows are the cash movements and tenders the app records.
  */
 export function CashierOutReport({
   shift,
@@ -72,6 +71,8 @@ export function CashierOutReport({
   const branchPhone = branch ? nationalPhone(branch.phone) : '';
   const zero = receiptAmount(0);
   const cardOverShort = summary.cardOverShortMinor != null ? receiptAmount(summary.cardOverShortMinor) : zero;
+  const cashOut = summary.countedCashMinor != null ? receiptAmount(summary.countedCashMinor) : '-';
+  const cashOverShort = summary.overShortMinor != null ? receiptAmount(summary.overShortMinor) : '-';
 
   return (
     <ThermalPaper embedded={embedded}>
@@ -100,24 +101,10 @@ export function CashierOutReport({
       <Row label="- Total Cash Sales" value={receiptAmount(summary.cashMinor)} />
       <Row label="- Cash Payment In" value={receiptAmount(summary.payInMinor ?? 0)} />
       <Row label="- Cash Payment Out" value={receiptAmount(summary.payOutMinor ?? 0)} />
-      <Row label="- Vendor Payment" value={zero} />
-      <Row label="- Vendor Payment (Cash)" value={zero} />
-      <Row label="- Charity Amount" value={zero} />
-      <Row label="- Total Cash Collections" value={zero} />
-      <Row label="- Staff Bank In Amount" value={zero} />
-      <Row label="- Staff Bank Out Amount" value={zero} />
-      <Row label="- Sales Commission Payments (Cash)" value={zero} />
       <Row label="- Safe Drop" value={receiptAmount(summary.safeDropMinor ?? 0)} />
       <Row label="- Total Cash In Register" value={receiptAmount(summary.expectedCashMinor)} />
-      <Row
-        label="- Cashier-Out (Cash)"
-        value={summary.countedCashMinor != null ? receiptAmount(summary.countedCashMinor) : '-'}
-      />
-      <Row
-        label="- Cash Over/Short"
-        value={summary.overShortMinor != null ? receiptAmount(summary.overShortMinor) : '-'}
-      />
-      <Row label="- Delivery Cash Short" value={zero} />
+      <Row label="- Cashier-Out (Cash)" value={cashOut} />
+      <Row label="- Cash Over/Short" value={cashOverShort} />
       <Row label="- Cashier-Out (Card)" value={receiptAmount(summary.cardMinor)} />
       <Row label="- Card Over/Short" value={cardOverShort} />
       <hr className="thermal-rule" />
@@ -128,17 +115,11 @@ export function CashierOutReport({
         <span>Over Short</span>
       </div>
       <hr className="thermal-rule" />
-      <PayRow label="Visa" cashierOut={zero} overShort={zero} />
-      <PayRow label="Master Card" cashierOut={zero} overShort={zero} />
-      <PayRow label="American Express" cashierOut={zero} overShort={zero} />
+      <PayRow label="Cash" cashierOut={cashOut} overShort={cashOverShort} />
       <PayRow label="Card" cashierOut={receiptAmount(summary.cardMinor)} overShort={cardOverShort} />
       <PayRow label="Sadad App" cashierOut={receiptAmount(summary.sadadPosMinor ?? 0)} overShort={zero} />
       <PayRow label="Website (Sadad)" cashierOut={receiptAmount(summary.sadadMinor)} overShort={zero} />
       <PayRow label="Pay at pickup" cashierOut={receiptAmount(summary.payAtPickupMinor)} overShort={zero} />
-      <PayRow label="Snoonu" cashierOut={zero} overShort={zero} />
-      <PayRow label="Talabat Application" cashierOut={zero} overShort={zero} />
-      <Row label="- Cashier-Out (Service Provider)" value={zero} />
-      <Row label="- Service Provider Over/Short" value={zero} />
       {exceedsVarianceAlert(summary.overShortMinor, summary.cardOverShortMinor, summary.varianceAlertMinor) && (
         <p className="thermal-note">Over threshold</p>
       )}

@@ -51,8 +51,15 @@ test('admin opens a shift, closes it without closing the day, then closes the da
   await expect(receipt).toContainText('Cashier-Out (Cash)');
   await expect(receipt).toContainText('Pay Type');
   await expect(receipt).toContainText('Sadad App');
-  await expect(receipt).toContainText('Snoonu');
-  await expect(receipt).toContainText('Talabat Application');
+  await expect(receipt).toContainText('Website (Sadad)');
+  await expect(receipt).toContainText('Pay at pickup');
+  await expect(receipt).not.toContainText('Snoonu');
+  await expect(receipt).not.toContainText('Talabat');
+  await expect(receipt).not.toContainText('Visa');
+  await expect(receipt).not.toContainText('Master Card');
+  await expect(receipt).not.toContainText('American Express');
+  await expect(receipt).not.toContainText('Service Provider');
+  await expect(receipt).not.toContainText('Vendor Payment');
   await expect(page.getByRole('button', { name: 'Print receipt' })).toBeVisible();
 
   await expect(page.getByRole('heading', { name: "Today's business day is closed" })).toHaveCount(0);
