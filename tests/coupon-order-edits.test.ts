@@ -74,7 +74,7 @@ async function redemption(orderId: string) {
 }
 
 test('a percent coupon without a cap is recomputed after a quantity edit', async () => {
-  await coupons.createCoupon({ code: 'EDITPCT', kind: 'percent', value: 10, expiresAt: null, usageMode: 'multi' }, at);
+  await coupons.createCoupon({ code: 'EDITPCT', kind: 'percent', value: 10, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi' }, at);
   const order = await punch('EDITPCT', 'Q20001');
   const first = applyOrderDiscount(unit, { kind: 'percent', value: 10 });
   assert.equal(order.totalMinor, first.totalMinor);
@@ -91,7 +91,7 @@ test('a percent coupon without a cap is recomputed after a quantity edit', async
 test('a capped percent coupon stays at the cap after the order grows', async () => {
   const cap = Math.max(1, Math.floor(unit / 20));
   await coupons.createCoupon({
-    code: 'EDITCAP', kind: 'percent', value: 50, expiresAt: null, usageMode: 'multi', maxDiscountMinor: cap,
+    code: 'EDITCAP', kind: 'percent', value: 50, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi', maxDiscountMinor: cap,
   }, at);
   const order = await punch('EDITCAP', 'Q20002');
   assert.equal(order.totalMinor, unit - cap);
@@ -105,7 +105,7 @@ test('a capped percent coupon stays at the cap after the order grows', async () 
 });
 
 test('a fixed amount coupon keeps its discount after an item is added', async () => {
-  await coupons.createCoupon({ code: 'EDITFIX', kind: 'amount', value: 100, expiresAt: null, usageMode: 'multi' }, at);
+  await coupons.createCoupon({ code: 'EDITFIX', kind: 'amount', value: 100, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi' }, at);
   const order = await punch('EDITFIX', 'Q20003');
   assert.equal(order.totalMinor, unit - 100);
   await edits.applyOrderEdit(admin, order.id, {

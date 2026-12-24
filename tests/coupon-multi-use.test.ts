@@ -26,7 +26,7 @@ function codeOf(error: unknown) {
 function multi(code: string, rules: Omit<Parameters<typeof coupons.createCoupon>[0], 'code' | 'kind' | 'value' | 'expiresAt'> & {
   kind?: 'percent' | 'amount'; value?: number; expiresAt?: string | null;
 } = {}) {
-  return coupons.createCoupon({ kind: 'percent', value: 10, expiresAt: null, usageMode: 'multi', ...rules, code }, NOW);
+  return coupons.createCoupon({ kind: 'percent', value: 10, expiresAt: '2032-01-01T00:00:00.000Z', usageMode: 'multi', ...rules, code }, NOW);
 }
 
 async function usesOf(code: string) {
@@ -108,9 +108,13 @@ test('a shared link carries a normalised code', () => {
   assert.equal(couponFromSearch('?other=1'), null);
 });
 
-test('an unlimited multi-use code with no end date serves many orders and counts each use', async () => {
+test('create refuses a missing end date, and an unlimited multi-use code still serves many orders until that end', async () => {
+  await assert.rejects(
+    coupons.createCoupon({ code: 'NOEND', kind: 'percent', value: 10, usageMode: 'multi', expiresAt: null }, NOW),
+    (error) => codeOf(error) === 'EXPIRES_REQUIRED',
+  );
   const created = await multi('EVERYONE');
-  assert.equal(created.expiresAt, null);
+  assert.equal(created.expiresAt, '2032-01-01T00:00:00.000Z');
   assert.equal(created.maxUses, null);
   for (const orderId of ['ever-1', 'ever-2', 'ever-3']) {
     const held = await coupons.claimCoupon('every-one', orderId, ORDER, NOW);
@@ -225,7 +229,7 @@ test('pause and resume, safe edits, and the list totals', async () => {
     [edited.kind, edited.value, edited.code, edited.usesCount, edited.maxUses, edited.minOrderMinor, edited.maxDiscountMinor, edited.branchIds, edited.channels, edited.onePerCustomer, edited.expiresAt],
     ['percent', 10, 'PAUSEME', 1, 10, 2000, 700, ['down-town'], 'online', true, '2027-01-01T00:00:00.000Z'],
   );
-  assert.equal((await coupons.editCoupon(created.id, { expiresAt: null }, NOW)).expiresAt, null);
+  await assert.rejects(coupons.editCoupon(created.id, { expiresAt: null }, NOW), (error) => codeOf(error) === 'EXPIRES_REQUIRED');
   const amount = await multi('FLATFIVE', { kind: 'amount', value: 500 });
   await assert.rejects(coupons.editCoupon(amount.id, { maxDiscountMinor: 100 }, NOW), (error) => codeOf(error) === 'INVALID_VALUE');
 

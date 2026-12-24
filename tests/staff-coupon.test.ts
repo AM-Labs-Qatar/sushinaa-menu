@@ -207,7 +207,7 @@ test('same idempotency key and coupon replays the original order; a different co
 
 test('staff punch accepts a multi-use POS code twice and honours one use per phone', async () => {
   await coupons.createCoupon({
-    code: 'POSMANY', kind: 'amount', value: 100, expiresAt: null, usageMode: 'multi', channels: 'pos', onePerCustomer: true,
+    code: 'POSMANY', kind: 'amount', value: 100, expiresAt: '2027-12-01T00:00:00.000Z', usageMode: 'multi', channels: 'pos', onePerCustomer: true,
   });
   const first = await punch('Q10008', 'POSMANY', randomUUID().replace(/-/g, ''), '55551234');
   assert.equal(first.response.status, 201, JSON.stringify(first.body));
@@ -217,7 +217,7 @@ test('staff punch accepts a multi-use POS code twice and honours one use per pho
   const other = await punch('Q10010', 'POSMANY', randomUUID().replace(/-/g, ''), '66661234');
   assert.equal(other.response.status, 201, JSON.stringify(other.body));
   const online = await coupons.createCoupon({
-    code: 'WEBONLY', kind: 'amount', value: 100, expiresAt: null, usageMode: 'multi', channels: 'online',
+    code: 'WEBONLY', kind: 'amount', value: 100, expiresAt: '2027-12-01T00:00:00.000Z', usageMode: 'multi', channels: 'online',
   });
   const blocked = await punch('Q10011', online.code);
   assert.equal(blocked.response.status, 409);
