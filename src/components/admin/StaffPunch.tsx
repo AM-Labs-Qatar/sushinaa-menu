@@ -21,6 +21,7 @@ import {
   rehydratePunchLines,
   writeStaffPunchCart,
 } from '@/ordering/staff-punch-cart';
+import { isSimplePunchDish } from '@/ordering/staff-punch-simple';
 
 const AUTO_PRINT = 'sushinaa-auto-print';
 
@@ -70,6 +71,7 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [categoryId, setCategoryId] = useState('');
   const [lines, setLines] = useState<PunchLine[]>([]);
   const [pick, setPick] = useState<Dish | null>(null);
+  const [editKey, setEditKey] = useState<string | null>(null);
   const [units, setUnits] = useState<Selection[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [activeUnit, setActiveUnit] = useState(0);
@@ -86,6 +88,7 @@ export function StaffPunch({ menu, branchId }: Props) {
   /** One key per punch attempt — renew only after success or when the cart body changes. */
   const attempt = useRef<PunchAttempt | null>(null);
   const skipCartSave = useRef(true);
+  const lineSeq = useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -174,11 +177,59 @@ export function StaffPunch({ menu, branchId }: Props) {
   function openDish(dish: Dish) {
     const seed = defaultSelection(dish);
     setPlaced(null);
+    setEditKey(null);
     setPick(dish);
     setUnits([seed]);
     setNotes(['']);
     setActiveUnit(0);
     setError('');
+  }
+
+  function punchDish(dish: Dish) {
+    if (!isSimplePunchDish(dish)) {
+      openDish(dish);
+      return;
+    }
+    const selection = defaultSelection(dish);
+    const unitMinor = Math.round(unitPrice(dish, selection) * 100);
+    const bucket = `${serializeSelection(selection)}|`;
+    setPlaced(null);
+    setError('');
+    setLines((prev) => {
+      const match = prev.find((line) => line.dish.id === dish.id && `${serializeSelection(line.selection)}|${line.note}` === bucket);
+      if (match) {
+        return prev.map((line) => line.key === match.key ? { ...line, quantity: Math.min(20, line.quantity + 1) } : line);
+      }
+      return [...prev, {
+        key: `${dish.id}-${++lineSeq.current}`,
+        dish,
+        selection,
+        quantity: 1,
+        note: '',
+        unitMinor,
+      }];
+    });
+    clearAppliedCoupon();
+  }
+
+  function editLine(line: PunchLine) {
+    setPlaced(null);
+    setEditKey(line.key);
+    setPick(line.dish);
+    setUnits(Array.from({ length: line.quantity }, () => cloneSel(line.selection)));
+    setNotes(Array.from({ length: line.quantity }, () => line.note));
+    setActiveUnit(0);
+    setError('');
+  }
+
+  function bumpLine(key: string, delta: number) {
+    setLines((prev) => prev.flatMap((line) => {
+      if (line.key !== key) return [line];
+      const quantity = line.quantity + delta;
+      if (quantity < 1) return [];
+      return [{ ...line, quantity: Math.min(20, quantity) }];
+    }));
+    clearAppliedCoupon();
   }
 
   function changeQty(next: number) {
@@ -204,7 +255,7 @@ export function StaffPunch({ menu, branchId }: Props) {
       setError(text('Choose the required options for each item.', 'اختر الخيارات المطلوبة لكل قطعة.'));
       return;
     }
-    const stamp = Date.now();
+    const stamp = ++lineSeq.current;
     const merged = new Map<string, PunchLine>();
     units.forEach((selection, index) => {
       const note = (notes[index] ?? '').trim();
@@ -223,8 +274,12 @@ export function StaffPunch({ menu, branchId }: Props) {
         });
       }
     });
-    setLines((prev) => [...prev, ...merged.values()]);
+    setLines((prev) => {
+      const kept = editKey ? prev.filter((line) => line.key !== editKey) : prev;
+      return [...kept, ...merged.values()];
+    });
     setPick(null);
+    setEditKey(null);
     clearAppliedCoupon();
   }
 
@@ -415,7 +470,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         {filtered.map((dish) => {
           const name = ar ? dish.nameAr || dish.name : dish.name;
           const price = formatMinor(Math.round(unitPrice(dish, defaultSelection(dish)) * 100), lang);
-          return <button key={dish.id} type="button" className="staff-punch-dish" disabled={busy} onClick={() => openDish(dish)}>
+          return <button key={dish.id} type="button" className="staff-punch-dish" disabled={busy} onClick={() => punchDish(dish)}>
             <span className="staff-punch-dish-name">{name}</span>
             <span className="staff-punch-dish-price" dir="ltr">{price}</span>
           </button>;
@@ -429,14 +484,18 @@ export function StaffPunch({ menu, branchId }: Props) {
           {lines.map((line) => {
             const choices = selectionLabel(line.dish, line.selection, lang, t);
             return <li key={line.key}>
-              <div>
-                <strong>{line.quantity} × {ar ? line.dish.nameAr || line.dish.name : line.dish.name}</strong>
+              <button type="button" className="staff-punch-line-edit" disabled={busy} onClick={() => editLine(line)}>
+                <strong>{ar ? line.dish.nameAr || line.dish.name : line.dish.name}</strong>
                 {choices && <small>{choices}</small>}
                 {line.note && <small>{line.note}</small>}
-              </div>
+              </button>
               <div className="staff-punch-line-actions">
                 <span dir="ltr">{formatMinor(line.unitMinor * line.quantity, lang)}</span>
-                <button type="button" disabled={busy} onClick={() => { setLines((prev) => prev.filter((row) => row.key !== line.key)); clearAppliedCoupon(); }}>{text('Remove', 'حذف')}</button>
+                <div className="staff-punch-stepper">
+                  <button type="button" disabled={busy} onClick={() => bumpLine(line.key, -1)} aria-label={text('Decrease', 'إنقاص')}>−</button>
+                  <span>{line.quantity}</span>
+                  <button type="button" disabled={busy || line.quantity >= 20} onClick={() => bumpLine(line.key, 1)} aria-label={text('Increase', 'زيادة')}>+</button>
+                </div>
               </div>
             </li>;
           })}
@@ -553,7 +612,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             <h3>{ar ? pick.nameAr || pick.name : pick.name}</h3>
             <p className="staff-punch-sheet-price" dir="ltr">{formatMinor(sheetTotal, lang)}</p>
           </div>
-          <button type="button" onClick={() => setPick(null)}>{text('Close', 'إغلاق')}</button>
+          <button type="button" onClick={() => { setPick(null); setEditKey(null); }}>{text('Close', 'إغلاق')}</button>
         </header>
 
         {units.length > 1 && (
@@ -626,7 +685,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             <button type="button" onClick={() => changeQty(units.length + 1)} aria-label={text('Increase', 'زيادة')}>+</button>
           </div>
           <button type="button" className="primary" disabled={!sheetReady} onClick={addLine}>
-            {text('Add', 'إضافة')} · <span dir="ltr">{formatMinor(sheetTotal, lang)}</span>
+            {editKey ? text('Save', 'حفظ') : text('Add', 'إضافة')} · <span dir="ltr">{formatMinor(sheetTotal, lang)}</span>
           </button>
         </div>
       </div>

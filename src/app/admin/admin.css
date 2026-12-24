@@ -1172,6 +1172,8 @@
 .staff-punch-lines li { display: flex; justify-content: space-between; gap: var(--space-8); align-items: start; padding-bottom: var(--space-8); border-bottom: 1px solid var(--admin-c-eee7db); }
 .staff-punch-lines small { display: block; color: var(--color-c-6b6258); }
 .staff-punch-line-actions { display: grid; gap: var(--space-4); justify-items: end; }
+.staff-punch-line-edit { display: grid; gap: 2px; padding: 0; border: 0; background: transparent; text-align: start; color: inherit; }
+.staff-punch-lines .staff-punch-stepper button { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
 .staff-punch-empty { color: var(--color-c-6b6258); border: 0 !important; }
 .staff-punch-totals { display: grid; gap: var(--space-4); }
 .staff-punch-subtotal { display: flex; justify-content: space-between; font-size: var(--text-13); color: var(--color-c-6b6258); font-variant-numeric: tabular-nums; }
