@@ -68,6 +68,8 @@ export type ShiftSummary = {
   sadadOrders: ShiftSadadOrder[];
   refundCount: number;
   refundMinor: number;
+  crossShiftCashRefundMinor: number;
+  cashBackRefundMinor: number;
   totalSalesMinor: number;
   openingFloatMinor: number;
   expectedCashMinor: number;
@@ -228,6 +230,8 @@ export function normalizeShiftSummary(raw: unknown): ShiftSummary {
     sadadOrders: Array.isArray(row.sadadOrders) ? row.sadadOrders : [],
     refundCount: finiteMinor(row.refundCount),
     refundMinor: finiteMinor(row.refundMinor),
+    crossShiftCashRefundMinor: finiteMinor(row.crossShiftCashRefundMinor),
+    cashBackRefundMinor: finiteMinor(row.cashBackRefundMinor),
     totalSalesMinor: finiteMinor(row.totalSalesMinor),
     openingFloatMinor: finiteMinor(row.openingFloatMinor),
     expectedCashMinor: finiteMinor(row.expectedCashMinor),
@@ -325,6 +329,7 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
  *   reference and excluded from expected cash.
  * - Expected cash = opening float + cash tenders - cash handed back this shift
  *   for orders paid before it opened (their cash sits in an earlier drawer)
+ *   - settled cash-back adjustments returned this shift
  *   + pay-ins - pay-outs - safe drops.
  * - Over / short = counted cash - expected cash.
  */
@@ -338,6 +343,7 @@ export function computeShiftSummary(input: {
   tenders: readonly ShiftTenderFact[];
   refunds?: readonly { totalMinor: number }[];
   crossShiftCashRefundMinor?: number;
+  cashBackRefundMinor?: number;
   cashMovements?: readonly ShiftCashMovementLine[];
   varianceAlertMinor?: number;
 }): ShiftSummary {
@@ -412,7 +418,9 @@ export function computeShiftSummary(input: {
   });
   const drawerCash = drawerCashMinor(tenderBreakdown);
 
-  const expectedCashMinor = input.openingFloatMinor + drawerCash - finiteMinor(input.crossShiftCashRefundMinor)
+  const crossShiftCashRefundMinor = finiteMinor(input.crossShiftCashRefundMinor);
+  const cashBackRefundMinor = finiteMinor(input.cashBackRefundMinor);
+  const expectedCashMinor = input.openingFloatMinor + drawerCash - crossShiftCashRefundMinor - cashBackRefundMinor
     + payInMinor - payOutMinor - safeDropMinor;
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
   const countedCardMinor = input.countedCardMinor == null ? null : input.countedCardMinor;
@@ -432,6 +440,8 @@ export function computeShiftSummary(input: {
     sadadOrders,
     refundCount: refunds.length,
     refundMinor,
+    crossShiftCashRefundMinor,
+    cashBackRefundMinor,
     totalSalesMinor,
     openingFloatMinor: input.openingFloatMinor,
     expectedCashMinor,

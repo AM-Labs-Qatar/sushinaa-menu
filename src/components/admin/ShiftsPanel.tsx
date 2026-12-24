@@ -8,6 +8,7 @@ import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { denominationTotalMinor, exceedsVarianceAlert, parseShiftMoneyMinor } from '@/ordering/shift-math';
 import { formatOrderNumber } from '@/ordering/order-number';
+import { staffLabels, staffStatus, statuses, type OrderStatus } from '@/ordering/status';
 import type { ShiftCashMovementLine } from '@/ordering/shift-math';
 import type { BusinessDayClose, OpenOrdersResult, ShiftRecord, ShiftState, TodayShiftRow, XReport } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
@@ -20,6 +21,7 @@ import {
 } from './DenominationCounter';
 import { useNotify } from './Notices';
 import { printThermalHtml } from './print-ticket';
+import { SupervisorPinPrompt } from './SupervisorPinPrompt';
 
 type ShiftApiResponse = ShiftState & {
   history?: ShiftRecord[];
@@ -27,6 +29,13 @@ type ShiftApiResponse = ShiftState & {
   dayHistory?: BusinessDayClose[];
   settings?: { varianceAlertMinor: number; ownerEmails: string[] };
 };
+
+function orderStatusLabel(status: string, lang: 'en' | 'ar'): string {
+  if ((statuses as readonly string[]).includes(status)) {
+    return staffLabels[staffStatus(status as OrderStatus)][lang];
+  }
+  return status;
+}
 
 function formatMajorInput(minor: number | null): string {
   if (minor == null) return '0.00';
@@ -118,8 +127,8 @@ function XReportStage({
   const [printing, setPrinting] = useState(false);
   const banner = 'X-report (mid-shift, not closed)';
   const money = (minor: number) => formatMinor(minor, lang);
-  const branchName = configuredBranches(branches).find((branch) => branch.slug === report.branchId)?.name
-    ?? report.branchId;
+  const branchMatch = configuredBranches(branches).find((branch) => branch.slug === report.branchId);
+  const branchName = branchMatch ? (lang === 'ar' ? branchMatch.nameAr : branchMatch.name) : report.branchId;
   const summary = report.daySummary;
   const live = report.liveShift;
   const liveSummary = live?.summary ?? null;
@@ -359,6 +368,13 @@ export function ShiftsPanel({
   const [movementKind, setMovementKind] = useState<'pay_in' | 'pay_out' | 'safe_drop'>('pay_in');
   const [movementAmount, setMovementAmount] = useState('');
   const [movementReason, setMovementReason] = useState('');
+  const [voidingId, setVoidingId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [pendingApproval, setPendingApproval] = useState<
+    | { kind: 'record'; payload: { kind: 'pay_in' | 'pay_out' | 'safe_drop'; amountMinor: number; reason: string } }
+    | { kind: 'void'; movementId: string; reason: string }
+    | null
+  >(null);
   const [openOrders, setOpenOrders] = useState<OpenOrdersResult | null>(null);
   const [showOpenOrders, setShowOpenOrders] = useState(false);
   const [confirmOpenOrders, setConfirmOpenOrders] = useState(false);
@@ -537,25 +553,21 @@ export function ShiftsPanel({
     }
   }
 
-  async function handleRecordMovement(event: FormEvent) {
-    event.preventDefault();
+  async function submitRecordMovement(
+    payload: { kind: 'pay_in' | 'pay_out' | 'safe_drop'; amountMinor: number; reason: string },
+    approvalToken?: string,
+  ) {
     if (busy || !data?.openShift) return;
-    const amountMinor = parseShiftMoneyMinor(movementAmount);
-    if (amountMinor == null || amountMinor <= 0) {
-      setError('INVALID_MOVEMENT');
-      return;
-    }
-    if (!movementReason.trim()) {
-      setError('INVALID_MOVEMENT');
-      return;
-    }
     setBusy(true);
     setError('');
     try {
       const res = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: movementKind, amountMinor, reason: movementReason.trim() }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(approvalToken ? { 'x-supervisor-approval': approvalToken } : {}),
+        },
+        body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({})) as { code?: string };
       if (!res.ok) throw new Error(body.code || 'MOVEMENT_FAILED');
@@ -572,18 +584,44 @@ export function ShiftsPanel({
     }
   }
 
-  async function handleVoidMovement(movementId: string) {
+  async function handleRecordMovement(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !data?.openShift) return;
+    const amountMinor = parseShiftMoneyMinor(movementAmount);
+    if (amountMinor == null || amountMinor <= 0) {
+      setError('INVALID_MOVEMENT');
+      return;
+    }
+    const reason = movementReason.trim();
+    if (!reason) {
+      setError('INVALID_MOVEMENT');
+      return;
+    }
+    const payload = { kind: movementKind, amountMinor, reason };
+    if (role === 'branch_staff' && movementKind !== 'pay_in') {
+      setPendingApproval({ kind: 'record', payload });
+      return;
+    }
+    await submitRecordMovement(payload);
+  }
+
+  async function submitVoidMovement(movementId: string, reason: string, approvalToken?: string) {
     if (busy || !data?.openShift) return;
     setBusy(true);
     setError('');
     try {
       const res = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements/${movementId}/void`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(approvalToken ? { 'x-supervisor-approval': approvalToken } : {}),
+        },
+        body: JSON.stringify({ reason }),
       });
       const body = await res.json().catch(() => ({})) as { code?: string };
       if (!res.ok) throw new Error(body.code || 'MOVEMENT_FAILED');
+      setVoidingId(null);
+      setVoidReason('');
       const listed = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, { cache: 'no-store' });
       const listedBody = await listed.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[] };
       setMovements(listedBody.movements ?? []);
@@ -593,6 +631,20 @@ export function ShiftsPanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleConfirmVoidMovement(movementId: string) {
+    if (busy || !data?.openShift) return;
+    const reason = voidReason.trim();
+    if (!reason) {
+      setError('VOID_REASON_REQUIRED');
+      return;
+    }
+    if (role === 'branch_staff') {
+      setPendingApproval({ kind: 'void', movementId, reason });
+      return;
+    }
+    await submitVoidMovement(movementId, reason);
   }
 
   async function handleSaveSettings(event: FormEvent) {
@@ -614,6 +666,9 @@ export function ShiftsPanel({
       });
       const body = await res.json().catch(() => ({})) as { code?: string };
       if (!res.ok) throw new Error(body.code || 'SETTINGS_FAILED');
+      setData((prev) => (prev ? { ...prev, settings: { varianceAlertMinor, ownerEmails } } : prev));
+      setVarianceInput(formatMajorInput(varianceAlertMinor));
+      setOwnerEmailsInput(ownerEmails.join(', '));
       notify({ tone: 'ok', text: text('Shift settings saved', 'تم حفظ إعدادات الوردية') });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'SETTINGS_FAILED');
@@ -694,6 +749,9 @@ export function ShiftsPanel({
     if (error === 'INVALID_COUNTED') return text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.');
     if (error === 'INVALID_CARD') return text('Enter a valid card terminal total, or leave it blank.', 'أدخل إجمالي جهاز البطاقة بشكل صحيح، أو اتركه فارغاً.');
     if (error === 'INVALID_MOVEMENT') return text('Enter a cash movement amount and a reason.', 'أدخل مبلغ حركة النقد والسبب.');
+    if (error === 'VOID_REASON_REQUIRED') return text('Enter a reason to void this cash movement.', 'أدخل سبباً لإلغاء حركة النقد هذه.');
+    if (error === 'APPROVAL_REQUIRED') return text('Supervisor PIN approval is required for this cash movement.', 'موافقة رمز المشرف مطلوبة لحركة النقد هذه.');
+    if (error === 'APPROVAL_INVALID') return text('Supervisor approval expired or is invalid. Try again.', 'انتهت صلاحية موافقة المشرف أو غير صالحة. حاول مجدداً.');
     if (error === 'INVALID_VARIANCE') return text('Enter a valid variance alert threshold.', 'أدخل حد تنبيه فرق صحيح.');
     if (error === 'SHIFT_ALREADY_OPEN') return text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.');
     if (error === 'DAY_ALREADY_CLOSED' || error === 'SHIFT_ALREADY_CLOSED_TODAY') {
@@ -925,7 +983,7 @@ export function ShiftsPanel({
                   {openOrders.orders.map((order) => (
                     <li key={order.id}>
                       <span>#{formatOrderNumber(order.orderNumber)}</span>
-                      <span>{order.status}</span>
+                      <span>{orderStatusLabel(order.status, lang)}</span>
                       <span>{order.unpaid ? text('Unpaid', 'غير مدفوع') : text('Paid', 'مدفوع')}</span>
                       <span dir="ltr">{formatMinor(order.totalMinor, lang)}</span>
                     </li>
@@ -1030,11 +1088,43 @@ export function ShiftsPanel({
                   <span>{movement.reason}</span>
                   <span>{movement.createdBy}</span>
                   <span>{formatQatarDateTime(movement.createdAt)}</span>
-                  {!movement.voidedAt && (
-                    <button type="button" className="ops-quiet-button" disabled={busy} onClick={() => void handleVoidMovement(movement.id)}>
+                  {!movement.voidedAt && (voidingId === movement.id ? (
+                    <>
+                      <input
+                        aria-label={text('Void reason', 'سبب الإلغاء')}
+                        placeholder={text('Void reason', 'سبب الإلغاء')}
+                        maxLength={200}
+                        value={voidReason}
+                        disabled={busy}
+                        onChange={(e) => setVoidReason(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="ops-quiet-button"
+                        disabled={busy || !voidReason.trim()}
+                        onClick={() => void handleConfirmVoidMovement(movement.id)}
+                      >
+                        {text('Confirm void', 'تأكيد الإلغاء')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ops-quiet-button"
+                        disabled={busy}
+                        onClick={() => { setVoidingId(null); setVoidReason(''); setError(''); }}
+                      >
+                        {text('Cancel', 'تراجع')}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ops-quiet-button"
+                      disabled={busy}
+                      onClick={() => { setVoidingId(movement.id); setVoidReason(''); setError(''); }}
+                    >
                       {text('Void', 'إلغاء')}
                     </button>
-                  )}
+                  ))}
                 </li>
               ))}
             </ul>
@@ -1184,7 +1274,7 @@ export function ShiftsPanel({
                     {openOrders.orders.map((order) => (
                       <li key={order.id}>
                         <span>#{formatOrderNumber(order.orderNumber)}</span>
-                        <span>{order.status}</span>
+                        <span>{orderStatusLabel(order.status, lang)}</span>
                         <span>{order.unpaid ? text('Unpaid', 'غير مدفوع') : text('Paid', 'مدفوع')}</span>
                         <span dir="ltr">{formatMinor(order.totalMinor, lang)}</span>
                       </li>
@@ -1354,6 +1444,29 @@ export function ShiftsPanel({
         </section>
       )}
         </section>
+      )}
+      {pendingApproval && (
+        <SupervisorPinPrompt
+          branchId={activeBranch}
+          action="cash_movement"
+          title={
+            pendingApproval.kind === 'void'
+              ? text('Approve cash movement void', 'الموافقة على إلغاء حركة النقد')
+              : pendingApproval.payload.kind === 'safe_drop'
+                ? text('Approve safe drop', 'الموافقة على إيداع الخزنة')
+                : text('Approve pay out', 'الموافقة على الصرف')
+          }
+          onApproved={({ token }) => {
+            const action = pendingApproval;
+            setPendingApproval(null);
+            if (action.kind === 'record') {
+              void submitRecordMovement(action.payload, token);
+            } else {
+              void submitVoidMovement(action.movementId, action.reason, token);
+            }
+          }}
+          onClose={() => setPendingApproval(null)}
+        />
       )}
     </section>
   );

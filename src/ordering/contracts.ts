@@ -137,6 +137,9 @@ export const cashMovementBody = z.object({
   amountMinor: z.number().int().positive().max(100_000_000),
   reason: z.string().trim().min(1).max(200),
 }).strict();
+export const voidCashMovementBody = z.object({
+  reason: z.string().trim().min(1).max(200),
+}).strict();
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

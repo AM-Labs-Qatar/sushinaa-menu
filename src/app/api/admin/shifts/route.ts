@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const staff = await requireStaff(request, 'orders');
-    const ctx = auditContext(request, staff.username);
+    const ctx = auditContext(request, staff.cashier ?? staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT', 429);
     const input = openShiftBody.parse(await jsonBody(request));
     return reply(await openShift(staff.branchScope, input, ctx), 201);

@@ -19,7 +19,7 @@ export async function GET() {
 export async function PUT(request: Request) {
   try {
     const staff = await requireStaff(request, 'orders');
-    const ctx = auditContext(request, staff.username);
+    const ctx = auditContext(request, staff.cashier ?? staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT', 429);
     const input = posShiftSettingsBody.parse(await jsonBody(request));
     return reply(await updatePosShiftSettings(staff.role, input, ctx));

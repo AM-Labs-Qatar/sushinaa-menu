@@ -70,9 +70,12 @@ export function CashierOutReport({
   const branchName = branch?.name ?? shift.branchId;
   const branchPhone = branch ? nationalPhone(branch.phone) : '';
   const zero = receiptAmount(0);
-  const cardOverShort = summary.cardOverShortMinor != null ? receiptAmount(summary.cardOverShortMinor) : zero;
+  const cardOut = summary.countedCardMinor != null ? receiptAmount(summary.countedCardMinor) : '-';
+  const cardOverShort = summary.cardOverShortMinor != null ? receiptAmount(summary.cardOverShortMinor) : '-';
   const cashOut = summary.countedCashMinor != null ? receiptAmount(summary.countedCashMinor) : '-';
   const cashOverShort = summary.overShortMinor != null ? receiptAmount(summary.overShortMinor) : '-';
+  const crossShiftCashRefund = summary.crossShiftCashRefundMinor ?? 0;
+  const cashBackRefund = summary.cashBackRefundMinor ?? 0;
 
   return (
     <ThermalPaper embedded={embedded}>
@@ -98,10 +101,16 @@ export function CashierOutReport({
       <Row label="- Cash Payment In" value={receiptAmount(summary.payInMinor ?? 0)} />
       <Row label="- Cash Payment Out" value={receiptAmount(summary.payOutMinor ?? 0)} />
       <Row label="- Safe Drop" value={receiptAmount(summary.safeDropMinor ?? 0)} />
+      {crossShiftCashRefund > 0 && (
+        <Row label="- Prior Shift Cash Refunds" value={receiptAmount(crossShiftCashRefund)} />
+      )}
+      {cashBackRefund > 0 && (
+        <Row label="- Cash Back Adjustments" value={receiptAmount(cashBackRefund)} />
+      )}
       <Row label="- Total Cash In Register" value={receiptAmount(summary.expectedCashMinor)} />
       <Row label="- Cashier-Out (Cash)" value={cashOut} />
       <Row label="- Cash Over/Short" value={cashOverShort} />
-      <Row label="- Cashier-Out (Card)" value={receiptAmount(summary.cardMinor)} />
+      <Row label="- Cashier-Out (Card)" value={cardOut} />
       <Row label="- Card Over/Short" value={cardOverShort} />
       <hr className="thermal-rule" />
 
@@ -112,7 +121,7 @@ export function CashierOutReport({
       </div>
       <hr className="thermal-rule" />
       <PayRow label="Cash" cashierOut={cashOut} overShort={cashOverShort} />
-      <PayRow label="Card" cashierOut={receiptAmount(summary.cardMinor)} overShort={cardOverShort} />
+      <PayRow label="Card" cashierOut={cardOut} overShort={cardOverShort} />
       <PayRow label="Sadad" cashierOut={receiptAmount((summary.sadadPosMinor ?? 0) + summary.sadadMinor)} overShort={zero} />
       <PayRow label="Pay at pickup" cashierOut={receiptAmount(summary.payAtPickupMinor)} overShort={zero} />
       {exceedsVarianceAlert(summary.overShortMinor, summary.cardOverShortMinor, summary.varianceAlertMinor) && (
