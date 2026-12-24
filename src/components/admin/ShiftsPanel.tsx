@@ -58,7 +58,7 @@ function ShiftReceiptStage({
     if (!sheet || printing) return;
     setPrinting(true);
     try {
-      await printThermalHtml(sheet.outerHTML, 'Shift closing report');
+      await printThermalHtml(sheet.outerHTML, 'Cashier-out report');
     } catch {
       onPrintError();
     } finally {
@@ -69,7 +69,7 @@ function ShiftReceiptStage({
   return (
     <div className="ops-panel ops-shift-receipt-stage">
       <div className="ops-shift-receipt-head">
-        <h2>{text('Shift closing report', 'تقرير إغلاق الوردية')}</h2>
+        <h2>{text('Cashier-out report', 'تقرير إخراج الصندوق')}</h2>
         <div className="ops-shift-actions">
           <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
             {text('Print receipt', 'طباعة الإيصال')}

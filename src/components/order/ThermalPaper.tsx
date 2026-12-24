@@ -51,6 +51,15 @@ const sheetCss = `
 .thermal-barcode { display: block; width: 64mm; height: 12mm; margin: 2mm auto 0; }
 .thermal-reference { text-align: center; font-size: 9pt; letter-spacing: .5pt; }
 .ticket-sheet .ticket-banner { text-align: center; font-weight: 700; margin: 0 0 2mm; }
+.cashier-out-slip { font-size: 9pt; line-height: 1.25; }
+.cashier-out-slip .thermal-row { gap: 2mm; }
+.cashier-out-slip .thermal-brand h1 { font-size: 14pt; }
+.cashier-out-section { margin: 0 0 1mm; font-weight: 700; }
+.cashier-out-id > :last-child { font-size: 7.5pt; white-space: nowrap; overflow-wrap: normal; }
+.cashier-out-pay { display: grid; grid-template-columns: minmax(0, 1fr) 22mm 18mm; column-gap: 2mm; align-items: baseline; font-size: 8.5pt; }
+.cashier-out-pay > :first-child { white-space: nowrap; }
+.cashier-out-pay > :nth-child(2), .cashier-out-pay > :nth-child(3) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cashier-out-pay-head { font-weight: 700; margin-bottom: 0.5mm; }
 .ticket-sheet .ticket-changes { border: 1px dashed currentColor; padding: 1.5mm 2mm; margin: 0 0 2.5mm; font-size: 9pt; }
 .ticket-sheet .ticket-changes-title { font-weight: 700; margin: 0 0 1mm; text-transform: uppercase; letter-spacing: 0.04em; }
 .ticket-sheet .ticket-changes ul { margin: 0; padding-inline-start: 4mm; list-style: disc; }

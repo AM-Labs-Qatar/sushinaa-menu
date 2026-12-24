@@ -1,46 +1,63 @@
 import { BRANCHES, configuredBranches } from '@/branches/branches';
 import { minorAmount } from '@/lib/money';
-import { formatOrderNumber } from '@/ordering/order-number';
-import { exceedsVarianceAlert, QAR_DENOMINATIONS, type DenominationBreakdown } from '@/ordering/shift-math';
+import { exceedsVarianceAlert } from '@/ordering/shift-math';
 import type { ShiftRecord } from '@/ordering/shifts';
-import { qatarTime, receiptBranchPhone } from '@/ordering/ticket';
-import { ThermalBrand, ThermalPaper } from './ThermalPaper';
+import { nationalPhone } from '@/ordering/checkout/validation';
+import { ThermalPaper } from './ThermalPaper';
 
-function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+function receiptAmount(minor: number): string {
+  const raw = minorAmount(minor);
+  const negative = raw.startsWith('-');
+  const [whole, fraction] = (negative ? raw.slice(1) : raw).split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${negative ? '-' : ''}${grouped}.${fraction}`;
+}
+
+function cashierOutTime(iso: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Qatar',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h12',
+  }).formatToParts(new Date(iso));
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('month')}/${pick('day')}/${pick('year')} ${pick('hour')}:${pick('minute')}:${pick('second')} ${pick('dayPeriod')}`;
+}
+
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className={`thermal-row${bold ? ' thermal-total' : ''}`}>
+    <div className="thermal-row">
       <span>{label}</span>
       <span>{value}</span>
     </div>
   );
 }
 
-function DenominationRows({ breakdown }: { breakdown: DenominationBreakdown }) {
+function PayRow({ label, cashierOut, overShort }: { label: string; cashierOut: string; overShort: string }) {
   return (
-    <>
-      {QAR_DENOMINATIONS.map((face) => (
-        breakdown[`${face}`] > 0 ? (
-          <Row
-            key={face}
-            label={`  QAR ${face} x ${breakdown[`${face}`]}`}
-            value={minorAmount(breakdown[`${face}`] * face * 100)}
-          />
-        ) : null
-      ))}
-    </>
+    <div className="cashier-out-pay">
+      <span>{label}</span>
+      <span>{cashierOut}</span>
+      <span>{overShort}</span>
+    </div>
   );
 }
 
 /**
- * 80mm thermal Cashier-Out Report matching the restaurant's printed shift
- * receipt format. Reuses ThermalPaper and ThermalBrand (logo, branch, phone).
+ * 80mm thermal Cashier-Out Report. Layout follows the restaurant's printed
+ * close-shift slip. Amounts come from recorded tenders; pay types the app
+ * does not record stay on the slip at 0.00.
  */
 export function CashierOutReport({
   shift,
-  logo,
+  logo = '/brand/logo.svg',
   branches,
   embedded = false,
-  banner = 'Shift Closing Report',
+  banner = 'Cashier-Out Report',
 }: {
   shift: ShiftRecord;
   logo?: string;
@@ -52,78 +69,81 @@ export function CashierOutReport({
   if (!summary) return null;
   const branch = (branches ? configuredBranches(branches) : BRANCHES).find((b) => b.slug === shift.branchId);
   const branchName = branch?.name ?? shift.branchId;
-  const branchPhone = receiptBranchPhone(shift.branchId, branches) ?? undefined;
+  const branchPhone = branch ? nationalPhone(branch.phone) : '';
+  const zero = receiptAmount(0);
+  const cardOverShort = summary.cardOverShortMinor != null ? receiptAmount(summary.cardOverShortMinor) : zero;
 
   return (
     <ThermalPaper embedded={embedded}>
-      <ThermalBrand branchName={branchName} branchPhone={branchPhone} logo={logo} />
+      <div className="cashier-out-slip">
+      <header className="thermal-brand">
+        {/* Native img is intentional: the print frame waits for its decode before printing. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="thermal-logo" src={logo} alt="Sushinaa" width="144" height="138" />
+        <h1>Sushinaa Restaurant</h1>
+        <p className="thermal-branch">{branchName}</p>
+        {branchPhone ? <p className="thermal-branch">{branchPhone}</p> : null}
+      </header>
       <p className="ticket-banner">{banner}</p>
       <hr className="thermal-rule" />
       <Row label="Cashier:" value={shift.closedBy ?? shift.openedBy} />
-      <Row label="Business Date:" value={shift.businessDate} />
-      <Row label="Open Time:" value={qatarTime(shift.openedAt)} />
-      {shift.closedAt && <Row label="Close Time:" value={qatarTime(shift.closedAt)} />}
-      <Row label="Orders:" value={String(summary.orderCount)} />
+      <div className="thermal-row cashier-out-id">
+        <span>POS/ID:</span>
+        <span>{shift.id}</span>
+      </div>
+      <Row label="Sign In Time:" value={cashierOutTime(shift.openedAt)} />
+      <Row label="Sign Out Time:" value={shift.closedAt ? cashierOutTime(shift.closedAt) : '-'} />
       <hr className="thermal-rule" />
 
-      <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>A. Cash In/Out</p>
-      <Row label="- Beginning Balance" value={minorAmount(summary.openingFloatMinor)} />
-      {summary.openingFloatDenominations && <DenominationRows breakdown={summary.openingFloatDenominations} />}
-      <Row label="- Total Cash Sales" value={minorAmount(summary.cashMinor)} />
-      <Row label="- Pay In" value={minorAmount(summary.payInMinor ?? 0)} />
-      <Row label="- Pay Out" value={minorAmount(summary.payOutMinor ?? 0)} />
-      <Row label="- Safe Drop" value={minorAmount(summary.safeDropMinor ?? 0)} />
-      {(summary.cashMovements ?? []).map((movement) => (
-        <Row
-          key={movement.id}
-          label={`  ${movement.kind === 'pay_in' ? 'Pay in' : movement.kind === 'pay_out' ? 'Pay out' : 'Safe drop'}${movement.voidedAt ? ' (voided)' : ''}: ${movement.reason}`}
-          value={minorAmount(movement.amountMinor)}
-        />
-      ))}
-      <Row label="- Total Cash In Register" value={minorAmount(summary.expectedCashMinor)} bold />
-      <hr className="thermal-rule" />
+      <p className="cashier-out-section">A. Cash In/Out</p>
+      <Row label="- Beginning Balance" value={receiptAmount(summary.openingFloatMinor)} />
+      <Row label="- Total Cash Sales" value={receiptAmount(summary.cashMinor)} />
+      <Row label="- Cash Payment In" value={receiptAmount(summary.payInMinor ?? 0)} />
+      <Row label="- Cash Payment Out" value={receiptAmount(summary.payOutMinor ?? 0)} />
+      <Row label="- Vendor Payment" value={zero} />
+      <Row label="- Vendor Payment (Cash)" value={zero} />
+      <Row label="- Charity Amount" value={zero} />
+      <Row label="- Total Cash Collections" value={zero} />
+      <Row label="- Staff Bank In Amount" value={zero} />
+      <Row label="- Staff Bank Out Amount" value={zero} />
+      <Row label="- Sales Commission Payments (Cash)" value={zero} />
+      <Row label="- Safe Drop" value={receiptAmount(summary.safeDropMinor ?? 0)} />
+      <Row label="- Total Cash In Register" value={receiptAmount(summary.expectedCashMinor)} />
       <Row
         label="- Cashier-Out (Cash)"
-        value={summary.countedCashMinor != null ? minorAmount(summary.countedCashMinor) : '-'}
+        value={summary.countedCashMinor != null ? receiptAmount(summary.countedCashMinor) : '-'}
       />
-      {summary.countedDenominations && <DenominationRows breakdown={summary.countedDenominations} />}
       <Row
         label="- Cash Over/Short"
-        value={summary.overShortMinor != null ? minorAmount(summary.overShortMinor) : '-'}
+        value={summary.overShortMinor != null ? receiptAmount(summary.overShortMinor) : '-'}
       />
-      <Row label="- Cashier-Out (Card)" value={minorAmount(summary.cardMinor)} />
-      {summary.countedCardMinor != null && (
-        <>
-          <Row label="- Card Terminal Count" value={minorAmount(summary.countedCardMinor)} />
-          <Row
-            label="- Card Over/Short"
-            value={summary.cardOverShortMinor != null ? minorAmount(summary.cardOverShortMinor) : '0.00'}
-          />
-        </>
-      )}
-      <Row label="- Cashier-Out (Sadad)" value={minorAmount(summary.sadadPosMinor ?? 0)} />
-      {summary.payAtPickupCount > 0 && (
-        <Row label={`- Pay at Pickup (${summary.payAtPickupCount})`} value={minorAmount(summary.payAtPickupMinor)} />
-      )}
-      <Row label={`- Refunds (${summary.refundCount ?? 0})`} value={minorAmount(summary.refundMinor ?? 0)} />
+      <Row label="- Delivery Cash Short" value={zero} />
+      <Row label="- Cashier-Out (Card)" value={receiptAmount(summary.cardMinor)} />
+      <Row label="- Card Over/Short" value={cardOverShort} />
       <hr className="thermal-rule" />
 
-      <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>Website Orders (Sadad)</p>
-      <Row label={`- Sadad Website (${summary.sadadOrderCount})`} value={minorAmount(summary.sadadMinor)} />
-      {summary.sadadOrders.map((item) => (
-        <Row
-          key={item.orderId}
-          label={`  #${formatOrderNumber(item.orderNumber)}${item.reference ? ` (${item.reference})` : ''}`}
-          value={minorAmount(item.totalMinor)}
-        />
-      ))}
+      <div className="cashier-out-pay cashier-out-pay-head">
+        <span>Pay Type</span>
+        <span>Cashier-Out</span>
+        <span>Over Short</span>
+      </div>
       <hr className="thermal-rule" />
-
-      <Row label="Total Sales (QAR)" value={minorAmount(summary.totalSalesMinor)} bold />
+      <PayRow label="Visa" cashierOut={zero} overShort={zero} />
+      <PayRow label="Master Card" cashierOut={zero} overShort={zero} />
+      <PayRow label="American Express" cashierOut={zero} overShort={zero} />
+      <PayRow label="Card" cashierOut={receiptAmount(summary.cardMinor)} overShort={cardOverShort} />
+      <PayRow label="Sadad App" cashierOut={receiptAmount(summary.sadadPosMinor ?? 0)} overShort={zero} />
+      <PayRow label="Website (Sadad)" cashierOut={receiptAmount(summary.sadadMinor)} overShort={zero} />
+      <PayRow label="Pay at pickup" cashierOut={receiptAmount(summary.payAtPickupMinor)} overShort={zero} />
+      <PayRow label="Snoonu" cashierOut={zero} overShort={zero} />
+      <PayRow label="Talabat Application" cashierOut={zero} overShort={zero} />
+      <Row label="- Cashier-Out (Service Provider)" value={zero} />
+      <Row label="- Service Provider Over/Short" value={zero} />
       {exceedsVarianceAlert(summary.overShortMinor, summary.cardOverShortMinor, summary.varianceAlertMinor) && (
         <p className="thermal-note">Over threshold</p>
       )}
       {shift.closeNote && <p className="thermal-note">Note: {shift.closeNote}</p>}
+      </div>
     </ThermalPaper>
   );
 }

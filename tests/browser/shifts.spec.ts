@@ -41,12 +41,18 @@ test('admin opens a shift, closes it without closing the day, then closes the da
   await page.getByLabel('Card terminal total (optional)').fill('0.00');
   await page.getByRole('button', { name: 'Close shift' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
   const receipt = page.locator('.ops-shift-receipt-paper .ticket-sheet');
-  await expect(receipt).toContainText('Shift Closing Report');
+  await expect(receipt).toContainText('Cashier-Out Report');
+  await expect(receipt).toContainText('POS/ID:');
+  await expect(receipt).toContainText('Sign In Time:');
+  await expect(receipt).toContainText('Sign Out Time:');
+  await expect(receipt).toContainText('A. Cash In/Out');
   await expect(receipt).toContainText('Cashier-Out (Cash)');
-  await expect(receipt).toContainText('Website Orders (Sadad)');
-  await expect(receipt).toContainText('Total Sales (QAR)');
+  await expect(receipt).toContainText('Pay Type');
+  await expect(receipt).toContainText('Sadad App');
+  await expect(receipt).toContainText('Snoonu');
+  await expect(receipt).toContainText('Talabat Application');
   await expect(page.getByRole('button', { name: 'Print receipt' })).toBeVisible();
 
   await expect(page.getByRole('heading', { name: "Today's business day is closed" })).toHaveCount(0);
@@ -96,9 +102,9 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   await staffPage.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
   await staffPage.getByRole('button', { name: 'Close shift' }).click();
 
-  await expect(staffPage.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
-  await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Shift Closing Report');
-  await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Total Sales (QAR)');
+  await expect(staffPage.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
+  await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Cashier-Out Report');
+  await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Pay Type');
   await expect(staffPage.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
   await expect(staffPage.getByRole('heading', { name: 'Close business day' })).toHaveCount(0);
   await expect(staffPage.getByRole('heading', { name: 'Closed shifts' })).toHaveCount(0);
@@ -133,10 +139,12 @@ test('denomination counter and total override work on open and close, including 
   await page.getByLabel('Card terminal total (optional)').fill('12.00');
   await page.getByRole('button', { name: 'Close shift' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
   const receipt = page.locator('.ops-shift-receipt-paper .ticket-sheet');
-  await expect(receipt).toContainText('Card Terminal Count');
-  await expect(receipt).toContainText('QAR 200 x 1');
+  await expect(receipt).toContainText('Cashier-Out (Cash)');
+  await expect(receipt).toContainText('250.00');
+  await expect(receipt).toContainText('Card Over/Short');
+  await expect(receipt).toContainText('12.00');
 });
 
 test('cashier can record and void a cash movement while the shift is open', async ({ page, baseURL }) => {
@@ -215,7 +223,7 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
   await page.getByRole('button', { name: 'Enter total instead' }).click();
   await page.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
   await page.getByRole('button', { name: 'Close shift' }).click();
-  await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
 
   await page.getByRole('button', { name: 'Close day' }).click();
