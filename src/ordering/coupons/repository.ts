@@ -374,6 +374,7 @@ export async function previewCoupon(code: string, order: CouponOrder, now = new 
     kind: valid.coupon.kind,
     value: valid.coupon.value,
     discountMinor: valid.discountMinor,
+    ...(valid.coupon.maxDiscountMinor != null ? { maxDiscountMinor: valid.coupon.maxDiscountMinor } : {}),
   };
   return { ...valid, snapshot };
 }

@@ -93,6 +93,7 @@ export type CouponSnapshot = {
   kind: CouponKind;
   value: number;
   discountMinor: number;
+  maxDiscountMinor?: number | null;
 };
 
 export type CreateCouponInput = {

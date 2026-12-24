@@ -26,3 +26,20 @@ export function applyOrderDiscount(subtotalMinor: number, offer: CouponOffer) {
   if (discountMinor <= 0 || totalMinor <= 0) throw new CouponError('NON_POSITIVE');
   return { discountMinor, totalMinor };
 }
+
+/** Offer stored on an order snapshot, or null when the order has no usable coupon. */
+export function couponFromSnapshot(raw: unknown): CouponOffer | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as { kind?: unknown; value?: unknown; maxDiscountMinor?: unknown };
+  if ((row.kind !== 'percent' && row.kind !== 'amount') || typeof row.value !== 'number') return null;
+  const cap = row.maxDiscountMinor;
+  try {
+    return couponOffer({
+      kind: row.kind,
+      value: row.value,
+      maxDiscountMinor: typeof cap === 'number' ? cap : null,
+    });
+  } catch {
+    return null;
+  }
+}
