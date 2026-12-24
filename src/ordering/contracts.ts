@@ -98,21 +98,48 @@ export type VerifySupervisorPinInput = z.infer<typeof verifySupervisorPinBody>;
 
 // Cashier open/close of day shifts.
 export const shiftId = z.string().regex(/^SH-[0-9a-f-]{36}$/);
+const denominationQty = z.number().int().min(0).max(1_000_000);
+export const denominationBreakdownBody = z.object({
+  '500': denominationQty.optional(),
+  '200': denominationQty.optional(),
+  '100': denominationQty.optional(),
+  '50': denominationQty.optional(),
+  '10': denominationQty.optional(),
+  '5': denominationQty.optional(),
+  '1': denominationQty.optional(),
+}).strict();
 export const shiftsQuery = z.object({
   branch: branchId.optional(),
 }).strict();
 export const openShiftBody = z.object({
   branchId: branchId,
   openingFloatMinor: z.number().int().min(0).max(100_000_000),
+  openingFloatDenominations: denominationBreakdownBody.optional(),
 }).strict();
 export const closeShiftBody = z.object({
   countedCashMinor: z.number().int().min(0).max(100_000_000),
+  countedDenominations: denominationBreakdownBody.optional(),
+  countedCardMinor: z.number().int().min(0).max(100_000_000).optional(),
   note: z.string().trim().max(300).optional(),
 }).strict();
 export const closeBusinessDayBody = z.object({
   branchId: branchId,
 }).strict();
 export const businessDayId = z.string().regex(/^BD-[0-9a-f-]{36}$/);
+export const cashMovementId = z.string().regex(/^CM-[0-9a-f-]{36}$/);
+export const cashMovementKinds = ['pay_in', 'pay_out', 'safe_drop'] as const;
+export const posShiftSettingsBody = z.object({
+  varianceAlertMinor: z.number().int().min(0).max(100_000_000),
+  ownerEmails: z.array(z.string().trim().email().max(120)).max(10),
+}).strict();
+export const cashMovementBody = z.object({
+  kind: z.enum(cashMovementKinds),
+  amountMinor: z.number().int().positive().max(100_000_000),
+  reason: z.string().trim().min(1).max(200),
+}).strict();
+export const voidCashMovementBody = z.object({
+  reason: z.string().trim().min(1).max(200),
+}).strict();
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

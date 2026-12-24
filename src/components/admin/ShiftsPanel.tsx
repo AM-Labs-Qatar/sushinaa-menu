@@ -6,14 +6,36 @@ import type { Role } from '@/cms/permissions';
 import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
-import { parseShiftMoneyMinor } from '@/ordering/shift-math';
-import type { BusinessDayClose, ShiftRecord, ShiftState } from '@/ordering/shifts';
+import { denominationTotalMinor, exceedsVarianceAlert, parseShiftMoneyMinor } from '@/ordering/shift-math';
+import { formatOrderNumber } from '@/ordering/order-number';
+import { staffLabels, staffStatus, statuses, type OrderStatus } from '@/ordering/status';
+import type { ShiftCashMovementLine } from '@/ordering/shift-math';
+import type { BusinessDayClose, OpenOrdersResult, ShiftRecord, ShiftState, TodayShiftRow, XReport } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
 import { DayClosingReport } from '@/components/order/DayClosingReport';
+import {
+  DenominationCounter,
+  breakdownFromQuantities,
+  quantitiesFromBreakdown,
+  type CountMode,
+} from './DenominationCounter';
 import { useNotify } from './Notices';
 import { printThermalHtml } from './print-ticket';
+import { SupervisorPinPrompt } from './SupervisorPinPrompt';
 
-type ShiftApiResponse = ShiftState & { history?: ShiftRecord[] };
+type ShiftApiResponse = ShiftState & {
+  history?: ShiftRecord[];
+  todayShifts?: TodayShiftRow[];
+  dayHistory?: BusinessDayClose[];
+  settings?: { varianceAlertMinor: number; ownerEmails: string[] };
+};
+
+function orderStatusLabel(status: string, lang: 'en' | 'ar'): string {
+  if ((statuses as readonly string[]).includes(status)) {
+    return staffLabels[staffStatus(status as OrderStatus)][lang];
+  }
+  return status;
+}
 
 function formatMajorInput(minor: number | null): string {
   if (minor == null) return '0.00';
@@ -45,7 +67,7 @@ function ShiftReceiptStage({
     if (!sheet || printing) return;
     setPrinting(true);
     try {
-      await printThermalHtml(sheet.outerHTML, 'Shift closing report');
+      await printThermalHtml(sheet.outerHTML, 'Cashier-out report');
     } catch {
       onPrintError();
     } finally {
@@ -56,7 +78,7 @@ function ShiftReceiptStage({
   return (
     <div className="ops-panel ops-shift-receipt-stage">
       <div className="ops-shift-receipt-head">
-        <h2>{text('Shift closing report', 'تقرير إغلاق الوردية')}</h2>
+        <h2>{text('Cashier-out report', 'تقرير إخراج الصندوق')}</h2>
         <div className="ops-shift-actions">
           <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
             {text('Print receipt', 'طباعة الإيصال')}
@@ -68,6 +90,186 @@ function ShiftReceiptStage({
       </div>
       <div className="ops-shift-receipt-paper" ref={paperRef}>
         <CashierOutReport shift={shift} logo={logo} branches={branches} embedded />
+      </div>
+    </div>
+  );
+}
+
+function XReportRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="ops-x-report-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function XReportStage({
+  report,
+  logo,
+  branches,
+  lang,
+  closeLabel,
+  onClose,
+  onPrintError,
+  text,
+}: {
+  report: XReport;
+  logo?: string;
+  branches: Parameters<typeof configuredBranches>[0];
+  lang: 'en' | 'ar';
+  closeLabel: string;
+  onClose: () => void;
+  onPrintError: () => void;
+  text: (en: string, ar: string) => string;
+}) {
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
+  const banner = 'X-report (mid-shift, not closed)';
+  const money = (minor: number) => formatMinor(minor, lang);
+  const branchMatch = configuredBranches(branches).find((branch) => branch.slug === report.branchId);
+  const branchName = branchMatch ? (lang === 'ar' ? branchMatch.nameAr : branchMatch.name) : report.branchId;
+  const summary = report.daySummary;
+  const live = report.liveShift;
+  const liveSummary = live?.summary ?? null;
+  const previewDay: BusinessDayClose = {
+    id: 'BD-00000000-0000-0000-0000-000000000000',
+    branchId: report.branchId,
+    businessDate: report.businessDate,
+    closedAt: report.generatedAt,
+    closedBy: live?.openedBy ?? report.closedShifts.at(-1)?.closedBy ?? '',
+    summary,
+    emailStatus: null,
+    emailDetail: null,
+  };
+
+  async function handlePrint() {
+    const sheets = paperRef.current?.querySelectorAll('.ticket-sheet');
+    if (!sheets?.length || printing) return;
+    setPrinting(true);
+    try {
+      await printThermalHtml([...sheets].map((sheet) => sheet.outerHTML).join(''), 'X-report');
+    } catch {
+      onPrintError();
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  return (
+    <div className="ops-panel ops-shift-receipt-stage ops-x-report-stage">
+      <div className="ops-shift-receipt-head">
+        <h2>{text('X-report (mid-shift, not closed)', 'تقرير س (أثناء الوردية، غير مغلق)')}</h2>
+        <div className="ops-shift-actions">
+          <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
+            {text('Print', 'طباعة')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {closeLabel}
+          </button>
+        </div>
+      </div>
+      <article className="ops-x-report">
+        <p className="ops-x-report-kicker">{text('Today so far. This does not close the shift or the business day.', 'اليوم حتى الآن. هذا لا يغلق الوردية ولا يوم العمل.')}</p>
+        <p className="ops-x-report-meta">
+          <span>{branchName}</span>
+          <span>{formatQatarDateTime(report.generatedAt)}</span>
+        </p>
+
+        <section className="ops-x-report-block">
+          <h3>{text('Day totals', 'إجمالي اليوم')}</h3>
+          <XReportRow label={text('Orders', 'الطلبات')} value={String(summary.orderCount)} />
+          <XReportRow label={text('Cash sales', 'مبيعات النقد')} value={money(summary.cashMinor)} />
+          <XReportRow label={text('Card sales', 'مبيعات البطاقة')} value={money(summary.cardMinor)} />
+          <XReportRow label={text('Sadad POS', 'سداد نقطة البيع')} value={money(summary.sadadPosMinor)} />
+          <XReportRow label={text('Website (Sadad)', 'الموقع (سداد)')} value={money(summary.sadadMinor)} />
+          {summary.payAtPickupMinor > 0 && (
+            <XReportRow label={text('Pay at pickup', 'الدفع عند الاستلام')} value={money(summary.payAtPickupMinor)} />
+          )}
+          <XReportRow
+            label={text(`Refunds (${summary.refundCount})`, `المبالغ المستردة (${summary.refundCount})`)}
+            value={money(summary.refundMinor)}
+          />
+          <XReportRow label={text('Pay in', 'إيداع')} value={money(summary.payInMinor)} />
+          <XReportRow label={text('Pay out', 'صرف')} value={money(summary.payOutMinor)} />
+          <XReportRow label={text('Safe drop', 'إيداع الخزنة')} value={money(summary.safeDropMinor)} />
+          <div className="ops-x-report-row is-total">
+            <span>{text('Total sales', 'إجمالي المبيعات')}</span>
+            <strong>{money(summary.totalSalesMinor)}</strong>
+          </div>
+        </section>
+
+        {live && liveSummary && (
+          <section className="ops-x-report-block">
+            <h3>{text('Open shift', 'الوردية المفتوحة')}</h3>
+            <p className="ops-shift-meta-row">
+              <span>{live.openedBy}</span>
+              <span>{text('Opened', 'فُتحت')} {formatQatarDateTime(live.openedAt)}</span>
+            </p>
+            <XReportRow label={text('Opening float', 'الرصيد الافتتاحي')} value={money(liveSummary.openingFloatMinor)} />
+            <XReportRow label={text('Cash sales', 'مبيعات النقد')} value={money(liveSummary.cashMinor)} />
+            <XReportRow label={text('Expected cash', 'النقد المتوقع')} value={money(liveSummary.expectedCashMinor)} />
+            <XReportRow label={text('Card sales', 'مبيعات البطاقة')} value={money(liveSummary.cardMinor)} />
+            <XReportRow label={text('Orders', 'الطلبات')} value={String(liveSummary.orderCount)} />
+            <div className="ops-x-report-row is-total">
+              <span>{text('Shift sales', 'مبيعات الوردية')}</span>
+              <strong>{money(liveSummary.totalSalesMinor)}</strong>
+            </div>
+          </section>
+        )}
+
+        <section className="ops-x-report-block">
+          <h3>{text('Closed shifts', 'الورديات المغلقة')}</h3>
+          {report.closedShifts.length === 0 ? (
+            <p className="ops-inline-message">{text('No shifts closed yet today.', 'لا توجد ورديات مغلقة اليوم بعد.')}</p>
+          ) : (
+            <div className="ops-shift-table-wrap">
+              <table className="ops-shift-table">
+                <thead>
+                  <tr>
+                    <th>{text('Cashier', 'الكاشير')}</th>
+                    <th>{text('Closed', 'أُغلقت')}</th>
+                    <th>{text('Cash', 'نقد')}</th>
+                    <th>{text('Card', 'بطاقة')}</th>
+                    <th>{text('Over/short', 'زيادة/نقص')}</th>
+                    <th>{text('Sales', 'المبيعات')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.closedShifts.map((shift) => (
+                    <tr key={shift.id}>
+                      <td>{shift.closedBy ?? shift.openedBy}</td>
+                      <td>{shift.closedAt ? formatQatarDateTime(shift.closedAt) : '—'}</td>
+                      <td>{shift.summary ? money(shift.summary.cashMinor) : '—'}</td>
+                      <td>{shift.summary ? money(shift.summary.cardMinor) : '—'}</td>
+                      <td>{shift.summary?.overShortMinor != null ? money(shift.summary.overShortMinor) : '—'}</td>
+                      <td>{shift.summary ? money(shift.summary.totalSalesMinor) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </article>
+      <div className="ops-x-report-print" ref={paperRef} aria-hidden="true">
+        {live?.summary && (
+          <CashierOutReport
+            shift={live}
+            logo={logo}
+            branches={branches}
+            embedded
+            banner={banner}
+          />
+        )}
+        <DayClosingReport
+          day={previewDay}
+          logo={logo}
+          branches={branches}
+          embedded
+          banner={banner}
+          midShift
+        />
       </div>
     </div>
   );
@@ -152,11 +354,34 @@ export function ShiftsPanel({
 
   const [floatInput, setFloatInput] = useState('0.00');
   const [countedInput, setCountedInput] = useState('');
+  const [floatMode, setFloatMode] = useState<CountMode>('denominations');
+  const [countedMode, setCountedMode] = useState<CountMode>('denominations');
+  const [floatQty, setFloatQty] = useState<Record<string, string>>(() => quantitiesFromBreakdown(null));
+  const [countedQty, setCountedQty] = useState<Record<string, string>>(() => quantitiesFromBreakdown(null));
+  const [cardInput, setCardInput] = useState('');
   const [closeNote, setCloseNote] = useState('');
   const [justClosed, setJustClosed] = useState<ShiftRecord | null>(null);
   const [justClosedDay, setJustClosedDay] = useState<BusinessDayClose | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<ShiftRecord | null>(null);
   const [confirmCloseDay, setConfirmCloseDay] = useState(false);
+  const [movements, setMovements] = useState<ShiftCashMovementLine[]>([]);
+  const [movementKind, setMovementKind] = useState<'pay_in' | 'pay_out' | 'safe_drop'>('pay_in');
+  const [movementAmount, setMovementAmount] = useState('');
+  const [movementReason, setMovementReason] = useState('');
+  const [voidingId, setVoidingId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [pendingApproval, setPendingApproval] = useState<
+    | { kind: 'record'; payload: { kind: 'pay_in' | 'pay_out' | 'safe_drop'; amountMinor: number; reason: string } }
+    | { kind: 'void'; movementId: string; reason: string }
+    | null
+  >(null);
+  const [openOrders, setOpenOrders] = useState<OpenOrdersResult | null>(null);
+  const [showOpenOrders, setShowOpenOrders] = useState(false);
+  const [confirmOpenOrders, setConfirmOpenOrders] = useState(false);
+  const [xReport, setXReport] = useState<XReport | null>(null);
+  const [selectedDay, setSelectedDay] = useState<BusinessDayClose | null>(null);
+  const [varianceInput, setVarianceInput] = useState('20.00');
+  const [ownerEmailsInput, setOwnerEmailsInput] = useState('');
 
   const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
 
@@ -170,12 +395,40 @@ export function ShiftsPanel({
     return body;
   }
 
+  async function fetchOpenOrders(branch: BranchId, signal?: AbortSignal) {
+    const res = await fetch(`/api/admin/shifts/open-orders?branch=${encodeURIComponent(branch)}`, {
+      cache: 'no-store',
+      signal,
+    });
+    const body = await res.json().catch(() => ({})) as OpenOrdersResult & { code?: string };
+    if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
+    return body;
+  }
+
+  async function fetchMovements(shiftId: string | undefined, signal?: AbortSignal) {
+    if (!shiftId) return [] as ShiftCashMovementLine[];
+    const res = await fetch(`/api/admin/shifts/${shiftId}/cash-movements`, { cache: 'no-store', signal });
+    const body = await res.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[]; code?: string };
+    if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
+    return body.movements ?? [];
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     fetchBranch(activeBranch, controller.signal)
-      .then((body) => {
+      .then(async (body) => {
+        const nextMovements = await fetchMovements(body.openShift?.id, controller.signal);
+        const nextOpenOrders = await fetchOpenOrders(activeBranch, controller.signal);
         setData(body);
+        setMovements(nextMovements);
+        setOpenOrders(nextOpenOrders);
+        if (body.settings) {
+          setVarianceInput(formatMajorInput(body.settings.varianceAlertMinor));
+          setOwnerEmailsInput(body.settings.ownerEmails.join(', '));
+        }
         setFloatInput(formatMajorInput(body.previousClosingCashMinor));
+        setFloatQty(quantitiesFromBreakdown(null));
+        setFloatMode('denominations');
         setError('');
       })
       .catch((err) => {
@@ -191,15 +444,25 @@ export function ShiftsPanel({
     setJustClosedDay(null);
     setSelectedHistory(null);
     setCountedInput('');
+    setCountedQty(quantitiesFromBreakdown(null));
+    setCountedMode('denominations');
+    setCardInput('');
     setCloseNote('');
     setConfirmCloseDay(false);
+    setConfirmOpenOrders(false);
+    setShowOpenOrders(false);
+    setXReport(null);
+    setSelectedDay(null);
     setError('');
   }
 
   async function handleOpenShift(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const minor = parseShiftMoneyMinor(floatInput);
+    const floatBreakdown = floatMode === 'denominations' ? breakdownFromQuantities(floatQty) : null;
+    const minor = floatMode === 'denominations'
+      ? (floatBreakdown ? denominationTotalMinor(floatBreakdown) : null)
+      : parseShiftMoneyMinor(floatInput);
     if (minor == null) {
       setError('INVALID_FLOAT');
       return;
@@ -210,7 +473,11 @@ export function ShiftsPanel({
       const res = await fetch('/api/admin/shifts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ branchId: activeBranch, openingFloatMinor: minor }),
+        body: JSON.stringify({
+          branchId: activeBranch,
+          openingFloatMinor: minor,
+          ...(floatBreakdown ? { openingFloatDenominations: floatBreakdown } : {}),
+        }),
       });
       const body = await res.json().catch(() => ({})) as { code?: string };
       if (!res.ok) throw new Error(body.code || 'OPEN_FAILED');
@@ -218,9 +485,14 @@ export function ShiftsPanel({
       setJustClosed(null);
       setJustClosedDay(null);
       setCountedInput('');
+      setCountedQty(quantitiesFromBreakdown(null));
+      setCountedMode('denominations');
+      setCardInput('');
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
+      setMovements(await fetchMovements(refreshed.openShift?.id));
+      setOpenOrders(await fetchOpenOrders(activeBranch));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OPEN_FAILED');
     } finally {
@@ -231,9 +503,17 @@ export function ShiftsPanel({
   async function handleCloseShift(event: FormEvent) {
     event.preventDefault();
     if (busy || !data?.openShift) return;
-    const minor = parseShiftMoneyMinor(countedInput);
+    const countedBreakdown = countedMode === 'denominations' ? breakdownFromQuantities(countedQty) : null;
+    const minor = countedMode === 'denominations'
+      ? (countedBreakdown ? denominationTotalMinor(countedBreakdown) : null)
+      : parseShiftMoneyMinor(countedInput);
     if (minor == null) {
       setError('INVALID_COUNTED');
+      return;
+    }
+    const cardMinor = cardInput.trim() ? parseShiftMoneyMinor(cardInput) : null;
+    if (cardInput.trim() && cardMinor == null) {
+      setError('INVALID_CARD');
       return;
     }
     setBusy(true);
@@ -244,6 +524,8 @@ export function ShiftsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           countedCashMinor: minor,
+          ...(countedBreakdown ? { countedDenominations: countedBreakdown } : {}),
+          ...(cardMinor != null ? { countedCardMinor: cardMinor } : {}),
           ...(closeNote.trim() ? { note: closeNote.trim() } : {}),
         }),
       });
@@ -253,10 +535,17 @@ export function ShiftsPanel({
       setJustClosed(closed);
       setJustClosedDay(null);
       setCountedInput('');
+      setCountedQty(quantitiesFromBreakdown(null));
+      setCountedMode('denominations');
+      setCardInput('');
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
+      setMovements(await fetchMovements(refreshed.openShift?.id));
+      setOpenOrders(await fetchOpenOrders(activeBranch));
       setFloatInput(formatMajorInput(refreshed.previousClosingCashMinor));
+      setFloatQty(quantitiesFromBreakdown(null));
+      setFloatMode('denominations');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CLOSE_FAILED');
     } finally {
@@ -264,8 +553,165 @@ export function ShiftsPanel({
     }
   }
 
+  async function submitRecordMovement(
+    payload: { kind: 'pay_in' | 'pay_out' | 'safe_drop'; amountMinor: number; reason: string },
+    approvalToken?: string,
+  ) {
+    if (busy || !data?.openShift) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(approvalToken ? { 'x-supervisor-approval': approvalToken } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({})) as { code?: string };
+      if (!res.ok) throw new Error(body.code || 'MOVEMENT_FAILED');
+      setMovementAmount('');
+      setMovementReason('');
+      const listed = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, { cache: 'no-store' });
+      const listedBody = await listed.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[] };
+      setMovements(listedBody.movements ?? []);
+      notify({ tone: 'ok', text: text('Cash movement recorded', 'تم تسجيل حركة النقد') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'MOVEMENT_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRecordMovement(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !data?.openShift) return;
+    const amountMinor = parseShiftMoneyMinor(movementAmount);
+    if (amountMinor == null || amountMinor <= 0) {
+      setError('INVALID_MOVEMENT');
+      return;
+    }
+    const reason = movementReason.trim();
+    if (!reason) {
+      setError('INVALID_MOVEMENT');
+      return;
+    }
+    const payload = { kind: movementKind, amountMinor, reason };
+    if (role === 'branch_staff' && movementKind !== 'pay_in') {
+      setPendingApproval({ kind: 'record', payload });
+      return;
+    }
+    await submitRecordMovement(payload);
+  }
+
+  async function submitVoidMovement(movementId: string, reason: string, approvalToken?: string) {
+    if (busy || !data?.openShift) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements/${movementId}/void`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(approvalToken ? { 'x-supervisor-approval': approvalToken } : {}),
+        },
+        body: JSON.stringify({ reason }),
+      });
+      const body = await res.json().catch(() => ({})) as { code?: string };
+      if (!res.ok) throw new Error(body.code || 'MOVEMENT_FAILED');
+      setVoidingId(null);
+      setVoidReason('');
+      const listed = await fetch(`/api/admin/shifts/${data.openShift.id}/cash-movements`, { cache: 'no-store' });
+      const listedBody = await listed.json().catch(() => ({})) as { movements?: ShiftCashMovementLine[] };
+      setMovements(listedBody.movements ?? []);
+      notify({ tone: 'ok', text: text('Cash movement voided', 'تم إلغاء حركة النقد') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'MOVEMENT_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmVoidMovement(movementId: string) {
+    if (busy || !data?.openShift) return;
+    const reason = voidReason.trim();
+    if (!reason) {
+      setError('VOID_REASON_REQUIRED');
+      return;
+    }
+    if (role === 'branch_staff') {
+      setPendingApproval({ kind: 'void', movementId, reason });
+      return;
+    }
+    await submitVoidMovement(movementId, reason);
+  }
+
+  async function handleSaveSettings(event: FormEvent) {
+    event.preventDefault();
+    if (busy || role !== 'admin') return;
+    const varianceAlertMinor = parseShiftMoneyMinor(varianceInput);
+    if (varianceAlertMinor == null) {
+      setError('INVALID_VARIANCE');
+      return;
+    }
+    const ownerEmails = ownerEmailsInput.split(',').map((email) => email.trim()).filter(Boolean);
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/admin/shifts/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ varianceAlertMinor, ownerEmails }),
+      });
+      const body = await res.json().catch(() => ({})) as { code?: string };
+      if (!res.ok) throw new Error(body.code || 'SETTINGS_FAILED');
+      setData((prev) => (prev ? { ...prev, settings: { varianceAlertMinor, ownerEmails } } : prev));
+      setVarianceInput(formatMajorInput(varianceAlertMinor));
+      setOwnerEmailsInput(ownerEmails.join(', '));
+      notify({ tone: 'ok', text: text('Shift settings saved', 'تم حفظ إعدادات الوردية') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'SETTINGS_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleXReport() {
+    if (busy || role !== 'admin') return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/shifts/x-report?branch=${encodeURIComponent(activeBranch)}`, { cache: 'no-store' });
+      const body = await res.json().catch(() => ({})) as XReport & { code?: string };
+      if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
+      setXReport(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'LOAD_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function beginCloseDayConfirm() {
+    if (busy || role !== 'admin') return;
+    setBusy(true);
+    setError('');
+    try {
+      const next = await fetchOpenOrders(activeBranch);
+      setOpenOrders(next);
+      setConfirmOpenOrders(false);
+      setConfirmCloseDay(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'LOAD_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCloseDay() {
     if (busy || role !== 'admin') return;
+    if ((openOrders?.openTotal ?? 0) > 0 && !confirmOpenOrders) return;
     setBusy(true);
     setError('');
     try {
@@ -280,8 +726,11 @@ export function ShiftsPanel({
       setJustClosedDay(closed);
       setJustClosed(null);
       setConfirmCloseDay(false);
+      setConfirmOpenOrders(false);
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
+      setMovements(await fetchMovements(refreshed.openShift?.id));
+      setOpenOrders(await fetchOpenOrders(activeBranch));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CLOSE_DAY_FAILED');
       setConfirmCloseDay(false);
@@ -298,6 +747,12 @@ export function ShiftsPanel({
   const errorText = (() => {
     if (error === 'INVALID_FLOAT') return text('Enter a valid opening float amount.', 'أدخل مبلغ رصيد افتتاحي صحيح.');
     if (error === 'INVALID_COUNTED') return text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.');
+    if (error === 'INVALID_CARD') return text('Enter a valid card terminal total, or leave it blank.', 'أدخل إجمالي جهاز البطاقة بشكل صحيح، أو اتركه فارغاً.');
+    if (error === 'INVALID_MOVEMENT') return text('Enter a cash movement amount and a reason.', 'أدخل مبلغ حركة النقد والسبب.');
+    if (error === 'VOID_REASON_REQUIRED') return text('Enter a reason to void this cash movement.', 'أدخل سبباً لإلغاء حركة النقد هذه.');
+    if (error === 'APPROVAL_REQUIRED') return text('Supervisor PIN approval is required for this cash movement.', 'موافقة رمز المشرف مطلوبة لحركة النقد هذه.');
+    if (error === 'APPROVAL_INVALID') return text('Supervisor approval expired or is invalid. Try again.', 'انتهت صلاحية موافقة المشرف أو غير صالحة. حاول مجدداً.');
+    if (error === 'INVALID_VARIANCE') return text('Enter a valid variance alert threshold.', 'أدخل حد تنبيه فرق صحيح.');
     if (error === 'SHIFT_ALREADY_OPEN') return text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.');
     if (error === 'DAY_ALREADY_CLOSED' || error === 'SHIFT_ALREADY_CLOSED_TODAY') {
       return text("Today's business day is already closed. Open again after 6:00 AM.", 'تم إغلاق يوم العمل بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.');
@@ -335,15 +790,6 @@ export function ShiftsPanel({
             </select>
           </label>
         )}
-        {data && (
-          <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.dayClosed ? 'is-pickup' : 'is-split'}`}>
-            {data.openShift
-              ? text('Shift open', 'الوردية مفتوحة')
-              : data.dayClosed
-                ? text('Day closed', 'اليوم مغلق')
-                : text('Ready for shift', 'جاهز لفتح وردية')}
-          </span>
-        )}
       </div>
 
       {error && (
@@ -360,6 +806,21 @@ export function ShiftsPanel({
             branches={menu.branches}
             closeLabel={text('Done', 'تم')}
             onClose={() => setJustClosed(null)}
+            onPrintError={() => setError('PRINT_FAILED')}
+            text={text}
+          />
+        </div>
+      )}
+
+      {xReport && (
+        <div className="ops-shift-just-closed">
+          <XReportStage
+            report={xReport}
+            logo={logo}
+            branches={menu.branches}
+            lang={lang}
+            closeLabel={text('Close', 'إغلاق')}
+            onClose={() => setXReport(null)}
             onPrintError={() => setError('PRINT_FAILED')}
             text={text}
           />
@@ -383,6 +844,25 @@ export function ShiftsPanel({
       {!data && !error && (
         <p className="ops-inline-message">{text('Loading shift status…', 'جارٍ تحميل حالة الوردية…')}</p>
       )}
+
+      {data && (
+        <section className="ops-shift-tier">
+          <div className="ops-shift-head-row">
+            <h2>{text('Shift', 'الوردية')}</h2>
+            <span className={`ops-pay-badge ${data.openShift ? 'is-cash' : data.dayClosed ? 'is-pickup' : 'is-split'}`}>
+              {data.openShift
+                ? text('Shift open', 'الوردية مفتوحة')
+                : data.dayClosed
+                  ? text('Day closed', 'اليوم مغلق')
+                  : text('Ready for shift', 'جاهز لفتح وردية')}
+            </span>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              'Closing a shift hands over the drawer. The business day stays open.',
+              'إغلاق الوردية يسلّم الدرج. يوم العمل يبقى مفتوحاً.',
+            )}
+          </p>
 
       {data && !data.openShift && data.dayClosed && (
         <section className="ops-panel ops-shift-form">
@@ -424,15 +904,18 @@ export function ShiftsPanel({
                 )
               : text('Enter the cash float in the drawer to start the shift.', 'أدخل الرصيد النقدي في الدرج لبدء الوردية.')}
           </p>
-          <label className="staff-tender-reason">
-            {text('Opening float (QAR)', 'الرصيد الافتتاحي (ر.ق)')}
-            <input
-              inputMode="decimal"
-              value={floatInput}
-              disabled={busy}
-              onChange={(e) => setFloatInput(e.target.value)}
-            />
-          </label>
+          <DenominationCounter
+            mode={floatMode}
+            quantities={floatQty}
+            totalInput={floatInput}
+            totalLabel={text('Opening float (QAR)', 'الرصيد الافتتاحي (ر.ق)')}
+            disabled={busy}
+            lang={lang}
+            text={text}
+            onModeChange={setFloatMode}
+            onQuantitiesChange={setFloatQty}
+            onTotalChange={setFloatInput}
+          />
           <div className="ops-shift-actions">
             <button type="submit" className="primary" disabled={busy}>
               {text('Open shift', 'فتح الوردية')}
@@ -452,15 +935,27 @@ export function ShiftsPanel({
             <span>{text('Opening float:', 'الرصيد الافتتاحي:')} <strong dir="ltr">{formatMinor(data.openShift.openingFloatMinor, lang)}</strong></span>
           </div>
 
+          <DenominationCounter
+            mode={countedMode}
+            quantities={countedQty}
+            totalInput={countedInput}
+            totalLabel={text('Counted cash in drawer (QAR)', 'النقد المعدود في الدرج (ر.ق)')}
+            disabled={busy}
+            lang={lang}
+            text={text}
+            onModeChange={setCountedMode}
+            onQuantitiesChange={setCountedQty}
+            onTotalChange={setCountedInput}
+          />
           <label className="staff-tender-reason">
-            {text('Counted cash in drawer (QAR)', 'النقد المعدود في الدرج (ر.ق)')}
+            {text('Card terminal total (optional)', 'إجمالي جهاز البطاقة (اختياري)')}
             <input
+              className="ops-shift-money"
               inputMode="decimal"
-              required
               placeholder="0.00"
-              value={countedInput}
+              value={cardInput}
               disabled={busy}
-              onChange={(e) => setCountedInput(e.target.value)}
+              onChange={(e) => setCardInput(e.target.value)}
             />
           </label>
           <label className="staff-tender-reason">
@@ -472,8 +967,37 @@ export function ShiftsPanel({
               onChange={(e) => setCloseNote(e.target.value)}
             />
           </label>
+          {openOrders && openOrders.openTotal > 0 && (
+            <div className="ops-shift-notice">
+              <p>
+                {text(
+                  `${openOrders.openTotal} orders still open, ${openOrders.unpaidTotal} unpaid. The next shift can finish them.`,
+                  `${openOrders.openTotal} طلبات ما زالت مفتوحة، منها ${openOrders.unpaidTotal} غير مدفوعة. يمكن للوردية التالية إنهاؤها.`,
+                )}
+              </p>
+              <button type="button" className="ops-quiet-button" onClick={() => setShowOpenOrders((value) => !value)}>
+                {showOpenOrders ? text('Hide orders', 'إخفاء الطلبات') : text('Show orders', 'عرض الطلبات')}
+              </button>
+              {showOpenOrders && (
+                <ul className="ops-open-orders">
+                  {openOrders.orders.map((order) => (
+                    <li key={order.id}>
+                      <span>#{formatOrderNumber(order.orderNumber)}</span>
+                      <span>{orderStatusLabel(order.status, lang)}</span>
+                      <span>{order.unpaid ? text('Unpaid', 'غير مدفوع') : text('Paid', 'مدفوع')}</span>
+                      <span dir="ltr">{formatMinor(order.totalMinor, lang)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="ops-shift-actions">
-            <button type="submit" className="primary" disabled={busy || !countedInput.trim()}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy || (countedMode === 'total' && !countedInput.trim())}
+            >
               {text('Close shift', 'إغلاق الوردية')}
             </button>
           </div>
@@ -486,7 +1010,237 @@ export function ShiftsPanel({
         </form>
       )}
 
-      {role === 'admin' && data && !data.dayClosed && !data.openShift && (
+      {data?.openShift && (
+        <section className="ops-panel ops-shift-form">
+          <div className="ops-shift-head-row">
+            <h2>{text('Cash movements', 'حركات النقد')}</h2>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              'Record cash added to the drawer, cash paid out, or cash moved to the safe. Void a wrong entry while the shift is open.',
+              'سجّل النقد المضاف إلى الدرج، أو المدفوع، أو المنقول إلى الخزنة. يمكن إلغاء قيد خاطئ ما دامت الوردية مفتوحة.',
+            )}
+          </p>
+          <form className="ops-shift-form" onSubmit={handleRecordMovement}>
+            <div className="ops-shift-actions">
+              {([
+                ['pay_in', text('Pay in', 'إيداع')],
+                ['pay_out', text('Pay out', 'صرف')],
+                ['safe_drop', text('Safe drop', 'إيداع الخزنة')],
+              ] as const).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={movementKind === kind ? 'primary' : undefined}
+                  disabled={busy}
+                  onClick={() => setMovementKind(kind)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="ops-shift-meta">
+              {movementKind === 'pay_in'
+                ? text('Pay in: cash added to the drawer', 'إيداع: نقد أُضيف إلى الدرج')
+                : movementKind === 'pay_out'
+                  ? text('Pay out: cash paid out of the drawer', 'صرف: نقد دُفع من الدرج')
+                  : text('Safe drop: cash moved from the drawer to the safe', 'إيداع الخزنة: نقد نُقل من الدرج إلى الخزنة')}
+            </p>
+            <label className="staff-tender-reason">
+              {text('Amount (QAR)', 'المبلغ (ر.ق)')}
+              <input
+                className="ops-shift-money"
+                inputMode="decimal"
+                value={movementAmount}
+                disabled={busy}
+                onChange={(e) => setMovementAmount(e.target.value)}
+              />
+            </label>
+            <label className="staff-tender-reason">
+              {text('Reason', 'السبب')}
+              <input
+                maxLength={200}
+                value={movementReason}
+                disabled={busy}
+                onChange={(e) => setMovementReason(e.target.value)}
+              />
+            </label>
+            <div className="ops-shift-actions">
+              <button type="submit" className="primary" disabled={busy || !movementAmount.trim() || !movementReason.trim()}>
+                {text('Record movement', 'تسجيل الحركة')}
+              </button>
+            </div>
+          </form>
+          {movements.length === 0 ? (
+            <p className="ops-inline-message">{text('No cash movements on this shift yet.', 'لا توجد حركات نقد لهذه الوردية بعد.')}</p>
+          ) : (
+            <ul className="ops-cash-movements">
+              {movements.map((movement) => (
+                <li key={movement.id} className={movement.voidedAt ? 'is-voided' : undefined}>
+                  <span>
+                    {movement.kind === 'pay_in'
+                      ? text('Pay in', 'إيداع')
+                      : movement.kind === 'pay_out'
+                        ? text('Pay out', 'صرف')
+                        : text('Safe drop', 'إيداع الخزنة')}
+                  </span>
+                  <span dir="ltr">{formatMinor(movement.amountMinor, lang)}</span>
+                  <span>{movement.reason}</span>
+                  <span>{movement.createdBy}</span>
+                  <span>{formatQatarDateTime(movement.createdAt)}</span>
+                  {!movement.voidedAt && (voidingId === movement.id ? (
+                    <>
+                      <input
+                        aria-label={text('Void reason', 'سبب الإلغاء')}
+                        placeholder={text('Void reason', 'سبب الإلغاء')}
+                        maxLength={200}
+                        value={voidReason}
+                        disabled={busy}
+                        onChange={(e) => setVoidReason(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="ops-quiet-button"
+                        disabled={busy || !voidReason.trim()}
+                        onClick={() => void handleConfirmVoidMovement(movement.id)}
+                      >
+                        {text('Confirm void', 'تأكيد الإلغاء')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ops-quiet-button"
+                        disabled={busy}
+                        onClick={() => { setVoidingId(null); setVoidReason(''); setError(''); }}
+                      >
+                        {text('Cancel', 'تراجع')}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ops-quiet-button"
+                      disabled={busy}
+                      onClick={() => { setVoidingId(movement.id); setVoidReason(''); setError(''); }}
+                    >
+                      {text('Void', 'إلغاء')}
+                    </button>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+        </section>
+      )}
+
+      {role === 'admin' && data && (
+        <section className="ops-shift-tier">
+          <div className="ops-shift-head-row">
+            <h2>{text('Business day', 'يوم العمل')}</h2>
+          </div>
+          <p className="ops-shift-meta">
+            {text(
+              "Closing the business day locks today's sales and creates the final day closing report.",
+              'إغلاق يوم العمل يقفل مبيعات اليوم وينشئ تقرير إغلاق اليوم النهائي.',
+            )}
+          </p>
+
+          <form className="ops-panel ops-shift-form" onSubmit={handleSaveSettings}>
+            <div className="ops-shift-head-row">
+              <h2>{text('Day close settings', 'إعدادات إغلاق اليوم')}</h2>
+            </div>
+            <label className="staff-tender-reason">
+              {text('Variance alert threshold (QAR)', 'حد تنبيه الفرق (ر.ق)')}
+              <input
+                className="ops-shift-money"
+                inputMode="decimal"
+                value={varianceInput}
+                disabled={busy}
+                onChange={(e) => setVarianceInput(e.target.value)}
+              />
+            </label>
+            <p className="ops-shift-meta">
+              {text(
+                'If counted cash or card is off by more than this amount, the close is marked over threshold. Default is 20.00.',
+                'إذا اختلف عد النقد أو البطاقة بأكثر من هذا المبلغ، يُعلَّم الإغلاق بأنه فوق الحد. الافتراضي 20.00.',
+              )}
+            </p>
+            <label className="staff-tender-reason">
+              {text('Owner emails', 'بريد المالك')}
+              <input
+                value={ownerEmailsInput}
+                disabled={busy}
+                onChange={(e) => setOwnerEmailsInput(e.target.value)}
+              />
+            </label>
+            <p className="ops-shift-meta">
+              {text(
+                'Optional. After the business day is closed, a summary can be emailed to these addresses. Separate several with commas. Leave empty to skip.',
+                'اختياري. بعد إغلاق يوم العمل يمكن إرسال ملخص إلى هذه العناوين. افصل بين أكثر من عنوان بفاصلة. اتركه فارغاً للتخطي.',
+              )}
+            </p>
+            <div className="ops-shift-actions">
+              <button type="submit" className="primary" disabled={busy}>
+                {text('Save settings', 'حفظ الإعدادات')}
+              </button>
+            </div>
+          </form>
+
+          <section className="ops-panel ops-shift-form">
+            <div className="ops-shift-head-row">
+              <h2>{text('X-report', 'تقرير س')}</h2>
+            </div>
+            <p className="ops-shift-meta">
+              {text(
+                'Read-only snapshot of today so far. It does not close the shift or the business day.',
+                'لقطة للقراءة فقط لليوم حتى الآن. لا تغلق الوردية ولا يوم العمل.',
+              )}
+            </p>
+            <div className="ops-shift-actions">
+              <button type="button" className="primary" disabled={busy} onClick={() => void handleXReport()}>
+                {text('View X-report', 'عرض تقرير س')}
+              </button>
+            </div>
+          </section>
+
+          {data.todayShifts && (
+            <section className="ops-panel ops-shift-history">
+              <h3>{text("Today's shifts", 'ورديات اليوم')}</h3>
+              {data.todayShifts.length === 0 ? (
+                <p className="ops-inline-message">{text('No shifts yet today.', 'لا توجد ورديات اليوم بعد.')}</p>
+              ) : (
+                <div className="ops-shift-table-wrap">
+                  <table className="ops-shift-table">
+                    <thead>
+                      <tr>
+                        <th>{text('Cashier', 'الكاشير')}</th>
+                        <th>{text('Opened', 'الفتح')}</th>
+                        <th>{text('Closed', 'الإغلاق')}</th>
+                        <th>{text('Counted cash', 'النقد المعدود')}</th>
+                        <th>{text('Over / short', 'الفرق')}</th>
+                        <th>{text('Alert', 'التنبيه')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.todayShifts.map((row) => (
+                        <tr key={row.id}>
+                          <td>{row.closedBy ?? row.openedBy}</td>
+                          <td>{formatQatarDateTime(row.openedAt)}</td>
+                          <td>{row.closedAt ? formatQatarDateTime(row.closedAt) : text('Open', 'مفتوحة')}</td>
+                          <td dir="ltr">{row.countedCashMinor != null ? formatMinor(row.countedCashMinor, lang) : '-'}</td>
+                          <td dir="ltr">{row.overShortMinor != null ? formatMinor(row.overShortMinor, lang) : '-'}</td>
+                          <td>{row.overThreshold ? <span className="ops-pay-badge is-cash">{text('Over threshold', 'فوق الحد')}</span> : '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+      {!data.dayClosed && (
         <section className="ops-panel ops-shift-form">
           <div className="ops-shift-head-row">
             <h2>{text('Close business day', 'إغلاق يوم العمل')}</h2>
@@ -498,26 +1252,64 @@ export function ShiftsPanel({
               'للمسؤولين فقط. يُنشئ تقرير إغلاق اليوم النهائي بتجميع كل ورديات الكاشير لهذا اليوم.',
             )}
           </p>
-          {!confirmCloseDay ? (
+          {data.openShift ? (
+            <p className="ops-shift-meta">{text('Close the open shift first.', 'أغلق الوردية المفتوحة أولاً.')}</p>
+          ) : !confirmCloseDay ? (
             <div className="ops-shift-actions">
-              <button type="button" className="primary" disabled={busy} onClick={() => setConfirmCloseDay(true)}>
+              <button type="button" className="primary" disabled={busy} onClick={() => void beginCloseDayConfirm()}>
                 {text('Close day', 'إغلاق اليوم')}
               </button>
             </div>
           ) : (
-            <div className="ops-shift-actions">
-              <button type="button" className="primary" disabled={busy} onClick={() => void handleCloseDay()}>
-                {text('Confirm close day', 'تأكيد إغلاق اليوم')}
-              </button>
-              <button type="button" disabled={busy} onClick={() => setConfirmCloseDay(false)}>
-                {text('Cancel', 'إلغاء')}
-              </button>
+            <div className="ops-shift-form">
+              {openOrders && openOrders.openTotal > 0 && (
+                <div className="ops-shift-notice">
+                  <p>
+                    {text(
+                      `${openOrders.openTotal} orders are still open, ${openOrders.unpaidTotal} unpaid`,
+                      `${openOrders.openTotal} طلبات ما زالت مفتوحة، منها ${openOrders.unpaidTotal} غير مدفوعة`,
+                    )}
+                  </p>
+                  <ul className="ops-open-orders">
+                    {openOrders.orders.map((order) => (
+                      <li key={order.id}>
+                        <span>#{formatOrderNumber(order.orderNumber)}</span>
+                        <span>{orderStatusLabel(order.status, lang)}</span>
+                        <span>{order.unpaid ? text('Unpaid', 'غير مدفوع') : text('Paid', 'مدفوع')}</span>
+                        <span dir="ltr">{formatMinor(order.totalMinor, lang)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="ops-shift-tick">
+                    <input
+                      type="checkbox"
+                      checked={confirmOpenOrders}
+                      disabled={busy}
+                      onChange={(e) => setConfirmOpenOrders(e.target.checked)}
+                    />
+                    {text('Close the day with these orders still open', 'إغلاق اليوم مع بقاء هذه الطلبات مفتوحة')}
+                  </label>
+                </div>
+              )}
+              <div className="ops-shift-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || ((openOrders?.openTotal ?? 0) > 0 && !confirmOpenOrders)}
+                  onClick={() => void handleCloseDay()}
+                >
+                  {text('Confirm close day', 'تأكيد إغلاق اليوم')}
+                </button>
+                <button type="button" disabled={busy} onClick={() => { setConfirmCloseDay(false); setConfirmOpenOrders(false); }}>
+                  {text('Cancel', 'إلغاء')}
+                </button>
+              </div>
             </div>
           )}
         </section>
       )}
 
-      {role === 'admin' && data?.history && (
+      {data.history && (
         <section className="ops-panel ops-shift-history">
           <h2>{text('Closed shifts', 'الورديات المغلقة')}</h2>
           {data.history.length === 0 ? (
@@ -536,6 +1328,7 @@ export function ShiftsPanel({
                     <th>{text('Website (Sadad)', 'الموقع (سداد)')}</th>
                     <th>{text('Refunds', 'المرتجعات')}</th>
                     <th>{text('Over / Short', 'الفرق')}</th>
+                    <th>{text('Alert', 'التنبيه')}</th>
                     <th />
                   </tr>
                 </thead>
@@ -551,6 +1344,7 @@ export function ShiftsPanel({
                       <td dir="ltr">{formatMinor(row.summary?.sadadMinor ?? 0, lang)}</td>
                       <td dir="ltr">{formatMinor(row.summary?.refundMinor ?? 0, lang)}</td>
                       <td dir="ltr">{row.summary?.overShortMinor != null ? formatMinor(row.summary.overShortMinor, lang) : '-'}</td>
+                      <td>{row.summary && exceedsVarianceAlert(row.summary.overShortMinor, row.summary.cardOverShortMinor, row.summary.varianceAlertMinor) ? <span className="ops-pay-badge is-cash">{text('Over threshold', 'فوق الحد')}</span> : '-'}</td>
                       <td>
                         <button type="button" className="ops-quiet-button" onClick={() => setSelectedHistory(row)}>
                           {text('View', 'عرض')}
@@ -579,6 +1373,100 @@ export function ShiftsPanel({
             </div>
           )}
         </section>
+      )}
+
+      {data.dayHistory && (
+        <section className="ops-panel ops-shift-history">
+          <h2>{text('Closed business days', 'أيام العمل المغلقة')}</h2>
+          {data.dayHistory.length === 0 ? (
+            <p className="ops-inline-message">{text('No closed business days yet for this branch.', 'لا توجد أيام عمل مغلقة بعد لهذا الفرع.')}</p>
+          ) : (
+            <div className="ops-shift-table-wrap">
+              <table className="ops-shift-table">
+                <thead>
+                  <tr>
+                    <th>{text('Business date', 'تاريخ العمل')}</th>
+                    <th>{text('Closed', 'الإغلاق')}</th>
+                    <th>{text('Closed by', 'أغلقه')}</th>
+                    <th>{text('Shifts', 'الورديات')}</th>
+                    <th>{text('Orders', 'الطلبات')}</th>
+                    <th>{text('Total sales', 'إجمالي المبيعات')}</th>
+                    <th>{text('Cash over / short', 'فرق النقد')}</th>
+                    <th>{text('Card over / short', 'فرق البطاقة')}</th>
+                    <th>{text('Alert', 'التنبيه')}</th>
+                    <th>{text('Email', 'البريد')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.dayHistory.map((row) => {
+                    const cashOverShort = row.summary.shifts.reduce((sum, shift) => sum + (shift.overShortMinor ?? 0), 0);
+                    return (
+                      <tr key={row.id}>
+                        <td dir="ltr">{row.businessDate}</td>
+                        <td>{formatQatarDateTime(row.closedAt)}</td>
+                        <td>{row.closedBy}</td>
+                        <td dir="ltr">{row.summary.shiftCount}</td>
+                        <td dir="ltr">{row.summary.orderCount}</td>
+                        <td dir="ltr">{formatMinor(row.summary.totalSalesMinor, lang)}</td>
+                        <td dir="ltr">{formatMinor(cashOverShort, lang)}</td>
+                        <td dir="ltr">{row.summary.cardOverShortMinor != null ? formatMinor(row.summary.cardOverShortMinor, lang) : '-'}</td>
+                        <td>{row.summary.shifts.some((shift) => exceedsVarianceAlert(shift.overShortMinor, shift.cardOverShortMinor, row.summary.varianceAlertMinor)) ? <span className="ops-pay-badge is-cash">{text('Over threshold', 'فوق الحد')}</span> : '-'}</td>
+                        <td>{row.emailStatus === 'sent' ? text('Sent', 'أُرسل') : row.emailStatus === 'failed' ? text('Failed', 'فشل') : text('Skipped', 'تم التخطي')}</td>
+                        <td>
+                          <button type="button" className="ops-quiet-button" onClick={() => setSelectedDay(row)}>
+                            {text('View', 'عرض')}
+                          </button>{' '}
+                          <a className="ops-quiet-button" href={`/cms/business-days/${row.id}`} target="_blank" rel="noreferrer">
+                            {text('Print', 'طباعة')}
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {selectedDay && (
+            <div className="ops-shift-just-closed">
+              <DayReceiptStage
+                day={selectedDay}
+                logo={logo}
+                branches={menu.branches}
+                closeLabel={text('Close', 'إغلاق')}
+                onClose={() => setSelectedDay(null)}
+                onPrintError={() => setError('PRINT_FAILED')}
+                text={text}
+              />
+            </div>
+          )}
+        </section>
+      )}
+        </section>
+      )}
+      {pendingApproval && (
+        <SupervisorPinPrompt
+          branchId={activeBranch}
+          action="cash_movement"
+          title={
+            pendingApproval.kind === 'void'
+              ? text('Approve cash movement void', 'الموافقة على إلغاء حركة النقد')
+              : pendingApproval.payload.kind === 'safe_drop'
+                ? text('Approve safe drop', 'الموافقة على إيداع الخزنة')
+                : text('Approve pay out', 'الموافقة على الصرف')
+          }
+          onApproved={({ token }) => {
+            const action = pendingApproval;
+            setPendingApproval(null);
+            if (action.kind === 'record') {
+              void submitRecordMovement(action.payload, token);
+            } else {
+              void submitVoidMovement(action.movementId, action.reason, token);
+            }
+          }}
+          onClose={() => setPendingApproval(null)}
+        />
       )}
     </section>
   );

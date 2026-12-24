@@ -426,23 +426,51 @@
 }
 
 /* Cashier shifts (open / close of day) */
-.ops-shifts { display: grid; gap: var(--space-18); }
-.ops-shift-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.ops-shifts { display: grid; gap: var(--space-12); }
+.ops-shift-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); }
 .ops-shift-branch-pick { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-13); }
 .ops-shift-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .ops-shift-head-row h2 { margin: 0; }
-.ops-shift-form { display: grid; gap: var(--space-14); }
+.ops-shift-form { display: grid; gap: var(--space-10); }
 .ops-shift-meta { margin: 0; font-size: var(--text-12); color: var(--admin-c-a1998d); }
 .ops-shift-meta-row { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); margin: 0; font-size: var(--text-12); color: var(--admin-c-a1998d); }
 .ops-shift-actions { display: flex; gap: var(--space-8); flex-wrap: wrap; }
+.admin .ops-shifts input.ops-shift-money { width: var(--space-120); max-width: 100%; font-variant-numeric: tabular-nums; }
 .ops-shift-receipt-stage { display: grid; gap: var(--space-12); justify-items: start; }
 .ops-shift-receipt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-10); width: 100%; }
 .ops-shift-receipt-head h2 { margin: 0; }
 .ops-shift-receipt-paper { border: 1px solid var(--admin-c-ded6ca); border-radius: var(--radius-6); background: var(--color-white); box-shadow: 0 2px 10px color-mix(in srgb, var(--admin-c-17130f) 8%, transparent); overflow: hidden; }
+.ops-x-report-stage { position: relative; width: 100%; justify-items: stretch; }
+.ops-x-report { display: grid; gap: var(--space-14); width: min(100%, 42rem); padding: var(--space-16); border: 1px solid var(--line); border-radius: var(--radius-12); background: var(--color-white); }
+.ops-x-report-kicker { margin: 0; font-size: var(--text-13); color: var(--muted); }
+.ops-x-report-meta { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); margin: 0; font-size: var(--text-13); color: var(--ink); }
+.ops-x-report-block { display: grid; gap: var(--space-6); }
+.ops-x-report-block h3 { margin: 0 0 var(--space-4); font-size: var(--text-13); }
+.ops-x-report-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-12); font-size: var(--text-13); }
+.ops-x-report-row strong { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ops-x-report-row.is-total { margin-top: var(--space-4); padding-top: var(--space-8); border-top: 1px solid var(--line); font-weight: 650; }
+.ops-x-report-print { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ops-shift-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .ops-shift-table { width: 100%; border-collapse: collapse; font-size: var(--text-12); }
 .ops-shift-table th, .ops-shift-table td { text-align: start; padding: var(--space-8); border-bottom: 1px solid var(--admin-c-e8e1d7); white-space: nowrap; }
 .ops-shift-just-closed { display: grid; gap: var(--space-10); }
+.ops-denomination { display: grid; gap: var(--space-8); }
+.ops-denomination-grid { display: grid; gap: var(--space-4); width: max-content; max-width: 100%; }
+.admin .ops-denomination-row { display: grid; grid-template-columns: minmax(var(--space-72), max-content) var(--space-72) minmax(var(--space-88), max-content); align-items: center; gap: var(--space-8); font-size: var(--text-13); font-weight: 500; }
+.ops-denomination-head { color: var(--admin-c-a1998d); font-size: var(--text-12); }
+.admin .ops-shifts .ops-denomination-row input { width: var(--space-72); min-height: var(--space-36); padding: var(--space-4) var(--space-8); text-align: center; font-variant-numeric: tabular-nums; }
+.admin .ops-denomination-total { margin: var(--space-4) 0 0; font-weight: 650; }
+.admin .ops-denomination-total span:first-child { grid-column: 1 / 3; }
+.admin .ops-denomination-total strong { grid-column: 3; }
+.admin .ops-shift-tick { display: flex; flex-direction: row; align-items: center; gap: var(--space-8); }
+.ops-cash-movements { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-8); }
+.ops-cash-movements li { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; font-size: var(--text-13); }
+.ops-cash-movements li.is-voided { text-decoration: line-through; color: var(--admin-c-a1998d); }
+.ops-shift-tier { display: grid; gap: var(--space-10); }
+.ops-shift-notice { display: grid; gap: var(--space-8); }
+.ops-open-orders { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-6); }
+.ops-open-orders li { display: flex; flex-wrap: wrap; gap: var(--space-8); font-size: var(--text-13); }
+.ops-shift-tick { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-13); }
 @media (max-width: 520px) {
   .ops-shift-actions button { flex: 1; min-height: 44px; }
 }

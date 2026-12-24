@@ -16,6 +16,7 @@ try {
   ).all();
   for (const trigger of triggers) db.exec(`DROP TRIGGER IF EXISTS "${trigger.name}"`);
   for (const table of [
+    "shift_cash_movements",
     "cashier_shifts",
     "business_day_closes",
     "login_attempts",
