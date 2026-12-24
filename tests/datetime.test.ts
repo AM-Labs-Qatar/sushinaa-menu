@@ -15,3 +15,14 @@ test('Tonight uses Qatar 23:59, not the machine zone', () => {
   assert.deepEqual(qatarEndOfDay(0, now), { date: '2026-12-25', time: '23:59' });
   assert.equal(isoFromQatarDateTime('2026-12-25', '23:59'), '2026-12-25T20:59:00.000Z');
 });
+
+test('isoFromQatarDateTime rejects rolled-over dates, out-of-range times, and malformed strings', () => {
+  assert.equal(isoFromQatarDateTime('2026-02-30', '12:00'), '');
+  assert.equal(isoFromQatarDateTime('2026-12-31', '25:00'), '');
+  assert.equal(isoFromQatarDateTime('2026-12-31', '12:60'), '');
+  assert.equal(isoFromQatarDateTime('not-a-date', '12:00'), '');
+  assert.equal(isoFromQatarDateTime('2026/12/31', '12:00'), '');
+  assert.equal(isoFromQatarDateTime('2026-12-31', '9:00'), '');
+  assert.equal(isoFromQatarDateTime('', '12:00'), '');
+  assert.equal(isoFromQatarDateTime('2026-12-31', ''), '');
+});

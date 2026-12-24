@@ -65,13 +65,14 @@ let disableRoute: typeof import('../src/app/api/admin/coupons/[id]/route');
 let db: (typeof import('../src/cms/db'))['db'];
 let coupons: typeof import('../src/ordering/coupons/repository');
 
-function post(url: string, body: unknown) {
+function post(url: string, body: unknown, headers?: Record<string, string>) {
   return new Request(url, {
     method: 'POST',
     headers: {
       origin: 'http://localhost',
       host: 'localhost',
       'content-type': 'application/json',
+      ...headers,
     },
     body: JSON.stringify(body),
   });
@@ -369,6 +370,66 @@ test('an admin can create a multi-use code, pause it, edit its rules, and resume
   );
   assert.equal(resumed.status, 200);
   assert.equal((await resumed.json() as Coupon).pausedAt, null);
+});
+
+test('edit rejects a null end date', async () => {
+  session = ADMIN;
+  const created = await listRoute.POST(post('http://localhost/api/admin/coupons', {
+    code: 'keep-end', kind: 'percent', value: '10', usageMode: 'multi', expiresAt: LATER,
+  }));
+  assert.equal(created.status, 201);
+  const row = await created.json() as Coupon;
+  const edited = await disableRoute.POST(
+    post(`http://localhost/api/admin/coupons/${row.id}`, { action: 'edit', expiresAt: null }),
+    { params: Promise.resolve({ id: row.id }) },
+  );
+  assert.equal(edited.status, 400);
+  assert.deepEqual(await edited.json(), { code: 'EXPIRES_REQUIRED' });
+  const listed = await listRoute.GET();
+  assert.equal((await listed.json() as Coupon[]).find((item) => item.id === row.id)?.expiresAt, LATER);
+});
+
+test('branch staff can create single-use and multi-use coupons with supervisor approval', async () => {
+  const approval = await import('../src/ordering/supervisor-approval');
+  await approval.setSupervisorPin('down-town', '1234', { actor: 'coupon-admin', ip: null, userAgent: null });
+  await db.execute({
+    sql: 'UPDATE staff_sessions SET expires=? WHERE token_hash=?',
+    args: [Date.now() + 10 * 60_000, tokenHash(BRANCH)],
+  });
+
+  async function staffCreate(body: Record<string, unknown>) {
+    session = BRANCH;
+    const issued = await approval.verifySupervisorPin({
+      branchId: 'down-town',
+      pin: '1234',
+      action: 'coupon_generate',
+      ctx: { actor: 'coupon-branch', ip: null, userAgent: null },
+      ip: null,
+    });
+    return listRoute.POST(post('http://localhost/api/admin/coupons', body, { 'x-supervisor-approval': issued.token }));
+  }
+
+  const single = await staffCreate({
+    code: 'staff-once', kind: 'percent', value: '10', usageMode: 'single', expiresAt: LATER,
+  });
+  assert.equal(single.status, 201, JSON.stringify(await single.clone().json()));
+  const singleRow = await single.json() as Coupon;
+  assert.equal(singleRow.code, 'STAFFONCE');
+  assert.equal(singleRow.usageMode, 'single');
+  assert.equal(singleRow.maxUses, null);
+  assert.equal(singleRow.expiresAt, LATER);
+
+  const multi = await staffCreate({
+    code: 'staff-many', kind: 'amount', value: '8', usageMode: 'multi', maxUses: null, expiresAt: LATER,
+  });
+  assert.equal(multi.status, 201, JSON.stringify(await multi.clone().json()));
+  const multiRow = await multi.json() as Coupon;
+  assert.equal(multiRow.code, 'STAFFMANY');
+  assert.equal(multiRow.usageMode, 'multi');
+  assert.equal(multiRow.maxUses, null);
+  assert.equal(multiRow.expiresAt, LATER);
+
+  session = ADMIN;
 });
 
 test('coupon routes require an admin session', async () => {
