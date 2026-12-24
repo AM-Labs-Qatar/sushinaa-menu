@@ -14,28 +14,21 @@ import { formatMinor } from '@/lib/money';
 import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
 import { printKitchenCopies } from './print-ticket';
 import { staffPunchAutoPrintEnabled } from '@/ordering/staff-punch-auto-print';
+import { claimAndPrintStaffOrder } from '@/ordering/staff-punch-print';
+import {
+  clearStaffPunchCart,
+  readStaffPunchCart,
+  rehydratePunchLines,
+  writeStaffPunchCart,
+} from '@/ordering/staff-punch-cart';
+import { isSimplePunchDish } from '@/ordering/staff-punch-simple';
 
 const AUTO_PRINT = 'sushinaa-auto-print';
 
-async function autoPrintStaffOrder(id: string) {
-  let enabled = false;
-  try { enabled = staffPunchAutoPrintEnabled(localStorage.getItem(AUTO_PRINT)); } catch { /* Optional preference. */ }
-  if (!enabled) return;
-  let claim: Response | undefined;
-  for (let attempt = 0; attempt < 2 && !claim; attempt++) {
-    try {
-      claim = await fetch(`/api/staff/orders/${id}/print`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'auto' }) });
-    } catch {
-      if (attempt === 1) return;
-    }
-  }
-  if (!claim?.ok) return;
-  const body = await claim.json() as { claimId?: string };
-  if (!body.claimId) return;
-  try {
-    await printKitchenCopies(id);
-    await fetch(`/api/staff/orders/${id}/print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
-  } catch { /* Claim expires for retry via Live Orders. */ }
+async function autoPrintStaffOrder(id: string): Promise<'skipped' | 'printed' | 'failed'> {
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(AUTO_PRINT); } catch { /* Optional preference. */ }
+  return claimAndPrintStaffOrder(id, { storedPreference: stored, printFn: printKitchenCopies });
 }
 
 type PunchLine = {
@@ -78,12 +71,15 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [categoryId, setCategoryId] = useState('');
   const [lines, setLines] = useState<PunchLine[]>([]);
   const [pick, setPick] = useState<Dish | null>(null);
+  const [editKey, setEditKey] = useState<string | null>(null);
   const [units, setUnits] = useState<Selection[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [activeUnit, setActiveUnit] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<PlacedCue | null>(null);
+  const [printFailedId, setPrintFailedId] = useState<string | null>(null);
+  const [printRetrying, setPrintRetrying] = useState(false);
   const [couponDraft, setCouponDraft] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
@@ -91,6 +87,8 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [autoPrint, setAutoPrint] = useState(false);
   /** One key per punch attempt — renew only after success or when the cart body changes. */
   const attempt = useRef<PunchAttempt | null>(null);
+  const skipCartSave = useRef(true);
+  const lineSeq = useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -98,6 +96,53 @@ export function StaffPunch({ menu, branchId }: Props) {
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    skipCartSave.current = true;
+    const timer = window.setTimeout(() => {
+      try {
+        const stored = readStaffPunchCart(branch, localStorage);
+        const restored = rehydratePunchLines(stored.lines, publicMenu(menu, 'pickup').dishes);
+        setLines(restored.map((line) => ({
+          key: line.key,
+          dish: line.dish,
+          selection: line.selection,
+          quantity: line.quantity,
+          note: line.note,
+          unitMinor: line.unitMinor,
+        })));
+        setPlate(stored.plate);
+        setPhone(stored.phone);
+        setCouponDraft(stored.couponCode);
+        attempt.current = stored.attempt;
+      } catch {
+        setLines([]);
+        attempt.current = null;
+      }
+      skipCartSave.current = false;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [branch, menu]);
+
+  useEffect(() => {
+    if (!branch || skipCartSave.current) return;
+    try {
+      writeStaffPunchCart(branch, {
+        lines: lines.map((line) => ({
+          key: line.key,
+          dishId: line.dish.id,
+          selection: line.selection,
+          quantity: line.quantity,
+          note: line.note,
+          unitMinor: line.unitMinor,
+        })),
+        plate,
+        phone,
+        couponCode: appliedCoupon?.code ?? couponDraft,
+        attempt: attempt.current,
+      }, localStorage);
+    } catch { /* Optional persistence. */ }
+  }, [appliedCoupon, branch, couponDraft, lines, phone, plate]);
 
   function toggleAutoPrint() {
     const next = !autoPrint;
@@ -132,11 +177,59 @@ export function StaffPunch({ menu, branchId }: Props) {
   function openDish(dish: Dish) {
     const seed = defaultSelection(dish);
     setPlaced(null);
+    setEditKey(null);
     setPick(dish);
     setUnits([seed]);
     setNotes(['']);
     setActiveUnit(0);
     setError('');
+  }
+
+  function punchDish(dish: Dish) {
+    if (!isSimplePunchDish(dish)) {
+      openDish(dish);
+      return;
+    }
+    const selection = defaultSelection(dish);
+    const unitMinor = Math.round(unitPrice(dish, selection) * 100);
+    const bucket = `${serializeSelection(selection)}|`;
+    setPlaced(null);
+    setError('');
+    setLines((prev) => {
+      const match = prev.find((line) => line.dish.id === dish.id && `${serializeSelection(line.selection)}|${line.note}` === bucket);
+      if (match) {
+        return prev.map((line) => line.key === match.key ? { ...line, quantity: Math.min(20, line.quantity + 1) } : line);
+      }
+      return [...prev, {
+        key: `${dish.id}-${++lineSeq.current}`,
+        dish,
+        selection,
+        quantity: 1,
+        note: '',
+        unitMinor,
+      }];
+    });
+    clearAppliedCoupon();
+  }
+
+  function editLine(line: PunchLine) {
+    setPlaced(null);
+    setEditKey(line.key);
+    setPick(line.dish);
+    setUnits(Array.from({ length: line.quantity }, () => cloneSel(line.selection)));
+    setNotes(Array.from({ length: line.quantity }, () => line.note));
+    setActiveUnit(0);
+    setError('');
+  }
+
+  function bumpLine(key: string, delta: number) {
+    setLines((prev) => prev.flatMap((line) => {
+      if (line.key !== key) return [line];
+      const quantity = line.quantity + delta;
+      if (quantity < 1) return [];
+      return [{ ...line, quantity: Math.min(20, quantity) }];
+    }));
+    clearAppliedCoupon();
   }
 
   function changeQty(next: number) {
@@ -162,7 +255,7 @@ export function StaffPunch({ menu, branchId }: Props) {
       setError(text('Choose the required options for each item.', 'اختر الخيارات المطلوبة لكل قطعة.'));
       return;
     }
-    const stamp = Date.now();
+    const stamp = ++lineSeq.current;
     const merged = new Map<string, PunchLine>();
     units.forEach((selection, index) => {
       const note = (notes[index] ?? '').trim();
@@ -181,8 +274,12 @@ export function StaffPunch({ menu, branchId }: Props) {
         });
       }
     });
-    setLines((prev) => [...prev, ...merged.values()]);
+    setLines((prev) => {
+      const kept = editKey ? prev.filter((line) => line.key !== editKey) : prev;
+      return [...kept, ...merged.values()];
+    });
     setPick(null);
+    setEditKey(null);
     clearAppliedCoupon();
   }
 
@@ -261,6 +358,22 @@ export function StaffPunch({ menu, branchId }: Props) {
         ? attempt.current
         : { body: bodyText, key: newIdempotencyKey() };
       attempt.current = held;
+      try {
+        writeStaffPunchCart(branch, {
+          lines: lines.map((line) => ({
+            key: line.key,
+            dishId: line.dish.id,
+            selection: line.selection,
+            quantity: line.quantity,
+            note: line.note,
+            unitMinor: line.unitMinor,
+          })),
+          plate,
+          phone,
+          couponCode: appliedCoupon?.code ?? couponDraft,
+          attempt: held,
+        }, localStorage);
+      } catch { /* Optional persistence. */ }
       const response = await fetch('/api/admin/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -270,7 +383,10 @@ export function StaffPunch({ menu, branchId }: Props) {
       if (!response.ok || !body.id || !Number.isSafeInteger(body.orderNumber)) {
         // CONFLICT = same key, different body — drop the held key so staff can retry cleanly.
         // Keep the key on network/5xx paths (catch below) so a lost response still dedupes.
-        if (body.code === 'CONFLICT') attempt.current = null;
+        if (body.code === 'CONFLICT') {
+          attempt.current = null;
+          try { writeStaffPunchCart(branch, { lines: lines.map((line) => ({ key: line.key, dishId: line.dish.id, selection: line.selection, quantity: line.quantity, note: line.note, unitMinor: line.unitMinor })), plate, phone, couponCode: appliedCoupon?.code ?? couponDraft, attempt: null }, localStorage); } catch { /* Optional persistence. */ }
+        }
         setPlaced(null);
         setError(body.code === 'CLOSED'
           ? text('Branch is outside staff hours.', 'الفرع خارج ساعات عمل الموظفين.')
@@ -283,6 +399,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         return;
       }
       attempt.current = null;
+      try { clearStaffPunchCart(branch, localStorage); } catch { /* Optional persistence. */ }
       setLines([]);
       setPlate('');
       setPhone('');
@@ -291,7 +408,9 @@ export function StaffPunch({ menu, branchId }: Props) {
       setCouponMessage('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
-      void autoPrintStaffOrder(body.id);
+      setPrintFailedId(null);
+      const printed = await autoPrintStaffOrder(body.id);
+      if (printed === 'failed') setPrintFailedId(body.id);
     } catch {
       // Keep attempt.current so a lost response / network retry reuses the same key.
       setPlaced(null);
@@ -351,7 +470,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         {filtered.map((dish) => {
           const name = ar ? dish.nameAr || dish.name : dish.name;
           const price = formatMinor(Math.round(unitPrice(dish, defaultSelection(dish)) * 100), lang);
-          return <button key={dish.id} type="button" className="staff-punch-dish" disabled={busy} onClick={() => openDish(dish)}>
+          return <button key={dish.id} type="button" className="staff-punch-dish" disabled={busy} onClick={() => punchDish(dish)}>
             <span className="staff-punch-dish-name">{name}</span>
             <span className="staff-punch-dish-price" dir="ltr">{price}</span>
           </button>;
@@ -365,14 +484,18 @@ export function StaffPunch({ menu, branchId }: Props) {
           {lines.map((line) => {
             const choices = selectionLabel(line.dish, line.selection, lang, t);
             return <li key={line.key}>
-              <div>
-                <strong>{line.quantity} × {ar ? line.dish.nameAr || line.dish.name : line.dish.name}</strong>
+              <button type="button" className="staff-punch-line-edit" disabled={busy} onClick={() => editLine(line)}>
+                <strong>{ar ? line.dish.nameAr || line.dish.name : line.dish.name}</strong>
                 {choices && <small>{choices}</small>}
                 {line.note && <small>{line.note}</small>}
-              </div>
+              </button>
               <div className="staff-punch-line-actions">
                 <span dir="ltr">{formatMinor(line.unitMinor * line.quantity, lang)}</span>
-                <button type="button" disabled={busy} onClick={() => { setLines((prev) => prev.filter((row) => row.key !== line.key)); clearAppliedCoupon(); }}>{text('Remove', 'حذف')}</button>
+                <div className="staff-punch-stepper">
+                  <button type="button" disabled={busy} onClick={() => bumpLine(line.key, -1)} aria-label={text('Decrease', 'إنقاص')}>−</button>
+                  <span>{line.quantity}</span>
+                  <button type="button" disabled={busy || line.quantity >= 20} onClick={() => bumpLine(line.key, 1)} aria-label={text('Increase', 'زيادة')}>+</button>
+                </div>
               </div>
             </li>;
           })}
@@ -455,6 +578,17 @@ export function StaffPunch({ menu, branchId }: Props) {
           </div>
         )}
         {error && !pick && <p role="alert" className="staff-error">{error}</p>}
+        {printFailedId && (
+          <p role="alert" className="staff-error">
+            {text('Could not print the kitchen ticket.', 'تعذّرت طباعة تذكرة المطبخ.')}{' '}
+            <button type="button" disabled={printRetrying} onClick={() => {
+              setPrintRetrying(true);
+              void autoPrintStaffOrder(printFailedId).then((result) => {
+                if (result !== 'failed') setPrintFailedId(null);
+              }).finally(() => setPrintRetrying(false));
+            }}>{text('Retry print', 'إعادة الطباعة')}</button>
+          </p>
+        )}
         {lines.length > 0 && !plate.trim() && !error && (
           <p className="staff-punch-need" role="status">{text('Enter a plate to place the order.', 'أدخل رقم اللوحة لإرسال الطلب.')}</p>
         )}
@@ -478,7 +612,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             <h3>{ar ? pick.nameAr || pick.name : pick.name}</h3>
             <p className="staff-punch-sheet-price" dir="ltr">{formatMinor(sheetTotal, lang)}</p>
           </div>
-          <button type="button" onClick={() => setPick(null)}>{text('Close', 'إغلاق')}</button>
+          <button type="button" onClick={() => { setPick(null); setEditKey(null); }}>{text('Close', 'إغلاق')}</button>
         </header>
 
         {units.length > 1 && (
@@ -551,7 +685,7 @@ export function StaffPunch({ menu, branchId }: Props) {
             <button type="button" onClick={() => changeQty(units.length + 1)} aria-label={text('Increase', 'زيادة')}>+</button>
           </div>
           <button type="button" className="primary" disabled={!sheetReady} onClick={addLine}>
-            {text('Add', 'إضافة')} · <span dir="ltr">{formatMinor(sheetTotal, lang)}</span>
+            {editKey ? text('Save', 'حفظ') : text('Add', 'إضافة')} · <span dir="ltr">{formatMinor(sheetTotal, lang)}</span>
           </button>
         </div>
       </div>

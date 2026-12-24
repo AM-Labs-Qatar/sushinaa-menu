@@ -21,6 +21,8 @@ import { CategoryList } from "./CategoryList";
 import { MenuList } from "./MenuList";
 import { Dashboard } from "./Dashboard";
 import { Orders } from "./Orders";
+import { AdminAutoPrint } from "./AdminAutoPrint";
+import { unprintedNavCount } from "@/ordering/live-auto-print";
 import { Payments } from "./Payments";
 import { StaffPanel } from "./StaffPanel";
 import { StaffPunch } from "./StaffPunch";
@@ -34,6 +36,7 @@ import { hasOrderingMode, menuHasOrderingMode } from "@/branches/ordering-modes"
 import { confirmDiscard } from "./Fields";
 import { useNotify } from "./Notices";
 import { SupervisorPinPrompt } from "./SupervisorPinPrompt";
+import { CashierSwitch } from "./CashierSwitch";
 export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role: Role; branchId?: string }) {
   const { lang } = useLocale();
   const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;
@@ -72,8 +75,9 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   },[mobileNav]);
   const [orderIntent,setOrderIntent]=useState<OrderIntent&{key:number}>({key:0});
   const [paymentIntent,setPaymentIntent]=useState<{orderId?:string;key:number}>({key:0});
-  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],Shifts:['Shift / Close day','فتح وإغلاق اليوم','clock'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],SupervisorPin:['Supervisor PIN','رمز المشرف','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
+  const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],Shifts:['Shifts','الورديات','clock'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],SupervisorPin:['Supervisor PIN','رمز المشرف','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
   const [unreadOrders, setUnreadOrders] = useState(0);
+  const [unprintedOrders, setUnprintedOrders] = useState(0);
   const [snapshot, setSnapshot] = useState(initial);
   const params = useSearchParams();
   const staffPunchAvailable = role === 'admin'
@@ -205,7 +209,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
         <nav className="ops-sidebar-nav" aria-label={text('Administration navigation','التنقل الإداري')}>{navGroups.map(group=><div key={group.id} className="ops-nav-group">
           {group.id!=='dashboard'?<span className="ops-sidebar-label">{text(group.label[0],group.label[1])}</span>:null}
           {group.items.map(s=><button key={s} className={section===s?'active':''} aria-current={section===s?'page':undefined} aria-label={labels[s][ar?1:0]} onClick={()=>navigate(s)}>
-            <OpsIcon name={labels[s][2]}/><span>{labels[s][ar?1:0]}</span>{s==='Orders'&&<span className={unreadOrders?'ops-nav-count':'ops-nav-live'} aria-hidden="true">{unreadOrders||text('Live','مباشر')}</span>}
+            <OpsIcon name={labels[s][2]}/><span>{labels[s][ar?1:0]}</span>{s==='Orders'&&<span className={unprintedNavCount(section,unprintedOrders)||unreadOrders?'ops-nav-count':'ops-nav-live'} aria-hidden="true">{unprintedNavCount(section,unprintedOrders)||unreadOrders||text('Live','مباشر')}</span>}
           </button>)}
         </div>)}</nav>
         <div className="ops-sidebar-bottom">
@@ -216,6 +220,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
       <div className="admin-main">
         <header className="ops-topbar"><div><button className="ops-mobile-menu" aria-label={text('Open navigation','فتح التنقل')} aria-expanded={mobileNav} onClick={()=>{navOpenedAt.current=Date.now();setMobileNav(true);}}><OpsIcon name="hamburger"/>{unreadOrders>0&&<span className="staff-unread">{unreadOrders}</span>}</button><span className="ops-breadcrumb">{ar?menu.settings.nameAr:menu.settings.name}<span>/</span><strong>{labels[section][ar?1:0]}</strong></span></div><div className="ops-topbar-controls">
           {role==='admin'||branchApproval?<label className="ops-global-branch"><OpsIcon name="branches" size={18}/><select aria-label={text('Order branch','فرع الطلب')} value={branch} onChange={e=>{if(confirmDiscard()){const v=e.target.value;setBranch(v);if(v)setBranchApproval(null);}}}><option value="">{text('All branches','جميع الفروع')}</option>{branchRows.map(b=><option value={b.slug} key={b.slug}>{ar?b.nameAr:b.name}</option>)}</select></label>:<><span className="ops-branch-fixed"><OpsIcon name="branches" size={17}/>{selectedBranch?(ar?selectedBranch.nameAr:selectedBranch.name):text('Your branch','فرعك')}</span><button type="button" className="ops-quiet-button" onClick={()=>setPinForBranches(true)}>{text('View all branches','عرض جميع الفروع')}</button></>}
+          <CashierSwitch/>
           <LangButton tone="light"/>
         </div></header>
         <main className="admin-content">
@@ -299,6 +304,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
               branchId={role === "branch_staff" ? branchId : branch || undefined}
             />
           )}
+          <AdminAutoPrint branch={branch} approvalToken={branchApproval?.token} onUnprinted={setUnprintedOrders} />
           <Orders active={section === "Orders" || section === "History" || section === "Voided"} view={section==='History'?'history':section==='Voided'?'voided':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} approvalToken={branchApproval?.token} />
           {pinForBranches && branchId && (
             <SupervisorPinPrompt

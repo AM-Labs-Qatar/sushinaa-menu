@@ -19,11 +19,15 @@ let initDb: (typeof import('../src/cms/db'))['initDb'];
 let createStaffOrder: (typeof import('../src/ordering/staff-create'))['createStaffOrder'];
 let transitionOrder: (typeof import('../src/ordering/orders'))['transitionOrder'];
 let voidOrder: (typeof import('../src/ordering/order-void'))['voidOrder'];
+let applyOrderEdit: (typeof import('../src/ordering/order-edits'))['applyOrderEdit'];
+let settleAdjustment: (typeof import('../src/ordering/order-edits'))['settleAdjustment'];
 let openShift: (typeof import('../src/ordering/shifts'))['openShift'];
 let closeShift: (typeof import('../src/ordering/shifts'))['closeShift'];
+let closeBusinessDay: (typeof import('../src/ordering/shifts'))['closeBusinessDay'];
 let getShiftState: (typeof import('../src/ordering/shifts'))['getShiftState'];
 let listClosedShifts: (typeof import('../src/ordering/shifts'))['listClosedShifts'];
 let getClosedShift: (typeof import('../src/ordering/shifts'))['getClosedShift'];
+let getClosedBusinessDay: (typeof import('../src/ordering/shifts'))['getClosedBusinessDay'];
 let opsRoute: typeof import('../src/app/api/admin/operations/route');
 let shiftsRoute: typeof import('../src/app/api/admin/shifts/route');
 let dir: string;
@@ -44,6 +48,8 @@ if (!dish) throw new Error('fixture menu has no priced simple dish');
 const selection = defaultSelection(dish);
 const unit = Math.round(unitPrice(dish, selection) * 100);
 const ctx = { actor: 'cashier1', ip: '127.0.0.1', userAgent: 'test' };
+const ctxB = { actor: 'cashier2', ip: '127.0.0.1', userAgent: 'test' };
+const adminCtx = { actor: 'shift-admin', ip: '127.0.0.1', userAgent: 'test' };
 const dtScope = { kind: 'branch' as const, branchId: 'down-town' as const };
 
 function setCookie(token: string) {
@@ -51,6 +57,21 @@ function setCookie(token: string) {
   headers.cookies = async () => ({
     get: (name: string) => (name === 'sushinaa-admin' ? { value: token } : undefined),
   });
+}
+
+async function punchAndCollect(
+  plate: string,
+  key: string,
+  at: Date,
+  tender: { kind: 'cash' | 'card'; amountMinor: number; cardLast4?: string },
+  actor = ctx,
+) {
+  const order = await createStaffOrder(
+    { branchId: 'down-town', plate, phone: '', instructions: '', couponCode: '', idempotencyKey: key, lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
+    menu, 1, dtScope, actor, actor.actor, at,
+  );
+  await transitionOrder(dtScope, order.id, { expected: 'preparing', to: 'completed', tenders: [tender] }, actor, new Date(at.getTime() + 60_000), 'branch_staff');
+  return order;
 }
 
 before(async () => {
@@ -62,7 +83,16 @@ before(async () => {
   ({ createStaffOrder } = await import('../src/ordering/staff-create'));
   ({ transitionOrder } = await import('../src/ordering/orders'));
   ({ voidOrder } = await import('../src/ordering/order-void'));
-  ({ openShift, closeShift, getShiftState, listClosedShifts, getClosedShift } = await import('../src/ordering/shifts'));
+  ({ applyOrderEdit, settleAdjustment } = await import('../src/ordering/order-edits'));
+  ({
+    openShift,
+    closeShift,
+    closeBusinessDay,
+    getShiftState,
+    listClosedShifts,
+    getClosedShift,
+    getClosedBusinessDay,
+  } = await import('../src/ordering/shifts'));
   opsRoute = await import('../src/app/api/admin/operations/route');
   shiftsRoute = await import('../src/app/api/admin/shifts/route');
   await initDb();
@@ -91,31 +121,22 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('shift opens once per branch, freezes figures at close, and prefills next opening float', async () => {
+test('close shift leaves the business day open so a second cashier can open the same day', async () => {
   const t0 = new Date('2026-10-23T12:00:00Z');
-  const shift = await openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 50000 }, ctx, t0);
-  assert.equal(shift.status, 'open');
+  const shiftA = await openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 50000 }, ctx, t0);
+  assert.equal(shiftA.status, 'open');
 
-  // Cannot open a second shift while one is open for the same branch
   await assert.rejects(
     () => openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date(t0.getTime() + 1000)),
     /SHIFT_ALREADY_OPEN/,
   );
 
-  // Punch and collect one cash order and one card order inside the shift window
-  const oCash = await createStaffOrder(
-    { branchId: 'down-town', plate: 'Q10001', phone: '', instructions: '', couponCode: '', idempotencyKey: 'sh-1', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
-    menu, 1, dtScope, ctx, 'cashier1', new Date('2026-10-23T12:05:00Z'),
-  );
-  await transitionOrder(dtScope, oCash.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'cash', amountMinor: unit }] }, ctx, new Date('2026-10-23T12:06:00Z'), 'branch_staff');
+  const oCash = await punchAndCollect('Q10001', 'sh-1', new Date('2026-10-23T12:05:00Z'), { kind: 'cash', amountMinor: unit });
+  await punchAndCollect('Q10002', 'sh-2', new Date('2026-10-23T12:10:00Z'), { kind: 'card', amountMinor: unit, cardLast4: '4242' });
+  const oRefund = await punchAndCollect('Q10003', 'sh-3', new Date('2026-10-23T12:12:00Z'), { kind: 'cash', amountMinor: unit });
+  await voidOrder({ kind: 'all' }, oRefund.id, { reason: 'staff_error' }, ctx, 'admin');
+  await db.execute({ sql: 'UPDATE orders SET voided_at=? WHERE id=?', args: ['2026-10-23T12:14:00.000Z', oRefund.id] });
 
-  const oCard = await createStaffOrder(
-    { branchId: 'down-town', plate: 'Q10002', phone: '', instructions: '', couponCode: '', idempotencyKey: 'sh-2', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
-    menu, 1, dtScope, ctx, 'cashier1', new Date('2026-10-23T12:10:00Z'),
-  );
-  await transitionOrder(dtScope, oCard.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'card', amountMinor: unit, cardLast4: '4242' }] }, ctx, new Date('2026-10-23T12:11:00Z'), 'branch_staff');
-
-  // Blind close: getShiftState and GET /api/admin/shifts hide live sales & expected cash before closing
   const state = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T12:15:00Z'));
   assert.equal('preview' in state, false);
   for (const token of [STAFF_TOK, ADMIN_TOK]) {
@@ -132,36 +153,84 @@ test('shift opens once per branch, freezes figures at close, and prefills next o
     }
   }
 
-  // Close shift with exact counted cash and verify frozen summary figures
-  const closed = await closeShift(dtScope, shift.id, { countedCashMinor: 50000 + unit, note: 'All good' }, ctx, new Date('2026-10-23T12:20:00Z'));
-  assert.equal(closed.status, 'closed');
-  assert.equal(closed.summary?.orderCount, 2);
-  assert.equal(closed.summary?.cashMinor, unit);
-  assert.equal(closed.summary?.cardMinor, unit);
-  assert.equal(closed.summary?.expectedCashMinor, 50000 + unit);
-  assert.equal(closed.summary?.overShortMinor, 0);
+  const closedA = await closeShift(
+    dtScope,
+    shiftA.id,
+    { countedCashMinor: 50000 + unit, note: 'Handover' },
+    ctx,
+    new Date('2026-10-23T12:20:00Z'),
+  );
+  assert.equal(closedA.status, 'closed');
+  assert.equal(closedA.summary?.orderCount, 2);
+  assert.equal(closedA.summary?.cashMinor, unit);
+  assert.equal(closedA.summary?.cardMinor, unit);
+  assert.equal(closedA.summary?.refundCount, 1);
+  assert.equal(closedA.summary?.refundMinor, unit);
+  assert.equal(closedA.summary?.expectedCashMinor, 50000 + unit);
+  assert.equal(closedA.summary?.overShortMinor, 0);
 
-  // Voiding an order AFTER close must NOT rewrite the frozen closed shift report
+  const dayRowsAfterShift = await db.execute({
+    sql: `SELECT COUNT(*) AS n FROM business_day_closes WHERE branch_id=? AND business_date=?`,
+    args: ['down-town', '2026-10-23'],
+  });
+  assert.equal(Number(dayRowsAfterShift.rows[0].n), 0);
+
   await voidOrder({ kind: 'all' }, oCash.id, { reason: 'staff_error' }, ctx, 'admin');
-  const stored = await getClosedShift('admin', shift.id);
+  const stored = await getClosedShift('admin', shiftA.id);
   assert.equal(stored.summary?.orderCount, 2);
   assert.equal(stored.summary?.cashMinor, unit);
 
-  // Next state same business day shows todayClosed (no financial figures) and prefills float
-  const sameDayState = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T13:00:00Z'));
-  assert.equal(sameDayState.openShift, null);
-  assert.equal(sameDayState.businessDate, '2026-10-23');
-  assert.equal(sameDayState.todayClosed?.id, shift.id);
-  assert.equal('cashMinor' in (sameDayState.todayClosed ?? {}), false);
-  assert.equal(sameDayState.previousClosingCashMinor, 50000 + unit);
+  const afterShiftClose = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T13:00:00Z'));
+  assert.equal(afterShiftClose.openShift, null);
+  assert.equal(afterShiftClose.businessDate, '2026-10-23');
+  assert.equal(afterShiftClose.dayClosed, null);
+  assert.equal(afterShiftClose.previousClosingCashMinor, 50000 + unit);
 
-  // Cannot open a second shift on the same business day after closing
+  const shiftB = await openShift(
+    dtScope,
+    { branchId: 'down-town', openingFloatMinor: 50000 + unit },
+    ctxB,
+    new Date('2026-10-23T13:05:00Z'),
+  );
+  assert.equal(shiftB.businessDate, '2026-10-23');
+  assert.equal(shiftB.openedBy, 'cashier2');
+
+  await punchAndCollect('Q10004', 'sh-4', new Date('2026-10-23T13:10:00Z'), { kind: 'card', amountMinor: unit, cardLast4: '1111' }, ctxB);
+
+  const closedB = await closeShift(dtScope, shiftB.id, { countedCashMinor: 50000 + unit }, ctxB, new Date('2026-10-23T18:00:00Z'));
+  assert.equal(closedB.summary?.orderCount, 1);
+  assert.equal(closedB.summary?.cardMinor, unit);
+
   await assert.rejects(
-    () => openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 50000 + unit }, ctx, new Date('2026-10-23T13:05:00Z')),
-    /SHIFT_ALREADY_CLOSED_TODAY/,
+    () => closeBusinessDay(dtScope, { branchId: 'down-town' }, adminCtx, 'branch_staff', new Date('2026-10-23T18:30:00Z')),
+    /FORBIDDEN/,
   );
 
-  // Opening on the next business day (06:00 AM Qatar = 03:00Z) succeeds and closes cleanly later
+  const day = await closeBusinessDay(dtScope, { branchId: 'down-town' }, adminCtx, 'admin', new Date('2026-10-23T18:30:00Z'));
+  assert.equal(day.businessDate, '2026-10-23');
+  assert.equal(day.summary.shiftCount, 2);
+  assert.equal(day.summary.orderCount, 3);
+  assert.equal(day.summary.cashMinor, unit);
+  assert.equal(day.summary.cardMinor, unit * 2);
+  assert.equal(day.summary.refundCount, 1);
+  assert.equal(day.summary.shifts.length, 2);
+
+  const dayState = await getShiftState(dtScope, 'down-town', new Date('2026-10-23T19:00:00Z'));
+  assert.equal(dayState.dayClosed?.id, day.id);
+
+  await assert.rejects(
+    () => openShift(dtScope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-10-23T19:05:00Z')),
+    /DAY_ALREADY_CLOSED/,
+  );
+
+  await assert.rejects(
+    () => closeBusinessDay(dtScope, { branchId: 'down-town' }, adminCtx, 'admin', new Date('2026-10-23T19:10:00Z')),
+    /DAY_ALREADY_CLOSED/,
+  );
+
+  const storedDay = await getClosedBusinessDay('admin', day.id);
+  assert.equal(storedDay.summary.shiftCount, 2);
+
   const nextDayShift = await openShift(
     dtScope,
     { branchId: 'down-town', openingFloatMinor: 50000 + unit },
@@ -171,7 +240,6 @@ test('shift opens once per branch, freezes figures at close, and prefills next o
   assert.equal(nextDayShift.businessDate, '2026-10-24');
   await closeShift(dtScope, nextDayShift.id, { countedCashMinor: 50000 + unit }, ctx, new Date('2026-10-24T19:00:00Z'));
 
-  // Closing a missed shift left open from yesterday does NOT block opening today
   const alThumama = { kind: 'branch' as const, branchId: 'al-thumama' as const };
   const missedYesterday = await openShift(alThumama, { branchId: 'al-thumama', openingFloatMinor: 10000 }, ctx, new Date('2026-10-20T12:00:00Z'));
   await closeShift(alThumama, missedYesterday.id, { countedCashMinor: 10000 }, ctx, new Date('2026-10-21T03:05:00Z'));
@@ -179,11 +247,127 @@ test('shift opens once per branch, freezes figures at close, and prefills next o
   assert.equal(openedToday.businessDate, '2026-10-21');
 });
 
+test('closing the business day rejects an open shift and empty days', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
+  await assert.rejects(
+    () => closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-01T18:00:00Z')),
+    /DAY_NO_SHIFTS/,
+  );
+
+  const open = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 1000 }, ctx, new Date('2026-11-01T10:00:00Z'));
+  await assert.rejects(
+    () => closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-01T18:00:00Z')),
+    /DAY_HAS_OPEN_SHIFT/,
+  );
+  await closeShift(scope, open.id, { countedCashMinor: 1000 }, ctx, new Date('2026-11-01T18:05:00Z'));
+  await closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-01T18:10:00Z'));
+});
+
+test('voided paid orders count in the shift whose voided_at window contains the void', async () => {
+  const scope = dtScope;
+  const shiftA = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-10-25T08:00:00Z'));
+  const order = await createStaffOrder(
+    { branchId: 'down-town', plate: 'Q20001', phone: '', instructions: '', couponCode: '', idempotencyKey: 'void-win-1', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
+    menu, 1, scope, ctx, 'cashier1', new Date('2026-10-25T08:10:00Z'),
+  );
+  await transitionOrder(scope, order.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'cash', amountMinor: unit }] }, ctx, new Date('2026-10-25T08:11:00Z'), 'branch_staff');
+  const closedA = await closeShift(scope, shiftA.id, { countedCashMinor: 10000 + unit }, ctx, new Date('2026-10-25T09:00:00Z'));
+  assert.equal(closedA.summary?.orderCount, 1);
+  assert.equal(closedA.summary?.refundCount, 0);
+
+  const shiftB = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 + unit }, ctxB, new Date('2026-10-25T09:05:00Z'));
+  await voidOrder({ kind: 'all' }, order.id, { reason: 'staff_error' }, ctx, 'admin');
+  await db.execute({ sql: 'UPDATE orders SET voided_at=? WHERE id=?', args: ['2026-10-25T09:20:00.000Z', order.id] });
+  const closedB = await closeShift(scope, shiftB.id, { countedCashMinor: 10000 + unit }, ctxB, new Date('2026-10-25T10:00:00Z'));
+  assert.equal(closedB.summary?.orderCount, 0);
+  assert.equal(closedB.summary?.refundCount, 1);
+  assert.equal(closedB.summary?.refundMinor, unit);
+});
+
+test('settled cash-back adjustments count in shift and day refund totals', async () => {
+  const scope = dtScope;
+  const shift = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 20000 }, ctx, new Date('2026-10-26T08:00:00Z'));
+  const order = await createStaffOrder(
+    { branchId: 'down-town', plate: 'Q30001', phone: '', instructions: '', couponCode: '', idempotencyKey: 'cashback-1', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
+    menu, 1, scope, ctx, 'cashier1', new Date('2026-10-26T08:10:00Z'),
+  );
+  await db.execute({
+    sql: 'UPDATE orders SET paid_at=?, payment_method=? WHERE id=?',
+    args: ['2026-10-26T08:11:00.000Z', 'cash', order.id],
+  });
+  await applyOrderEdit(scope, order.id, { kind: 'line_price', lineId: 'L0', unitMinor: unit - 100, reasonCode: 'goodwill' }, adminCtx, 'admin', new Date('2026-10-26T08:12:00Z'));
+  const adjustment = (await db.execute({
+    sql: 'SELECT id, amount_minor FROM order_adjustments WHERE order_id=?',
+    args: [order.id],
+  })).rows[0];
+  assert.equal(Number(adjustment.amount_minor), 100);
+  await settleAdjustment(scope, order.id, String(adjustment.id), adminCtx, new Date('2026-10-26T08:13:00Z'));
+  await transitionOrder(scope, order.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'cash', amountMinor: unit - 100 }] }, ctx, new Date('2026-10-26T08:14:00Z'), 'branch_staff');
+
+  const closed = await closeShift(scope, shift.id, { countedCashMinor: 20000 + unit - 100 }, ctx, new Date('2026-10-26T09:00:00Z'));
+  assert.equal(closed.summary?.refundCount, 1);
+  assert.equal(closed.summary?.refundMinor, 100);
+
+  const day = await closeBusinessDay(scope, { branchId: 'down-town' }, adminCtx, 'admin', new Date('2026-10-26T09:10:00Z'));
+  assert.equal(day.summary.refundCount, 1);
+  assert.equal(day.summary.refundMinor, 100);
+});
+
+test('voiding a refunded order does not count the refund twice in shift or day reports', async () => {
+  const scope = dtScope;
+  const shiftA = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-10-28T08:00:00Z'));
+  const order = await createStaffOrder(
+    { branchId: 'down-town', plate: 'Q40001', phone: '', instructions: '', couponCode: '', idempotencyKey: 'refund-void-1', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
+    menu, 1, scope, ctx, 'cashier1', new Date('2026-10-28T08:10:00Z'),
+  );
+  await transitionOrder(scope, order.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'cash', amountMinor: unit }] }, ctx, new Date('2026-10-28T08:11:00Z'), 'branch_staff');
+  const closedA = await closeShift(scope, shiftA.id, { countedCashMinor: 10000 + unit }, ctx, new Date('2026-10-28T09:00:00Z'));
+  assert.equal(closedA.summary?.refundCount, 0);
+
+  const shiftB = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 + unit }, ctxB, new Date('2026-10-28T09:05:00Z'));
+  await transitionOrder(scope, order.id, { expected: 'completed', to: 'refunded', reason: 'staff_error' }, adminCtx, new Date('2026-10-28T09:20:00Z'), 'admin');
+  const closedB = await closeShift(scope, shiftB.id, { countedCashMinor: 10000 }, ctxB, new Date('2026-10-28T10:00:00Z'));
+  assert.equal(closedB.summary?.refundCount, 1);
+  assert.equal(closedB.summary?.refundMinor, unit);
+
+  const shiftC = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-10-28T10:05:00Z'));
+  await voidOrder({ kind: 'all' }, order.id, { reason: 'staff_error' }, adminCtx, 'admin');
+  await db.execute({ sql: 'UPDATE orders SET voided_at=? WHERE id=?', args: ['2026-10-28T10:20:00.000Z', order.id] });
+  const closedC = await closeShift(scope, shiftC.id, { countedCashMinor: 10000 }, ctx, new Date('2026-10-28T11:00:00Z'));
+  assert.equal(closedC.summary?.refundCount, 0);
+  assert.equal(closedC.summary?.refundMinor, 0);
+
+  const day = await closeBusinessDay(scope, { branchId: 'down-town' }, adminCtx, 'admin', new Date('2026-10-28T11:10:00Z'));
+  assert.equal(day.summary.refundCount, 1);
+  assert.equal(day.summary.refundMinor, unit);
+});
+
+test('legacy closed-shift JSON without refund fields consolidates as zero, not NaN', async () => {
+  const scope = dtScope;
+  const shift = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 5000 }, ctx, new Date('2026-10-27T08:00:00Z'));
+  await closeShift(scope, shift.id, { countedCashMinor: 5000 }, ctx, new Date('2026-10-27T09:00:00Z'));
+  await db.execute({
+    sql: `UPDATE cashier_shifts SET summary_json=? WHERE id=?`,
+    args: [JSON.stringify({
+      orderCount: 0, posOrderCount: 0, cashMinor: 0, cardMinor: 0, sadadPosMinor: 0,
+      payAtPickupCount: 0, payAtPickupMinor: 0, sadadOrderCount: 0, sadadMinor: 0, sadadOrders: [],
+      totalSalesMinor: 0, openingFloatMinor: 5000, expectedCashMinor: 5000, countedCashMinor: 5000, overShortMinor: 0,
+    }), shift.id],
+  });
+  const stored = await getClosedShift('admin', shift.id);
+  assert.equal(stored.summary?.refundCount, 0);
+  assert.equal(stored.summary?.refundMinor, 0);
+  const day = await closeBusinessDay(scope, { branchId: 'down-town' }, adminCtx, 'admin', new Date('2026-10-27T09:10:00Z'));
+  assert.equal(day.summary.refundCount, 0);
+  assert.equal(day.summary.refundMinor, 0);
+  assert.equal(Number.isNaN(day.summary.refundMinor), false);
+});
+
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {
   await assert.rejects(() => listClosedShifts('branch_staff', 'down-town'), /FORBIDDEN/);
   await assert.rejects(() => getClosedShift('branch_staff', 'SH-00000000-0000-0000-0000-000000000000'), /FORBIDDEN/);
+  await assert.rejects(() => getClosedBusinessDay('branch_staff', 'BD-00000000-0000-0000-0000-000000000000'), /FORBIDDEN/);
 
-  // /api/admin/operations returns live counts only for staff — zero money figures leave server
   setCookie(STAFF_TOK);
   const staffRes = await opsRoute.GET(new Request('http://localhost/api/admin/operations?period=today'));
   assert.equal(staffRes.status, 200);
@@ -193,7 +377,6 @@ test('staff cannot access closed shift history, closed shift report, or dashboar
   assert.equal('series' in staffBody, false);
   assert.equal('branches' in staffBody, false);
 
-  // Admin still gets full dashboard metrics
   setCookie(ADMIN_TOK);
   const adminRes = await opsRoute.GET(new Request('http://localhost/api/admin/operations?period=today'));
   assert.equal(adminRes.status, 200);

@@ -339,6 +339,12 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const [discountNote, setDiscountNote] = useState('');
   const [pinForDiscount, setPinForDiscount] = useState(false);
   const [pinForCancel, setPinForCancel] = useState(false);
+  const [refunding, setRefunding] = useState(false);
+  const [refundReason, setRefundReason] = useState<typeof voidReasonCodes[number]>('staff_error');
+  const [refundNote, setRefundNote] = useState('');
+  const [refundHandled, setRefundHandled] = useState(false);
+  const [pinForRefund, setPinForRefund] = useState(false);
+  const [pinForVoid, setPinForVoid] = useState(false);
   const [correctMode, setCorrectMode] = useState<CounterPaymentMethod>('cash');
   const [correctReason, setCorrectReason] = useState('');
   const [correctCardLast4, setCorrectCardLast4] = useState('');
@@ -445,7 +451,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   async function postStatus(to: OrderStatus, expected: string, extra: Record<string, unknown> = {}) {
     const response = await fetch(`/api/admin/orders/${id}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to, expected, ...extra }) });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'APPROVAL_REQUIRED' || body.code === 'APPROVAL_INVALID' ? body.code : 'UPDATE_FAILED');
+    if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'REFUND_REQUIRED' ? 'REFUND_REQUIRED' : body.code === 'APPROVAL_REQUIRED' || body.code === 'APPROVAL_INVALID' ? body.code : 'UPDATE_FAILED');
   }
   function tendersForCollect(): TenderLine[] | null {
     if (!data) return null;
@@ -484,7 +490,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
       if (!opts?.skipTerminalClose && closeOnTerminal && (terminalStatuses as readonly string[]).includes(to)) { onBack(); onChange(); return true; }
       await load(); onChange();
       return true;
-    } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : e instanceof Error && e.message === 'PRINT_FAILED' ? 'PRINT_FAILED' : e instanceof Error && (e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); return false; }
+    } catch (e) { setError(e instanceof Error && e.message === 'STALE_STATUS' ? 'STALE_STATUS' : e instanceof Error && e.message === 'PRINT_FAILED' ? 'PRINT_FAILED' : e instanceof Error && e.message === 'REFUND_REQUIRED' ? 'REFUND_REQUIRED' : e instanceof Error && (e.message === 'APPROVAL_REQUIRED' || e.message === 'APPROVAL_INVALID') ? e.message : 'UPDATE_FAILED'); await load(); return false; }
     finally { setBusy(false); }
   }
 
@@ -589,14 +595,14 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     finally { setBusy(false); }
   }
 
-  async function voidInvoice() {
+  async function voidInvoice(approvalToken?: string) {
     if (!data || busy) return;
     if (voidReason === 'other' && !voidNote.trim()) { setError('UPDATE_FAILED'); return; }
     const needsRefundAttestation = voidNeedsRefundAttestation(data);
     if (needsRefundAttestation && !voidRefundHandled) { setError('REFUND_REQUIRED'); return; }
     setBusy(true); setError('');
     try {
-      const response = await fetch(`/api/admin/orders/${id}/void`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: voidReason, note: voidNote.trim() || undefined, refundHandled: needsRefundAttestation ? true : undefined }) });
+      const response = await fetch(`/api/admin/orders/${id}/void`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: voidReason, note: voidNote.trim() || undefined, refundHandled: needsRefundAttestation ? true : undefined, ...(approvalToken ? { approvalToken } : {}) }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.code === 'STALE_STATUS' ? 'STALE_STATUS' : body.code === 'REFUND_REQUIRED' ? 'REFUND_REQUIRED' : 'UPDATE_FAILED');
       notify({ tone: 'ok', text: text('Invoice voided', 'تم إلغاء الفاتورة') });
@@ -754,9 +760,9 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
           <div className="staff-action-tools">
             {!data.voidedAt && <button type="button" className="ticket-print" disabled={busy} onClick={() => void printNow(data.printCount > 0 ? 'reprint' : 'manual')}>{text(data.printCount > 0 ? 'Reprint ticket' : 'Print ticket', data.printCount > 0 ? 'إعادة طباعة التذكرة' : 'طباعة التذكرة')}</button>}
             {!data.voidedAt && data.paidAt && <button type="button" className="ticket-print" disabled={busy} onClick={() => void printSettlementNow(data.settlementPrintedAt ? 'reprint' : 'manual')}>{text(data.settlementPrintedAt ? 'Reprint payment receipt' : 'Print payment receipt', data.settlementPrintedAt ? 'إعادة طباعة إيصال الدفع' : 'طباعة إيصال الدفع')}</button>}
-            {role === 'admin' && !data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('refunded') && <button type="button" disabled={busy} onClick={() => void change('refunded')}>{text('Refund', 'استرداد')}</button>}
+            {!data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('refunded') && (role === 'admin' || data.status === 'completed') && <button type="button" disabled={busy} onClick={() => setRefunding(true)}>{text('Refund', 'استرداد')}</button>}
             {!data.voidedAt && allowedTransitions(data.status, data.paidAt).includes('cancelled') && <button type="button" className="danger" disabled={busy} onClick={() => setCancel(true)}>{text('Cancel', 'إلغاء')}</button>}
-            {role === 'admin' && !data.voidedAt && data.status !== 'cancelled' && <button type="button" className="danger" disabled={busy} onClick={() => setVoiding(true)}>{text('Void invoice', 'إلغاء الفاتورة')}</button>}
+            {!data.voidedAt && data.status !== 'cancelled' && (role === 'admin' || data.status === 'completed') && <button type="button" className="danger" disabled={busy} onClick={() => setVoiding(true)}>{text('Void invoice', 'إلغاء الفاتورة')}</button>}
           </div>
         </div>
       </section>
@@ -875,7 +881,32 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
               onClose={() => setPinForCancel(false)}
             />
           )}
-          {voiding && <form className="admin-confirm" onSubmit={e => { e.preventDefault(); void voidInvoice(); }}>
+          {refunding && <form className="admin-confirm" onSubmit={e => {
+            e.preventDefault();
+            if (refundReason === 'other' && !refundNote.trim()) { setError('UPDATE_FAILED'); return; }
+            if (voidNeedsRefundAttestation(data) && !refundHandled) { setError('REFUND_REQUIRED'); return; }
+            const extra = { reason: refundReason, note: refundNote.trim() || undefined, refundHandled: voidNeedsRefundAttestation(data) ? true : undefined };
+            if (role === 'admin') void change('refunded', extra).then((ok) => { if (ok) { setRefunding(false); setRefundNote(''); setRefundHandled(false); } });
+            else setPinForRefund(true);
+          }}>
+            <label>{text('Refund reason', 'سبب الاسترداد')}<select value={refundReason} onChange={e => setRefundReason(e.target.value as typeof refundReason)}>{voidReasonCodes.map(r => <option key={r} value={r}>{voidReasons[r]}</option>)}</select></label>
+            <label className="staff-tender-reason">{text('Note', 'ملاحظة')}
+              <input value={refundNote} maxLength={200} disabled={busy} placeholder={text('Why is this payment being refunded?', 'لماذا يتم استرداد هذا الدفع؟')} onChange={(e) => setRefundNote(e.target.value)} />
+            </label>
+            {voidNeedsRefundAttestation(data) && <label className="staff-tender-reason"><input type="checkbox" checked={refundHandled} disabled={busy} onChange={(e) => setRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
+            <div className="admin-actions"><button className="danger" disabled={busy || (refundReason === 'other' && !refundNote.trim()) || (voidNeedsRefundAttestation(data) && !refundHandled)} type="submit">{text('Confirm refund', 'تأكيد الاسترداد')}</button><button type="button" onClick={() => setRefunding(false)}>{t.close}</button></div>
+          </form>}
+          {pinForRefund && (
+            <SupervisorPinPrompt
+              branchId={data.branchId}
+              action="refund"
+              orderId={id}
+              title={text('Supervisor approval to refund', 'موافقة المشرف على الاسترداد')}
+              onApproved={({ token }) => { setPinForRefund(false); void change('refunded', { reason: refundReason, note: refundNote.trim() || undefined, refundHandled: voidNeedsRefundAttestation(data) ? true : undefined, approvalToken: token }).then((ok) => { if (ok) { setRefunding(false); setRefundNote(''); setRefundHandled(false); } }); }}
+              onClose={() => setPinForRefund(false)}
+            />
+          )}
+          {voiding && <form className="admin-confirm" onSubmit={e => { e.preventDefault(); if (role !== 'admin' && data.status === 'completed') setPinForVoid(true); else void voidInvoice(); }}>
             <label>{text('Void reason', 'سبب الإلغاء')}<select value={voidReason} onChange={e => setVoidReason(e.target.value as typeof voidReason)}>{voidReasonCodes.map(r => <option key={r} value={r}>{voidReasons[r]}</option>)}</select></label>
             <label className="staff-tender-reason">{text('Note', 'ملاحظة')}
               <input value={voidNote} maxLength={200} disabled={busy} placeholder={text('Why is this invoice being voided?', 'لماذا يتم إلغاء هذه الفاتورة؟')} onChange={(e) => setVoidNote(e.target.value)} />
@@ -883,6 +914,16 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
             {voidNeedsRefundAttestation(data) && <label className="staff-tender-reason"><input type="checkbox" checked={voidRefundHandled} disabled={busy} onChange={(e) => setVoidRefundHandled(e.target.checked)} /> {text('Sadad refund handled', 'تم استرداد دفعة سداد')}</label>}
             <div className="admin-actions"><button className="danger" disabled={busy || (voidReason === 'other' && !voidNote.trim()) || (voidNeedsRefundAttestation(data) && !voidRefundHandled)} type="submit">{text('Confirm void', 'تأكيد الإلغاء')}</button><button type="button" onClick={() => setVoiding(false)}>{t.close}</button></div>
           </form>}
+          {pinForVoid && (
+            <SupervisorPinPrompt
+              branchId={data.branchId}
+              action="void_completed"
+              orderId={id}
+              title={text('Supervisor approval to void', 'موافقة المشرف على إلغاء الفاتورة')}
+              onApproved={({ token }) => { setPinForVoid(false); void voidInvoice(token); }}
+              onClose={() => setPinForVoid(false)}
+            />
+          )}
           <details className="staff-history"><summary>{text('Order history', 'سجل الطلب')}</summary><ol>{data.history.map((h,i) => <li key={i}><time>{formatQatarDateTime(h.at)}</time> · {staffLabels[staffStatus(h.to)][lang]}{h.reason && ` · ${reasons[h.reason as keyof typeof reasons] || h.reason}`}</li>)}</ol></details>
         </section>
       </article>

@@ -31,12 +31,18 @@ export const tenderLineSchema = z.object({
   amountMinor: z.number().int().positive(),
   cardLast4: z.string().refine(isCardLast4).optional(),
 }).strict();
+export const statusReasons = [...cancellationReasons, 'staff_error', 'test_order', 'created_in_error', 'other'] as const;
 export const statusBody = z.object({ to: z.enum(statuses), expected: z.enum(statuses),
   recordPayment: z.boolean().optional(),
   // Empty tenders allowed only when server-computed due is 0 (validateTenders).
   tenders: z.array(tenderLineSchema).max(2).optional(),
-  reason: z.enum(cancellationReasons).optional(),
-}).strict().refine(v => v.to !== 'cancelled' || Boolean(v.reason));
+  reason: z.enum(statusReasons).optional(),
+  note: z.string().trim().max(200).optional(),
+  refundHandled: z.boolean().optional(),
+}).strict()
+  .refine(v => v.to !== 'cancelled' || Boolean(v.reason && (cancellationReasons as readonly string[]).includes(v.reason)))
+  .refine(v => v.to !== 'refunded' || Boolean(v.reason))
+  .refine(v => v.to !== 'refunded' || v.reason !== 'other' || Boolean(v.note?.trim()), { message: 'A note is required when the reason is Other' });
 export type StatusInput = z.infer<typeof statusBody>;
 
 // Admin correction of a settled counter order's payment method. The reason is
@@ -103,6 +109,10 @@ export const closeShiftBody = z.object({
   countedCashMinor: z.number().int().min(0).max(100_000_000),
   note: z.string().trim().max(300).optional(),
 }).strict();
+export const closeBusinessDayBody = z.object({
+  branchId: branchId,
+}).strict();
+export const businessDayId = z.string().regex(/^BD-[0-9a-f-]{36}$/);
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;

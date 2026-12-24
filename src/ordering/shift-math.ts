@@ -17,11 +17,48 @@ export type ShiftSummary = {
   sadadOrderCount: number;
   sadadMinor: number;
   sadadOrders: ShiftSadadOrder[];
+  refundCount: number;
+  refundMinor: number;
   totalSalesMinor: number;
   openingFloatMinor: number;
   expectedCashMinor: number;
   countedCashMinor: number | null;
   overShortMinor: number | null;
+};
+
+/** One closed shift's frozen figures, embedded in a day-close consolidation. */
+export type DayShiftBreakdown = {
+  id: string;
+  openedBy: string;
+  closedBy: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  openingFloatMinor: number;
+  countedCashMinor: number | null;
+  overShortMinor: number | null;
+  orderCount: number;
+  cashMinor: number;
+  cardMinor: number;
+  sadadPosMinor: number;
+  sadadMinor: number;
+  payAtPickupMinor: number;
+  refundCount: number;
+  refundMinor: number;
+  totalSalesMinor: number;
+};
+
+export type DaySummary = {
+  shiftCount: number;
+  shifts: DayShiftBreakdown[];
+  orderCount: number;
+  cashMinor: number;
+  cardMinor: number;
+  sadadPosMinor: number;
+  sadadMinor: number;
+  payAtPickupMinor: number;
+  refundCount: number;
+  refundMinor: number;
+  totalSalesMinor: number;
 };
 
 export type ShiftOrderFact = {
@@ -38,6 +75,35 @@ export type ShiftTenderFact = {
   kind: 'cash' | 'card';
   amountMinor: number;
 };
+
+function finiteMinor(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Old closed-shift JSON omitted refund fields; treat those as zero, never NaN. */
+export function normalizeShiftSummary(raw: unknown): ShiftSummary {
+  const row = raw && typeof raw === 'object' ? raw as Partial<ShiftSummary> : {};
+  return {
+    orderCount: finiteMinor(row.orderCount),
+    posOrderCount: finiteMinor(row.posOrderCount),
+    cashMinor: finiteMinor(row.cashMinor),
+    cardMinor: finiteMinor(row.cardMinor),
+    sadadPosMinor: finiteMinor(row.sadadPosMinor),
+    payAtPickupCount: finiteMinor(row.payAtPickupCount),
+    payAtPickupMinor: finiteMinor(row.payAtPickupMinor),
+    sadadOrderCount: finiteMinor(row.sadadOrderCount),
+    sadadMinor: finiteMinor(row.sadadMinor),
+    sadadOrders: Array.isArray(row.sadadOrders) ? row.sadadOrders : [],
+    refundCount: finiteMinor(row.refundCount),
+    refundMinor: finiteMinor(row.refundMinor),
+    totalSalesMinor: finiteMinor(row.totalSalesMinor),
+    openingFloatMinor: finiteMinor(row.openingFloatMinor),
+    expectedCashMinor: finiteMinor(row.expectedCashMinor),
+    countedCashMinor: row.countedCashMinor == null ? null : finiteMinor(row.countedCashMinor),
+    overShortMinor: row.overShortMinor == null ? null : finiteMinor(row.overShortMinor),
+  };
+}
 
 /**
  * Pure shift-report calculation computed and persisted when a shift closes
@@ -56,6 +122,7 @@ export function computeShiftSummary(input: {
   countedCashMinor: number | null;
   orders: readonly ShiftOrderFact[];
   tenders: readonly ShiftTenderFact[];
+  refunds?: readonly { totalMinor: number }[];
 }): ShiftSummary {
   const orderIds = new Set(input.orders.map((order) => order.id));
   let cashMinor = 0;
@@ -96,6 +163,10 @@ export function computeShiftSummary(input: {
     }
   }
 
+  const refunds = input.refunds ?? [];
+  let refundMinor = 0;
+  for (const refund of refunds) refundMinor += finiteMinor(refund.totalMinor);
+
   const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
   const expectedCashMinor = input.openingFloatMinor + cashMinor;
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
@@ -111,11 +182,64 @@ export function computeShiftSummary(input: {
     sadadOrderCount,
     sadadMinor,
     sadadOrders,
+    refundCount: refunds.length,
+    refundMinor,
     totalSalesMinor,
     openingFloatMinor: input.openingFloatMinor,
     expectedCashMinor,
     countedCashMinor: input.countedCashMinor,
     overShortMinor,
+  };
+}
+
+/** Consolidate frozen shift summaries into a Final Day Closing Report. */
+export function computeDaySummary(
+  shifts: readonly {
+    id: string;
+    openedBy: string;
+    closedBy: string | null;
+    openedAt: string;
+    closedAt: string | null;
+    openingFloatMinor: number;
+    countedCashMinor: number | null;
+    summary: ShiftSummary;
+  }[],
+): DaySummary {
+  const breakdown: DayShiftBreakdown[] = shifts.map((shift) => {
+    const summary = normalizeShiftSummary(shift.summary);
+    return {
+      id: shift.id,
+      openedBy: shift.openedBy,
+      closedBy: shift.closedBy,
+      openedAt: shift.openedAt,
+      closedAt: shift.closedAt,
+      openingFloatMinor: shift.openingFloatMinor,
+      countedCashMinor: shift.countedCashMinor,
+      overShortMinor: summary.overShortMinor,
+      orderCount: summary.orderCount,
+      cashMinor: summary.cashMinor,
+      cardMinor: summary.cardMinor,
+      sadadPosMinor: summary.sadadPosMinor,
+      sadadMinor: summary.sadadMinor,
+      payAtPickupMinor: summary.payAtPickupMinor,
+      refundCount: summary.refundCount,
+      refundMinor: summary.refundMinor,
+      totalSalesMinor: summary.totalSalesMinor,
+    };
+  });
+
+  return {
+    shiftCount: breakdown.length,
+    shifts: breakdown,
+    orderCount: breakdown.reduce((sum, row) => sum + row.orderCount, 0),
+    cashMinor: breakdown.reduce((sum, row) => sum + row.cashMinor, 0),
+    cardMinor: breakdown.reduce((sum, row) => sum + row.cardMinor, 0),
+    sadadPosMinor: breakdown.reduce((sum, row) => sum + row.sadadPosMinor, 0),
+    sadadMinor: breakdown.reduce((sum, row) => sum + row.sadadMinor, 0),
+    payAtPickupMinor: breakdown.reduce((sum, row) => sum + row.payAtPickupMinor, 0),
+    refundCount: breakdown.reduce((sum, row) => sum + row.refundCount, 0),
+    refundMinor: breakdown.reduce((sum, row) => sum + row.refundMinor, 0),
+    totalSalesMinor: breakdown.reduce((sum, row) => sum + row.totalSalesMinor, 0),
   };
 }
 

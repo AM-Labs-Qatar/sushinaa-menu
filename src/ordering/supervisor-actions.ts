@@ -11,5 +11,7 @@ export const SUPERVISOR_PIN_ACTIONS = [
   'view_all_branches',
   'menu_edit',
   'coupon_generate',
+  'refund',
+  'void_completed',
 ] as const;
 export type SupervisorPinAction = (typeof SUPERVISOR_PIN_ACTIONS)[number];

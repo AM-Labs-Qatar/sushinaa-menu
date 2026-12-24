@@ -1,0 +1,83 @@
+import { BRANCHES, configuredBranches } from '@/branches/branches';
+import { minorAmount } from '@/lib/money';
+import type { BusinessDayClose } from '@/ordering/shifts';
+import { qatarTime, receiptBranchPhone } from '@/ordering/ticket';
+import { ThermalBrand, ThermalPaper } from './ThermalPaper';
+
+function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+  return (
+    <div className={`thermal-row${bold ? ' thermal-total' : ''}`}>
+      <span>{label}</span>
+      <span>{value}</span>
+    </div>
+  );
+}
+
+export function DayClosingReport({
+  day,
+  logo,
+  branches,
+  embedded = false,
+}: {
+  day: BusinessDayClose;
+  logo?: string;
+  branches?: Parameters<typeof configuredBranches>[0];
+  embedded?: boolean;
+}) {
+  const summary = day.summary;
+  const branch = (branches ? configuredBranches(branches) : BRANCHES).find((b) => b.slug === day.branchId);
+  const branchName = branch?.name ?? day.branchId;
+  const branchPhone = receiptBranchPhone(day.branchId, branches) ?? undefined;
+
+  return (
+    <ThermalPaper embedded={embedded}>
+      <ThermalBrand branchName={branchName} branchPhone={branchPhone} logo={logo} />
+      <p className="ticket-banner">Final Day Closing Report</p>
+      <hr className="thermal-rule" />
+      <Row label="Closed By:" value={day.closedBy} />
+      <Row label="Business Date:" value={day.businessDate} />
+      <Row label="Close Time:" value={qatarTime(day.closedAt)} />
+      <Row label="Shifts:" value={String(summary.shiftCount)} />
+      <Row label="Orders:" value={String(summary.orderCount)} />
+      <hr className="thermal-rule" />
+
+      <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>Day Totals</p>
+      <Row label="- Cash Sales" value={minorAmount(summary.cashMinor)} />
+      <Row label="- Card Sales" value={minorAmount(summary.cardMinor)} />
+      <Row label="- Sadad POS" value={minorAmount(summary.sadadPosMinor)} />
+      <Row label="- Website (Sadad)" value={minorAmount(summary.sadadMinor)} />
+      {summary.payAtPickupMinor > 0 && (
+        <Row label="- Pay at Pickup" value={minorAmount(summary.payAtPickupMinor)} />
+      )}
+      <Row label={`- Refunds (${summary.refundCount})`} value={minorAmount(summary.refundMinor)} />
+      <Row label="Total Sales (QAR)" value={minorAmount(summary.totalSalesMinor)} bold />
+      <hr className="thermal-rule" />
+
+      <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>Per Shift</p>
+      {summary.shifts.map((shift, index) => (
+        <div key={shift.id}>
+          <p style={{ margin: '1.5mm 0', fontWeight: 700 }}>
+            Shift {index + 1} ({shift.closedBy ?? shift.openedBy})
+          </p>
+          <Row label="- Open" value={qatarTime(shift.openedAt)} />
+          {shift.closedAt && <Row label="- Close" value={qatarTime(shift.closedAt)} />}
+          <Row label="- Opening Float" value={minorAmount(shift.openingFloatMinor)} />
+          <Row
+            label="- Counted Cash"
+            value={shift.countedCashMinor != null ? minorAmount(shift.countedCashMinor) : '0.00'}
+          />
+          <Row
+            label="- Over/Short"
+            value={shift.overShortMinor != null ? minorAmount(shift.overShortMinor) : '0.00'}
+          />
+          <Row label="- Cash" value={minorAmount(shift.cashMinor)} />
+          <Row label="- Card" value={minorAmount(shift.cardMinor)} />
+          <Row label="- Orders" value={String(shift.orderCount)} />
+          <Row label={`- Refunds (${shift.refundCount})`} value={minorAmount(shift.refundMinor)} />
+          <Row label="- Shift Sales" value={minorAmount(shift.totalSalesMinor)} bold />
+          {index < summary.shifts.length - 1 && <hr className="thermal-rule" />}
+        </div>
+      ))}
+    </ThermalPaper>
+  );
+}

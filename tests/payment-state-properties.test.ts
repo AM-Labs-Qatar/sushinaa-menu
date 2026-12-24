@@ -19,7 +19,7 @@ function rng(seed: number) {
 }
 const pick = <T>(rand: () => number, list: readonly T[]) => list[Math.floor(rand() * list.length)];
 
-test('order status: random walks never revisit a status, never leave completed or refunded, and refund only a paid order', () => {
+test('order status: random walks never revisit a status, never leave refunded, and refund only a paid order', () => {
   for (let seed = 1; seed <= RUNS; seed += 1) {
     const rand = rng(seed);
     const paidAt = rand() < 0.5 ? '2026-12-15T08:00:00.000Z' : null;
@@ -34,8 +34,14 @@ test('order status: random walks never revisit a status, never leave completed o
       status = to;
       seen.add(to);
     }
-    if (status === 'completed' || status === 'refunded') {
+    if (status === 'refunded') {
       for (const to of statuses) assert.equal(canTransition(status, to, paidAt), false, `seed ${seed}: ${status} -> ${to}`);
+    }
+    if (status === 'completed') {
+      for (const to of statuses) {
+        if (to === 'refunded') assert.equal(canTransition(status, to, paidAt), Boolean(paidAt), `seed ${seed}: completed -> refunded`);
+        else assert.equal(canTransition(status, to, paidAt), false, `seed ${seed}: ${status} -> ${to}`);
+      }
     }
     assert.ok(seen.size <= statuses.length);
   }
