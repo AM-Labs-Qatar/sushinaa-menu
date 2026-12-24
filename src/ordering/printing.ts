@@ -64,6 +64,21 @@ export async function claimPrint(scope: BranchScope, id: string, mode: PrintClai
   throw new OrderError('ALREADY_PRINTED', 409);
 }
 
+/**
+ * Clear a print claim when printing or confirmation fails, so the order is not
+ * stranded until PRINT_CLAIM_MS expires. Only clears if claimId still matches.
+ */
+export async function releasePrintClaim(scope: BranchScope, id: string, claimId: string) {
+  await initOrders();
+  const branch = branchClause(scope);
+  const result = await db.execute({
+    sql: `UPDATE orders SET print_claim_id=NULL, print_claimed_at=NULL
+      WHERE id=? AND ${branch.sql} AND print_claim_id=?`,
+    args: [id, ...branch.args, claimId],
+  });
+  return { released: result.rowsAffected === 1 };
+}
+
 export async function confirmPrint(scope: BranchScope, id: string, claimId: string, ctx: AuditContext, now = new Date()) {
   await initOrders();
   const branch = branchClause(scope);

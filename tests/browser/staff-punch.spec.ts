@@ -37,6 +37,7 @@ test('staff POS allows selecting multiple toppings and exclusive None on Tempura
 
     const sheet = page.locator('.staff-punch-sheet');
     await expect(sheet).toBeVisible();
+    await expect(sheet).not.toContainText('·');
     const toppingGroup = sheet.getByRole('group', { name: 'Topping' });
     const sesame = toppingGroup.getByRole('checkbox', { name: 'Sesame' });
     const caviar = toppingGroup.getByRole('checkbox', { name: 'Orange caviar' });

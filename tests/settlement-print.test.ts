@@ -18,6 +18,7 @@ let claimSettlementPrint: (typeof import('../src/ordering/printing'))['claimSett
 let confirmSettlementPrint: (typeof import('../src/ordering/printing'))['confirmSettlementPrint'];
 let claimPrint: (typeof import('../src/ordering/printing'))['claimPrint'];
 let confirmPrint: (typeof import('../src/ordering/printing'))['confirmPrint'];
+let releasePrintClaim: (typeof import('../src/ordering/printing'))['releasePrintClaim'];
 let PRINT_CLAIM_MS: number;
 let dir: string;
 
@@ -84,7 +85,7 @@ before(async () => {
   ({ db, initDb } = await import('../src/cms/db'));
   ({ createStaffOrder } = await import('../src/ordering/staff-create'));
   ({ transitionOrder } = await import('../src/ordering/orders'));
-  ({ claimSettlementPrint, confirmSettlementPrint, claimPrint, confirmPrint, PRINT_CLAIM_MS } = await import('../src/ordering/printing'));
+  ({ claimSettlementPrint, confirmSettlementPrint, claimPrint, confirmPrint, releasePrintClaim, PRINT_CLAIM_MS } = await import('../src/ordering/printing'));
   await initDb();
   await db.execute({
     sql: 'INSERT OR REPLACE INTO menu (id, revision, content) VALUES (1, 1, ?)',
@@ -152,4 +153,21 @@ test('settlement receipt model labels Copy 3 and payment method', async () => {
   assert.ok(model.received);
   assert.ok(model.changeDue);
   assert.equal(model.cashier, 'admin');
+});
+
+test('releasePrintClaim clears only the matching claim so another tablet can immediately retry', async () => {
+  const now = new Date('2026-05-01T14:00:00.000Z');
+  const order = await punchAndSettle('Q555', now, 'cash');
+  const first = await claimPrint(allScope, order.id, 'auto', now);
+  // A mismatched claimId must not release the live claim.
+  assert.deepEqual(await releasePrintClaim(allScope, order.id, '00000000-0000-4000-8000-000000000000'), { released: false });
+  await assert.rejects(
+    claimPrint(allScope, order.id, 'auto', now),
+    (err: unknown) => err instanceof Error && 'code' in err && (err as { code: string }).code === 'PRINT_IN_PROGRESS',
+  );
+  // Matching claimId releases cleanly and allows immediate reclaim without waiting for TTL.
+  assert.deepEqual(await releasePrintClaim(allScope, order.id, first.claimId), { released: true });
+  const retry = await claimPrint(allScope, order.id, 'auto', now);
+  assert.ok(retry.claimId);
+  assert.notEqual(retry.claimId, first.claimId);
 });
