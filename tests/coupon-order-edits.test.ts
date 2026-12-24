@@ -118,3 +118,69 @@ test('a fixed amount coupon keeps its discount after an item is added', async ()
   assert.equal(Number(held.discount_minor), 100);
   assert.equal(Number(held.order_total_minor), unit * 2 - 100);
 });
+
+test('editing a coupon order honors its locked checkout snapshot even if the live coupon changes', async () => {
+  const originalCap = Math.max(1, Math.floor(unit / 20));
+  const newCap = unit * 10;
+  await coupons.createCoupon({
+    code: 'EDITLOCK', kind: 'percent', value: 50, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi', maxDiscountMinor: originalCap,
+  }, at);
+  const order = await punch('EDITLOCK', 'Q20004');
+  assert.equal(order.totalMinor, unit - originalCap);
+
+  // Mutate the live coupon row to a much higher cap and percentage.
+  await db.execute({
+    sql: 'UPDATE coupons SET value=90, max_discount_minor=? WHERE code=?',
+    args: [newCap, 'EDITLOCK'],
+  });
+
+  await edits.applyOrderEdit(admin, order.id, { kind: 'qty', lineId: 'L0', quantity: 2, reasonCode: 'customer_request' }, ctx, 'admin', at);
+  const stored = (await db.execute({ sql: 'SELECT total_minor, snapshot FROM orders WHERE id=?', args: [order.id] })).rows[0];
+  const snapCoupon = JSON.parse(String(stored.snapshot)).coupon;
+  assert.equal(Number(stored.total_minor), unit * 2 - originalCap);
+  assert.equal(snapCoupon.kind, 'percent');
+  assert.equal(snapCoupon.value, 50);
+  assert.equal(snapCoupon.maxDiscountMinor, originalCap);
+  assert.equal(snapCoupon.discountMinor, originalCap);
+});
+
+test('legacy coupon snapshot lacking kind/value falls back to coupons table and locks fields on edit', async () => {
+  await coupons.createCoupon({ code: 'EDITLEG', kind: 'percent', value: 10, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi' }, at);
+  const order = await punch('EDITLEG', 'Q20005');
+  const beforeRow = (await db.execute({ sql: 'SELECT snapshot FROM orders WHERE id=?', args: [order.id] })).rows[0];
+  const snap = JSON.parse(String(beforeRow.snapshot));
+  delete snap.coupon.kind;
+  delete snap.coupon.value;
+  await db.execute({ sql: 'UPDATE orders SET snapshot=? WHERE id=?', args: [JSON.stringify(snap), order.id] });
+
+  await edits.applyOrderEdit(admin, order.id, { kind: 'qty', lineId: 'L0', quantity: 2, reasonCode: 'customer_request' }, ctx, 'admin', at);
+  const afterRow = (await db.execute({ sql: 'SELECT total_minor, snapshot FROM orders WHERE id=?', args: [order.id] })).rows[0];
+  const next = applyOrderDiscount(unit * 2, { kind: 'percent', value: 10 });
+  const nextCoupon = JSON.parse(String(afterRow.snapshot)).coupon;
+  assert.equal(Number(afterRow.total_minor), next.totalMinor);
+  assert.equal(nextCoupon.kind, 'percent');
+  assert.equal(nextCoupon.value, 10);
+  assert.equal(nextCoupon.discountMinor, next.discountMinor);
+});
+
+test('voiding the last line of a coupon order auto-cancels instead of throwing BELOW_ZERO', async () => {
+  await coupons.createCoupon({ code: 'EDITVOIDP', kind: 'percent', value: 15, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi' }, at);
+  const pctOrder = await punch('EDITVOIDP', 'Q20006');
+  const pctRes = await edits.applyOrderEdit(admin, pctOrder.id, { kind: 'void', lineId: 'L0', reasonCode: 'customer_request' }, ctx, 'admin', at);
+  assert.equal(pctRes.totalMinor, 0);
+  assert.equal(pctRes.cancelled, true);
+  const pctRow = (await db.execute({ sql: 'SELECT status, total_minor FROM orders WHERE id=?', args: [pctOrder.id] })).rows[0];
+  assert.equal(String(pctRow.status), 'cancelled');
+  assert.equal(Number(pctRow.total_minor), 0);
+  assert.equal(String((await redemption(pctOrder.id)).state), 'released');
+
+  await coupons.createCoupon({ code: 'EDITVOIDF', kind: 'amount', value: 100, expiresAt: '2027-06-01T00:00:00.000Z', usageMode: 'multi' }, at);
+  const fixOrder = await punch('EDITVOIDF', 'Q20007');
+  const fixRes = await edits.applyOrderEdit(admin, fixOrder.id, { kind: 'void', lineId: 'L0', reasonCode: 'customer_request' }, ctx, 'admin', at);
+  assert.equal(fixRes.totalMinor, 0);
+  assert.equal(fixRes.cancelled, true);
+  const fixRow = (await db.execute({ sql: 'SELECT status, total_minor FROM orders WHERE id=?', args: [fixOrder.id] })).rows[0];
+  assert.equal(String(fixRow.status), 'cancelled');
+  assert.equal(Number(fixRow.total_minor), 0);
+  assert.equal(String((await redemption(fixOrder.id)).state), 'released');
+});

@@ -184,7 +184,8 @@ export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[], 
     const off = subtotal - totalMinor;
     if (off > 0) discounts.push({ scope: 'order', lineId: null, amountMinor: off });
   }
-  if (coupon) {
+  const activeCount = lines.filter((line) => !line.voided).length;
+  if (coupon && activeCount > 0) {
     try {
       totalMinor = applyOrderDiscount(totalMinor, coupon).totalMinor;
     } catch (error) {
@@ -193,7 +194,7 @@ export function applyEdits(snapshotLines: WorkingLine[], edits: ResolvedEdit[], 
     }
   }
   if (totalMinor < 0) throw new EditRejection('BELOW_ZERO');
-  return { lines, totalMinor, discounts, activeCount: lines.filter((line) => !line.voided).length };
+  return { lines, totalMinor, discounts, activeCount };
 }
 
 export type OrderTotals = { subtotalMinor: number; discountMinor: number; totalMinor: number };

@@ -128,7 +128,16 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   const adjustment = row.paid_at && before > after ? before - after : 0;
   const undiscounted = applyEdits(base, [...prior, resolved]).totalMinor;
   const nextSnapshot = coupon && snapshot.coupon
-    ? { ...snapshot, coupon: { ...snapshot.coupon, discountMinor: undiscounted - after, ...(coupon.maxDiscountMinor != null ? { maxDiscountMinor: coupon.maxDiscountMinor } : {}) } }
+    ? {
+      ...snapshot,
+      coupon: {
+        ...snapshot.coupon,
+        kind: coupon.kind,
+        value: coupon.value,
+        discountMinor: Math.max(0, undiscounted - after),
+        ...(coupon.maxDiscountMinor != null ? { maxDiscountMinor: coupon.maxDiscountMinor } : {}),
+      },
+    }
     : snapshot;
   const result = await db.batch([
     {
@@ -179,19 +188,21 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   return { totalMinor: after, lines: projected.lines, discounts: projected.discounts, cancelled };
 }
 
-async function couponOfferForEdit(raw: { code?: unknown } | undefined): Promise<CouponOffer | null> {
+async function couponOfferForEdit(raw: { code?: unknown; kind?: unknown; value?: unknown } | undefined): Promise<CouponOffer | null> {
   const fromSnap = couponFromSnapshot(raw);
-  if (!fromSnap || typeof raw?.code !== 'string') return fromSnap;
+  if (fromSnap) return fromSnap;
+  // Legacy snapshots written before kind/value were captured still carry code only.
+  if (typeof raw?.code !== 'string' || raw.kind != null || raw.value != null) return null;
   const row = (await db.execute({
     sql: 'SELECT kind, value, max_discount_minor FROM coupons WHERE code=?',
     args: [raw.code],
   })).rows[0];
-  if (!row) return fromSnap;
+  if (!row) return null;
   return couponFromSnapshot({
     kind: row.kind,
     value: Number(row.value),
     maxDiscountMinor: row.max_discount_minor == null ? null : Number(row.max_discount_minor),
-  }) ?? fromSnap;
+  });
 }
 
 /** Mark a cash-back adjustment settled (waiter returned cash). */
