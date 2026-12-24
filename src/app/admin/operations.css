@@ -443,6 +443,10 @@
 .ops-shift-table { width: 100%; border-collapse: collapse; font-size: var(--text-12); }
 .ops-shift-table th, .ops-shift-table td { text-align: start; padding: var(--space-8); border-bottom: 1px solid var(--admin-c-e8e1d7); white-space: nowrap; }
 .ops-shift-just-closed { display: grid; gap: var(--space-10); }
+.ops-denomination { display: grid; gap: var(--space-10); }
+.ops-denomination-grid { display: grid; gap: var(--space-8); }
+.ops-denomination-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--space-88) minmax(0, 1fr); align-items: center; gap: var(--space-8); font-size: var(--text-13); }
+.ops-denomination-row input { width: 100%; }
 @media (max-width: 520px) {
   .ops-shift-actions button { flex: 1; min-height: 44px; }
 }

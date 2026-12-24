@@ -156,7 +156,7 @@ test('close shift leaves the business day open so a second cashier can open the 
   const closedA = await closeShift(
     dtScope,
     shiftA.id,
-    { countedCashMinor: 50000 + unit, note: 'Handover' },
+    { countedCashMinor: 50000 + unit, countedCardMinor: unit, note: 'Handover' },
     ctx,
     new Date('2026-10-23T12:20:00Z'),
   );
@@ -168,6 +168,9 @@ test('close shift leaves the business day open so a second cashier can open the 
   assert.equal(closedA.summary?.refundMinor, unit);
   assert.equal(closedA.summary?.expectedCashMinor, 50000 + unit);
   assert.equal(closedA.summary?.overShortMinor, 0);
+  assert.equal(closedA.summary?.countedCardMinor, unit);
+  assert.equal(closedA.summary?.cardOverShortMinor, 0);
+  assert.equal(closedA.summary?.countedDenominations, null);
 
   const dayRowsAfterShift = await db.execute({
     sql: `SELECT COUNT(*) AS n FROM business_day_closes WHERE branch_id=? AND business_date=?`,
@@ -361,6 +364,34 @@ test('legacy closed-shift JSON without refund fields consolidates as zero, not N
   assert.equal(day.summary.refundCount, 0);
   assert.equal(day.summary.refundMinor, 0);
   assert.equal(Number.isNaN(day.summary.refundMinor), false);
+});
+
+test('denomination breakdown must add up to the submitted cash amount', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
+  await assert.rejects(
+    () => openShift(scope, { branchId: 'west-bay', openingFloatMinor: 20000, openingFloatDenominations: { '100': 1 } }, ctx, new Date('2026-11-02T10:00:00Z')),
+    /INVALID/,
+  );
+  const shift = await openShift(
+    scope,
+    { branchId: 'west-bay', openingFloatMinor: 20000, openingFloatDenominations: { '200': 1 } },
+    ctx,
+    new Date('2026-11-02T10:00:00Z'),
+  );
+  await assert.rejects(
+    () => closeShift(scope, shift.id, { countedCashMinor: 20000, countedDenominations: { '100': 1 } }, ctx, new Date('2026-11-02T11:00:00Z')),
+    /INVALID/,
+  );
+  const closed = await closeShift(
+    scope,
+    shift.id,
+    { countedCashMinor: 20000, countedDenominations: { '200': 1 }, countedCardMinor: 0 },
+    ctx,
+    new Date('2026-11-02T11:05:00Z'),
+  );
+  assert.equal(closed.summary?.countedDenominations?.['200'], 1);
+  assert.equal(closed.summary?.countedCardMinor, 0);
+  assert.equal(closed.summary?.cardOverShortMinor, 0);
 });
 
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {

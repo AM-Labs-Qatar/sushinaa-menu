@@ -1,5 +1,6 @@
 import { BRANCHES, configuredBranches } from '@/branches/branches';
 import { minorAmount } from '@/lib/money';
+import { QAR_DENOMINATIONS, type DenominationBreakdown } from '@/ordering/shift-math';
 import type { BusinessDayClose } from '@/ordering/shifts';
 import { qatarTime, receiptBranchPhone } from '@/ordering/ticket';
 import { ThermalBrand, ThermalPaper } from './ThermalPaper';
@@ -10,6 +11,22 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
       <span>{label}</span>
       <span>{value}</span>
     </div>
+  );
+}
+
+function DenominationRows({ breakdown }: { breakdown: DenominationBreakdown }) {
+  return (
+    <>
+      {QAR_DENOMINATIONS.map((face) => (
+        breakdown[`${face}`] > 0 ? (
+          <Row
+            key={face}
+            label={`  QAR ${face} x ${breakdown[`${face}`]}`}
+            value={minorAmount(breakdown[`${face}`] * face * 100)}
+          />
+        ) : null
+      ))}
+    </>
   );
 }
 
@@ -44,6 +61,15 @@ export function DayClosingReport({
       <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>Day Totals</p>
       <Row label="- Cash Sales" value={minorAmount(summary.cashMinor)} />
       <Row label="- Card Sales" value={minorAmount(summary.cardMinor)} />
+      {summary.countedCardMinor != null && (
+        <>
+          <Row label="- Card Terminal Count" value={minorAmount(summary.countedCardMinor)} />
+          <Row
+            label="- Card Over/Short"
+            value={summary.cardOverShortMinor != null ? minorAmount(summary.cardOverShortMinor) : '0.00'}
+          />
+        </>
+      )}
       <Row label="- Sadad POS" value={minorAmount(summary.sadadPosMinor)} />
       <Row label="- Website (Sadad)" value={minorAmount(summary.sadadMinor)} />
       {summary.payAtPickupMinor > 0 && (
@@ -62,16 +88,27 @@ export function DayClosingReport({
           <Row label="- Open" value={qatarTime(shift.openedAt)} />
           {shift.closedAt && <Row label="- Close" value={qatarTime(shift.closedAt)} />}
           <Row label="- Opening Float" value={minorAmount(shift.openingFloatMinor)} />
+          {shift.openingFloatDenominations && <DenominationRows breakdown={shift.openingFloatDenominations} />}
           <Row
             label="- Counted Cash"
             value={shift.countedCashMinor != null ? minorAmount(shift.countedCashMinor) : '0.00'}
           />
+          {shift.countedDenominations && <DenominationRows breakdown={shift.countedDenominations} />}
           <Row
             label="- Over/Short"
             value={shift.overShortMinor != null ? minorAmount(shift.overShortMinor) : '0.00'}
           />
           <Row label="- Cash" value={minorAmount(shift.cashMinor)} />
           <Row label="- Card" value={minorAmount(shift.cardMinor)} />
+          {shift.countedCardMinor != null && (
+            <>
+              <Row label="- Card Terminal Count" value={minorAmount(shift.countedCardMinor)} />
+              <Row
+                label="- Card Over/Short"
+                value={shift.cardOverShortMinor != null ? minorAmount(shift.cardOverShortMinor) : '0.00'}
+              />
+            </>
+          )}
           <Row label="- Orders" value={String(shift.orderCount)} />
           <Row label={`- Refunds (${shift.refundCount})`} value={minorAmount(shift.refundMinor)} />
           <Row label="- Shift Sales" value={minorAmount(shift.totalSalesMinor)} bold />

@@ -14,9 +14,13 @@ import { afterChange } from './write';
 import {
   computeDaySummary,
   computeShiftSummary,
+  denominationTotalMinor,
+  normalizeDaySummary,
   normalizeShiftSummary,
+  parseDenominationBreakdown,
   qatarBusinessDate,
   type DaySummary,
+  type DenominationBreakdown,
   type ShiftOrderFact,
   type ShiftSummary,
   type ShiftTenderFact,
@@ -34,6 +38,8 @@ export type ShiftRecord = {
   closedBy: string | null;
   countedCashMinor: number | null;
   closeNote: string | null;
+  openingFloatDenominations: DenominationBreakdown | null;
+  countedDenominations: DenominationBreakdown | null;
   summary: ShiftSummary | null;
 };
 
@@ -76,9 +82,31 @@ function resolveBranchId(scope: BranchScope, requested?: string): BranchId {
   return match.slug;
 }
 
+function parseStoredDenominations(raw: unknown): DenominationBreakdown | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    return parseDenominationBreakdown(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function requireMatchingDenominations(
+  breakdown: unknown,
+  amountMinor: number,
+): DenominationBreakdown | null {
+  if (breakdown == null) return null;
+  const parsed = parseDenominationBreakdown(breakdown);
+  if (!parsed || denominationTotalMinor(parsed) !== amountMinor) {
+    throw new OrderError('INVALID', 400);
+  }
+  return parsed;
+}
+
 function rowToShift(row: DbRow): ShiftRecord {
   const summaryRaw = typeof row.summary_json === 'string' && row.summary_json ? row.summary_json : null;
   const openedAt = String(row.opened_at);
+  const summary = summaryRaw ? normalizeShiftSummary(JSON.parse(summaryRaw)) : null;
   return {
     id: String(row.id),
     branchId: String(row.branch_id) as BranchId,
@@ -91,30 +119,25 @@ function rowToShift(row: DbRow): ShiftRecord {
     closedBy: row.closed_by == null ? null : String(row.closed_by),
     countedCashMinor: row.counted_cash_minor == null ? null : Number(row.counted_cash_minor),
     closeNote: row.close_note == null ? null : String(row.close_note),
-    summary: summaryRaw ? normalizeShiftSummary(JSON.parse(summaryRaw)) : null,
+    openingFloatDenominations: parseStoredDenominations(row.opening_float_denominations_json)
+      ?? summary?.openingFloatDenominations
+      ?? null,
+    countedDenominations: parseStoredDenominations(row.counted_denominations_json)
+      ?? summary?.countedDenominations
+      ?? null,
+    summary,
   };
 }
 
 function rowToDayClose(row: DbRow): BusinessDayClose {
   const summaryRaw = typeof row.summary_json === 'string' && row.summary_json ? row.summary_json : '{}';
-  const parsed = JSON.parse(summaryRaw) as DaySummary;
-  const shifts = Array.isArray(parsed.shifts) ? parsed.shifts : [];
   return {
     id: String(row.id),
     branchId: String(row.branch_id) as BranchId,
     businessDate: String(row.business_date),
     closedAt: String(row.closed_at),
     closedBy: String(row.closed_by),
-    summary: {
-      ...parsed,
-      refundCount: Number.isFinite(Number(parsed.refundCount)) ? Number(parsed.refundCount) : 0,
-      refundMinor: Number.isFinite(Number(parsed.refundMinor)) ? Number(parsed.refundMinor) : 0,
-      shifts: shifts.map((shift) => ({
-        ...shift,
-        refundCount: Number.isFinite(Number(shift.refundCount)) ? Number(shift.refundCount) : 0,
-        refundMinor: Number.isFinite(Number(shift.refundMinor)) ? Number(shift.refundMinor) : 0,
-      })),
-    },
+    summary: normalizeDaySummary(JSON.parse(summaryRaw)),
   };
 }
 
@@ -240,7 +263,7 @@ export async function getShiftState(
 
 export async function openShift(
   scope: BranchScope,
-  input: { branchId: string; openingFloatMinor: number },
+  input: { branchId: string; openingFloatMinor: number; openingFloatDenominations?: unknown },
   ctx: AuditContext,
   now = new Date(),
 ): Promise<ShiftRecord> {
@@ -249,6 +272,10 @@ export async function openShift(
   if (!Number.isSafeInteger(input.openingFloatMinor) || input.openingFloatMinor < 0) {
     throw new OrderError('INVALID', 400);
   }
+  const openingFloatDenominations = requireMatchingDenominations(
+    input.openingFloatDenominations,
+    input.openingFloatMinor,
+  );
   const id = `SH-${randomUUID()}`;
   const at = now.toISOString();
   const businessDate = qatarBusinessDate(now);
@@ -279,7 +306,12 @@ export async function openShift(
           entityType: 'shift',
           entityId: id,
           label: branch,
-          diff: { branchId: branch, businessDate, openingFloatMinor: input.openingFloatMinor },
+          diff: {
+            branchId: branch,
+            businessDate,
+            openingFloatMinor: input.openingFloatMinor,
+            ...(openingFloatDenominations ? { openingFloatDenominations } : {}),
+          },
         })),
       ]);
     });
@@ -306,6 +338,8 @@ export async function openShift(
     closedBy: null,
     countedCashMinor: null,
     closeNote: null,
+    openingFloatDenominations,
+    countedDenominations: null,
     summary: null,
   };
 }
@@ -313,7 +347,12 @@ export async function openShift(
 export async function closeShift(
   scope: BranchScope,
   shiftId: string,
-  input: { countedCashMinor: number; note?: string },
+  input: {
+    countedCashMinor: number;
+    countedDenominations?: unknown;
+    countedCardMinor?: number;
+    note?: string;
+  },
   ctx: AuditContext,
   now = new Date(),
 ): Promise<ShiftRecord> {
@@ -321,6 +360,10 @@ export async function closeShift(
   if (!Number.isSafeInteger(input.countedCashMinor) || input.countedCashMinor < 0) {
     throw new OrderError('INVALID', 400);
   }
+  if (input.countedCardMinor != null && (!Number.isSafeInteger(input.countedCardMinor) || input.countedCardMinor < 0)) {
+    throw new OrderError('INVALID', 400);
+  }
+  const countedDenominations = requireMatchingDenominations(input.countedDenominations, input.countedCashMinor);
   const branch = branchClause(scope);
   return withWriteTransaction(async (tx) => {
     const row = (await tx.execute({
@@ -339,6 +382,9 @@ export async function closeShift(
     const summary = computeShiftSummary({
       openingFloatMinor: shift.openingFloatMinor,
       countedCashMinor: input.countedCashMinor,
+      countedCardMinor: input.countedCardMinor ?? null,
+      countedDenominations,
+      openingFloatDenominations: shift.openingFloatDenominations,
       orders: facts.orders,
       tenders: facts.tenders,
       refunds: facts.refunds,
@@ -380,6 +426,7 @@ export async function closeShift(
       closedBy,
       countedCashMinor: input.countedCashMinor,
       closeNote: note,
+      countedDenominations,
       summary,
     };
   });

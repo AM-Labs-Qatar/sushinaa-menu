@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeDaySummary, computeShiftSummary, normalizeShiftSummary, parseShiftMoneyMinor, qatarBusinessDate } from '../src/ordering/shift-math';
+import {
+  computeDaySummary,
+  computeShiftSummary,
+  denominationTotalMinor,
+  emptyDenominationBreakdown,
+  normalizeDaySummary,
+  normalizeShiftSummary,
+  parseDenominationBreakdown,
+  parseShiftMoneyMinor,
+  qatarBusinessDate,
+} from '../src/ordering/shift-math';
 
 test('computeShiftSummary separates cash, card, split tenders, POS Sadad, Sadad website, and refunds', () => {
   const summary = computeShiftSummary({
@@ -120,6 +130,80 @@ test('qatarBusinessDate rolls at 06:00 AM Qatar so late-night closes stay on the
   assert.equal(qatarBusinessDate('2026-10-24T02:30:00+03:00'), '2026-10-23');
   assert.equal(qatarBusinessDate('2026-10-24T05:59:59+03:00'), '2026-10-23');
   assert.equal(qatarBusinessDate('2026-10-24T06:00:00+03:00'), '2026-10-24');
+});
+
+test('denomination totals add QAR faces in minor units', () => {
+  const breakdown = emptyDenominationBreakdown();
+  breakdown['500'] = 1;
+  breakdown['50'] = 2;
+  breakdown['1'] = 3;
+  assert.equal(denominationTotalMinor(breakdown), 60300);
+  assert.equal(parseDenominationBreakdown({ '100': 2, '10': 1 })?.['100'], 2);
+  assert.equal(parseDenominationBreakdown({ '100': -1 }), null);
+  assert.equal(parseDenominationBreakdown({ '25': 1 }), null);
+});
+
+test('card over/short is counted card minus card sales, and stays null when omitted', () => {
+  const withCount = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: 10000,
+    countedCardMinor: 8500,
+    orders: [{ id: 'o1', orderNumber: 1, paymentMethod: 'card', totalMinor: 8000, paidAt: '2026-10-23T12:00:00Z', sadadReference: null }],
+    tenders: [{ orderId: 'o1', kind: 'card', amountMinor: 8000 }],
+  });
+  assert.equal(withCount.countedCardMinor, 8500);
+  assert.equal(withCount.cardOverShortMinor, 500);
+
+  const omitted = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: 10000,
+    orders: [],
+    tenders: [],
+  });
+  assert.equal(omitted.countedCardMinor, null);
+  assert.equal(omitted.cardOverShortMinor, null);
+});
+
+test('day card totals sum only shifts that entered a card count', () => {
+  const day = computeDaySummary([
+    {
+      id: 'SH-1', openedBy: 'a', closedBy: 'a', openedAt: '2026-10-23T08:00:00Z', closedAt: '2026-10-23T12:00:00Z',
+      openingFloatMinor: 10000, countedCashMinor: 10000,
+      summary: computeShiftSummary({
+        openingFloatMinor: 10000, countedCashMinor: 10000, countedCardMinor: 5000,
+        orders: [{ id: 'o1', orderNumber: 1, paymentMethod: 'card', totalMinor: 4000, paidAt: '2026-10-23T09:00:00Z', sadadReference: null }],
+        tenders: [{ orderId: 'o1', kind: 'card', amountMinor: 4000 }],
+      }),
+    },
+    {
+      id: 'SH-2', openedBy: 'b', closedBy: 'b', openedAt: '2026-10-23T12:30:00Z', closedAt: '2026-10-23T18:00:00Z',
+      openingFloatMinor: 10000, countedCashMinor: 10000,
+      summary: computeShiftSummary({
+        openingFloatMinor: 10000, countedCashMinor: 10000,
+        orders: [{ id: 'o2', orderNumber: 2, paymentMethod: 'card', totalMinor: 2000, paidAt: '2026-10-23T13:00:00Z', sadadReference: null }],
+        tenders: [{ orderId: 'o2', kind: 'card', amountMinor: 2000 }],
+      }),
+    },
+  ]);
+  assert.equal(day.countedCardMinor, 5000);
+  assert.equal(day.cardOverShortMinor, 1000);
+  assert.equal(day.shifts[1].countedCardMinor, null);
+});
+
+test('legacy shift and day JSON without card or denomination fields still normalize', () => {
+  const legacy = normalizeShiftSummary({
+    orderCount: 1, cashMinor: 4000, cardMinor: 0, totalSalesMinor: 4000,
+    openingFloatMinor: 10000, expectedCashMinor: 14000, countedCashMinor: 14000, overShortMinor: 0,
+  });
+  assert.equal(legacy.countedCardMinor, null);
+  assert.equal(legacy.cardOverShortMinor, null);
+  assert.equal(legacy.countedDenominations, null);
+  const day = normalizeDaySummary({
+    shiftCount: 1, shifts: [], orderCount: 0, cashMinor: 0, cardMinor: 0, sadadPosMinor: 0,
+    sadadMinor: 0, payAtPickupMinor: 0, totalSalesMinor: 0,
+  });
+  assert.equal(day.countedCardMinor, null);
+  assert.equal(day.refundCount, 0);
 });
 
 test('cash handed back for an order paid in an earlier shift lowers expected cash', () => {

@@ -14,6 +14,7 @@ test('admin opens a shift, closes it without closing the day, then closes the da
   await page.getByRole('button', { name: 'Shifts', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
   await page.getByLabel('Opening float (QAR)').fill('250.00');
   await page.getByRole('button', { name: 'Open shift' }).click();
 
@@ -21,7 +22,9 @@ test('admin opens a shift, closes it without closing the day, then closes the da
   await expect(page.getByText('Expected cash')).toHaveCount(0);
   await expect(page.getByText('Orders so far')).toHaveCount(0);
   await expect(page.locator('.ops-shift-grid')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
   await page.getByLabel('Counted cash in drawer (QAR)').fill('250.00');
+  await page.getByLabel('Card terminal total (optional)').fill('0.00');
   await page.getByRole('button', { name: 'Close shift' }).click();
 
   await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
@@ -68,6 +71,7 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
 
   await staffPage.getByRole('button', { name: 'Shifts', exact: true }).click();
   await expect(staffPage.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
+  await staffPage.getByRole('button', { name: 'Enter total instead' }).click();
   await staffPage.getByLabel('Opening float (QAR)').fill('100.00');
   await staffPage.getByRole('button', { name: 'Open shift' }).click();
 
@@ -75,6 +79,7 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   await expect(staffPage.getByText('Expected cash')).toHaveCount(0);
   await expect(staffPage.getByText('Orders so far')).toHaveCount(0);
   await expect(staffPage.locator('.ops-shift-grid')).toHaveCount(0);
+  await staffPage.getByRole('button', { name: 'Enter total instead' }).click();
   await staffPage.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
   await staffPage.getByRole('button', { name: 'Close shift' }).click();
 
@@ -88,4 +93,34 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   await staffPage.goto('/cms/shifts/SH-00000000-0000-0000-0000-000000000000');
   await expect(staffPage).toHaveURL(/\/admin$/);
   await staffCtx.close();
+});
+
+test('denomination counter and total override work on open and close, including a card terminal count', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-24T15:00:00+03:00'));
+  expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
+
+  await page.goto('/admin');
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+
+  await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
+  await page.getByLabel('Quantity of QAR 200').fill('1');
+  await page.getByLabel('Quantity of QAR 50').fill('1');
+  await expect(page.getByText('Counted total:')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await expect(page.getByLabel('Opening float (QAR)')).toHaveValue('250.00');
+  await page.getByRole('button', { name: 'Count by denomination' }).click();
+  await page.getByRole('button', { name: 'Open shift' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Close shift', exact: true })).toBeVisible();
+  await expect(page.getByText('Expected cash')).toHaveCount(0);
+  await page.getByLabel('Quantity of QAR 200').fill('1');
+  await page.getByLabel('Quantity of QAR 50').fill('1');
+  await page.getByLabel('Card terminal total (optional)').fill('12.00');
+  await page.getByRole('button', { name: 'Close shift' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Shift closing report' })).toBeVisible();
+  const receipt = page.locator('.ops-shift-receipt-paper .ticket-sheet');
+  await expect(receipt).toContainText('Card Terminal Count');
+  await expect(receipt).toContainText('QAR 200 x 1');
 });

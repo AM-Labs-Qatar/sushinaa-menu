@@ -6,10 +6,16 @@ import type { Role } from '@/cms/permissions';
 import { useLocale } from '@/i18n/locale';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
-import { parseShiftMoneyMinor } from '@/ordering/shift-math';
+import { denominationTotalMinor, parseShiftMoneyMinor } from '@/ordering/shift-math';
 import type { BusinessDayClose, ShiftRecord, ShiftState } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
 import { DayClosingReport } from '@/components/order/DayClosingReport';
+import {
+  DenominationCounter,
+  breakdownFromQuantities,
+  quantitiesFromBreakdown,
+  type CountMode,
+} from './DenominationCounter';
 import { useNotify } from './Notices';
 import { printThermalHtml } from './print-ticket';
 
@@ -152,6 +158,11 @@ export function ShiftsPanel({
 
   const [floatInput, setFloatInput] = useState('0.00');
   const [countedInput, setCountedInput] = useState('');
+  const [floatMode, setFloatMode] = useState<CountMode>('denominations');
+  const [countedMode, setCountedMode] = useState<CountMode>('denominations');
+  const [floatQty, setFloatQty] = useState<Record<string, string>>(() => quantitiesFromBreakdown(null));
+  const [countedQty, setCountedQty] = useState<Record<string, string>>(() => quantitiesFromBreakdown(null));
+  const [cardInput, setCardInput] = useState('');
   const [closeNote, setCloseNote] = useState('');
   const [justClosed, setJustClosed] = useState<ShiftRecord | null>(null);
   const [justClosedDay, setJustClosedDay] = useState<BusinessDayClose | null>(null);
@@ -176,6 +187,8 @@ export function ShiftsPanel({
       .then((body) => {
         setData(body);
         setFloatInput(formatMajorInput(body.previousClosingCashMinor));
+        setFloatQty(quantitiesFromBreakdown(null));
+        setFloatMode('denominations');
         setError('');
       })
       .catch((err) => {
@@ -191,6 +204,9 @@ export function ShiftsPanel({
     setJustClosedDay(null);
     setSelectedHistory(null);
     setCountedInput('');
+    setCountedQty(quantitiesFromBreakdown(null));
+    setCountedMode('denominations');
+    setCardInput('');
     setCloseNote('');
     setConfirmCloseDay(false);
     setError('');
@@ -199,7 +215,10 @@ export function ShiftsPanel({
   async function handleOpenShift(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const minor = parseShiftMoneyMinor(floatInput);
+    const floatBreakdown = floatMode === 'denominations' ? breakdownFromQuantities(floatQty) : null;
+    const minor = floatMode === 'denominations'
+      ? (floatBreakdown ? denominationTotalMinor(floatBreakdown) : null)
+      : parseShiftMoneyMinor(floatInput);
     if (minor == null) {
       setError('INVALID_FLOAT');
       return;
@@ -210,7 +229,11 @@ export function ShiftsPanel({
       const res = await fetch('/api/admin/shifts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ branchId: activeBranch, openingFloatMinor: minor }),
+        body: JSON.stringify({
+          branchId: activeBranch,
+          openingFloatMinor: minor,
+          ...(floatBreakdown ? { openingFloatDenominations: floatBreakdown } : {}),
+        }),
       });
       const body = await res.json().catch(() => ({})) as { code?: string };
       if (!res.ok) throw new Error(body.code || 'OPEN_FAILED');
@@ -218,6 +241,9 @@ export function ShiftsPanel({
       setJustClosed(null);
       setJustClosedDay(null);
       setCountedInput('');
+      setCountedQty(quantitiesFromBreakdown(null));
+      setCountedMode('denominations');
+      setCardInput('');
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
@@ -231,9 +257,17 @@ export function ShiftsPanel({
   async function handleCloseShift(event: FormEvent) {
     event.preventDefault();
     if (busy || !data?.openShift) return;
-    const minor = parseShiftMoneyMinor(countedInput);
+    const countedBreakdown = countedMode === 'denominations' ? breakdownFromQuantities(countedQty) : null;
+    const minor = countedMode === 'denominations'
+      ? (countedBreakdown ? denominationTotalMinor(countedBreakdown) : null)
+      : parseShiftMoneyMinor(countedInput);
     if (minor == null) {
       setError('INVALID_COUNTED');
+      return;
+    }
+    const cardMinor = cardInput.trim() ? parseShiftMoneyMinor(cardInput) : null;
+    if (cardInput.trim() && cardMinor == null) {
+      setError('INVALID_CARD');
       return;
     }
     setBusy(true);
@@ -244,6 +278,8 @@ export function ShiftsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           countedCashMinor: minor,
+          ...(countedBreakdown ? { countedDenominations: countedBreakdown } : {}),
+          ...(cardMinor != null ? { countedCardMinor: cardMinor } : {}),
           ...(closeNote.trim() ? { note: closeNote.trim() } : {}),
         }),
       });
@@ -253,10 +289,15 @@ export function ShiftsPanel({
       setJustClosed(closed);
       setJustClosedDay(null);
       setCountedInput('');
+      setCountedQty(quantitiesFromBreakdown(null));
+      setCountedMode('denominations');
+      setCardInput('');
       setCloseNote('');
       const refreshed = await fetchBranch(activeBranch);
       setData(refreshed);
       setFloatInput(formatMajorInput(refreshed.previousClosingCashMinor));
+      setFloatQty(quantitiesFromBreakdown(null));
+      setFloatMode('denominations');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CLOSE_FAILED');
     } finally {
@@ -298,6 +339,7 @@ export function ShiftsPanel({
   const errorText = (() => {
     if (error === 'INVALID_FLOAT') return text('Enter a valid opening float amount.', 'أدخل مبلغ رصيد افتتاحي صحيح.');
     if (error === 'INVALID_COUNTED') return text('Enter the counted cash amount to close the shift.', 'أدخل مبلغ النقد المعدود لإغلاق الوردية.');
+    if (error === 'INVALID_CARD') return text('Enter a valid card terminal total, or leave it blank.', 'أدخل إجمالي جهاز البطاقة بشكل صحيح، أو اتركه فارغاً.');
     if (error === 'SHIFT_ALREADY_OPEN') return text('This branch already has an open shift.', 'يوجد وردية مفتوحة بالفعل لهذا الفرع.');
     if (error === 'DAY_ALREADY_CLOSED' || error === 'SHIFT_ALREADY_CLOSED_TODAY') {
       return text("Today's business day is already closed. Open again after 6:00 AM.", 'تم إغلاق يوم العمل بالفعل. يمكن الفتح مجدداً بعد الساعة ٦:٠٠ صباحاً.');
@@ -424,15 +466,18 @@ export function ShiftsPanel({
                 )
               : text('Enter the cash float in the drawer to start the shift.', 'أدخل الرصيد النقدي في الدرج لبدء الوردية.')}
           </p>
-          <label className="staff-tender-reason">
-            {text('Opening float (QAR)', 'الرصيد الافتتاحي (ر.ق)')}
-            <input
-              inputMode="decimal"
-              value={floatInput}
-              disabled={busy}
-              onChange={(e) => setFloatInput(e.target.value)}
-            />
-          </label>
+          <DenominationCounter
+            mode={floatMode}
+            quantities={floatQty}
+            totalInput={floatInput}
+            totalLabel={text('Opening float (QAR)', 'الرصيد الافتتاحي (ر.ق)')}
+            disabled={busy}
+            lang={lang}
+            text={text}
+            onModeChange={setFloatMode}
+            onQuantitiesChange={setFloatQty}
+            onTotalChange={setFloatInput}
+          />
           <div className="ops-shift-actions">
             <button type="submit" className="primary" disabled={busy}>
               {text('Open shift', 'فتح الوردية')}
@@ -452,15 +497,26 @@ export function ShiftsPanel({
             <span>{text('Opening float:', 'الرصيد الافتتاحي:')} <strong dir="ltr">{formatMinor(data.openShift.openingFloatMinor, lang)}</strong></span>
           </div>
 
+          <DenominationCounter
+            mode={countedMode}
+            quantities={countedQty}
+            totalInput={countedInput}
+            totalLabel={text('Counted cash in drawer (QAR)', 'النقد المعدود في الدرج (ر.ق)')}
+            disabled={busy}
+            lang={lang}
+            text={text}
+            onModeChange={setCountedMode}
+            onQuantitiesChange={setCountedQty}
+            onTotalChange={setCountedInput}
+          />
           <label className="staff-tender-reason">
-            {text('Counted cash in drawer (QAR)', 'النقد المعدود في الدرج (ر.ق)')}
+            {text('Card terminal total (optional)', 'إجمالي جهاز البطاقة (اختياري)')}
             <input
               inputMode="decimal"
-              required
               placeholder="0.00"
-              value={countedInput}
+              value={cardInput}
               disabled={busy}
-              onChange={(e) => setCountedInput(e.target.value)}
+              onChange={(e) => setCardInput(e.target.value)}
             />
           </label>
           <label className="staff-tender-reason">
@@ -473,7 +529,11 @@ export function ShiftsPanel({
             />
           </label>
           <div className="ops-shift-actions">
-            <button type="submit" className="primary" disabled={busy || !countedInput.trim()}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy || (countedMode === 'total' && !countedInput.trim())}
+            >
               {text('Close shift', 'إغلاق الوردية')}
             </button>
           </div>
