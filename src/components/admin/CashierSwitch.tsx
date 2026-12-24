@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/i18n/locale';
+import { OpsIcon } from './OperationsUI';
 
 export function CashierSwitch() {
   const { lang } = useLocale();
@@ -57,14 +58,16 @@ export function CashierSwitch() {
 
   return (
     <form className="ops-cashier-switch" onSubmit={(event) => { event.preventDefault(); void switchNow(); }}>
-      <label>
-        {text('Cashier', 'أمين الصندوق')}
+      <label className="ops-control-field ops-cashier-select">
+        <OpsIcon name="users" size={16} />
         <select aria-label={text('Cashier', 'أمين الصندوق')} value={username} disabled={busy} onChange={(event) => setUsername(event.target.value)}>
           {cashiers.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>
       <input
+        className="ops-cashier-pin"
         aria-label={text('Cashier PIN', 'رمز أمين الصندوق')}
+        placeholder={text('PIN', 'الرمز')}
         type="password"
         inputMode="numeric"
         autoComplete="off"
@@ -73,7 +76,7 @@ export function CashierSwitch() {
         disabled={busy}
         onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
       />
-      <button type="submit" disabled={busy || pin.length !== 4}>{text('Switch', 'تبديل')}</button>
+      <button type="submit" className="ops-quiet-button" disabled={busy || pin.length !== 4}>{text('Switch', 'تبديل')}</button>
       {error && <span role="alert" className="staff-error">{error}</span>}
     </form>
   );
