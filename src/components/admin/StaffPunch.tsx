@@ -13,7 +13,7 @@ import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelecti
 import { formatMinor } from '@/lib/money';
 import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
 import { printKitchenCopies } from './print-ticket';
-import { staffPunchAutoPrintEnabled } from '@/ordering/staff-punch-auto-print';
+import { AUTO_PRINT_EVENT, AUTO_PRINT_STORAGE_KEY as AUTO_PRINT, autoPrintEnabled } from '@/ordering/live-auto-print';
 import { claimAndPrintStaffOrder } from '@/ordering/staff-punch-print';
 import {
   clearStaffPunchCart,
@@ -22,8 +22,6 @@ import {
   writeStaffPunchCart,
 } from '@/ordering/staff-punch-cart';
 import { isSimplePunchDish } from '@/ordering/staff-punch-simple';
-
-const AUTO_PRINT = 'sushinaa-auto-print';
 
 async function autoPrintStaffOrder(id: string): Promise<'skipped' | 'printed' | 'failed'> {
   let stored: string | null = null;
@@ -92,7 +90,7 @@ export function StaffPunch({ menu, branchId }: Props) {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      try { setAutoPrint(staffPunchAutoPrintEnabled(localStorage.getItem(AUTO_PRINT))); } catch { /* Optional preference. */ }
+      try { setAutoPrint(autoPrintEnabled(localStorage.getItem(AUTO_PRINT))); } catch { /* Optional preference. */ }
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -147,7 +145,7 @@ export function StaffPunch({ menu, branchId }: Props) {
   function toggleAutoPrint() {
     const next = !autoPrint;
     setAutoPrint(next);
-    try { localStorage.setItem(AUTO_PRINT, String(next)); } catch { /* Optional preference. */ }
+    try { localStorage.setItem(AUTO_PRINT, String(next)); window.dispatchEvent(new Event(AUTO_PRINT_EVENT)); } catch { /* Optional preference. */ }
   }
 
   useEffect(() => {
@@ -393,7 +391,7 @@ export function StaffPunch({ menu, branchId }: Props) {
           : body.code === 'BRANCH_UNAVAILABLE'
             ? text('Staff ordering is off for this branch.', 'طلب الموظفين غير مفعّل لهذا الفرع.')
             : body.code === 'CONFLICT'
-              ? text('This punch already changed. Check Live orders, then try again.', 'تغيّر هذا الطلب مسبقاً. راجع الطلبات المباشرة ثم أعد المحاولة.')
+              ? text('This punch already changed. Check live orders, then try again.', 'تغيّر هذا الطلب مسبقاً. راجع الطلبات المباشرة ثم أعد المحاولة.')
               : knownCouponMessage(body.code ?? '', text)
                 ?? text('Could not place the order.', 'تعذّر إرسال الطلب.'));
         return;

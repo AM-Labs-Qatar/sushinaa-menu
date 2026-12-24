@@ -7,6 +7,7 @@ import { adminOrdersNav, openAdminNav, punchStaffOrder } from './admin';
 test('auto-print does not take focus from the amount a cashier is typing', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'true');
     window.print = () => {
       window.dispatchEvent(new Event('afterprint'));
     };

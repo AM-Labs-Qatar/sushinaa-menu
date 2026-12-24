@@ -121,3 +121,16 @@ test('qatarBusinessDate rolls at 06:00 AM Qatar so late-night closes stay on the
   assert.equal(qatarBusinessDate('2026-10-24T05:59:59+03:00'), '2026-10-23');
   assert.equal(qatarBusinessDate('2026-10-24T06:00:00+03:00'), '2026-10-24');
 });
+
+test('cash handed back for an order paid in an earlier shift lowers expected cash', () => {
+  const summary = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: 8000,
+    orders: [],
+    tenders: [],
+    refunds: [{ totalMinor: 2000 }],
+    crossShiftCashRefundMinor: 2000,
+  });
+  assert.equal(summary.expectedCashMinor, 8000);
+  assert.equal(summary.overShortMinor, 0);
+});

@@ -1,4 +1,4 @@
-import { staffPunchAutoPrintEnabled } from './staff-punch-auto-print';
+import { autoPrintEnabled } from './live-auto-print';
 
 export type StaffPunchPrintResult = 'skipped' | 'printed' | 'failed';
 
@@ -16,7 +16,7 @@ export async function claimAndPrintStaffOrder(
     printFn: (orderId: string) => Promise<void>;
   },
 ): Promise<StaffPunchPrintResult> {
-  if (!staffPunchAutoPrintEnabled(options.storedPreference)) return 'skipped';
+  if (!autoPrintEnabled(options.storedPreference)) return 'skipped';
   const fetchFn = options.fetchFn ?? fetch;
   let claim: Response | undefined;
   for (let attempt = 0; attempt < 2 && !claim; attempt++) {

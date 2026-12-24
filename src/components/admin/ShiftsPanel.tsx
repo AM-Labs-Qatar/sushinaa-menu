@@ -45,7 +45,7 @@ function ShiftReceiptStage({
     if (!sheet || printing) return;
     setPrinting(true);
     try {
-      await printThermalHtml(sheet.outerHTML, 'Shift Closing Report');
+      await printThermalHtml(sheet.outerHTML, 'Shift closing report');
     } catch {
       onPrintError();
     } finally {
@@ -56,7 +56,7 @@ function ShiftReceiptStage({
   return (
     <div className="ops-panel ops-shift-receipt-stage">
       <div className="ops-shift-receipt-head">
-        <h2>{text('Shift Closing Report', 'تقرير إغلاق الوردية')}</h2>
+        <h2>{text('Shift closing report', 'تقرير إغلاق الوردية')}</h2>
         <div className="ops-shift-actions">
           <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
             {text('Print receipt', 'طباعة الإيصال')}
@@ -98,7 +98,7 @@ function DayReceiptStage({
     if (!sheet || printing) return;
     setPrinting(true);
     try {
-      await printThermalHtml(sheet.outerHTML, 'Final Day Closing Report');
+      await printThermalHtml(sheet.outerHTML, 'Final day closing report');
     } catch {
       onPrintError();
     } finally {
@@ -109,7 +109,7 @@ function DayReceiptStage({
   return (
     <div className="ops-panel ops-shift-receipt-stage">
       <div className="ops-shift-receipt-head">
-        <h2>{text('Final Day Closing Report', 'تقرير إغلاق اليوم النهائي')}</h2>
+        <h2>{text('Final day closing report', 'تقرير إغلاق اليوم النهائي')}</h2>
         <div className="ops-shift-actions">
           <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
             {text('Print receipt', 'طباعة الإيصال')}
@@ -494,7 +494,7 @@ export function ShiftsPanel({
           </div>
           <p className="ops-shift-meta">
             {text(
-              'Authorized only. Generates the Final Day Closing Report consolidating every cashier shift today.',
+              'Authorized only. Generates the final day closing report consolidating every cashier shift today.',
               'للمسؤولين فقط. يُنشئ تقرير إغلاق اليوم النهائي بتجميع كل ورديات الكاشير لهذا اليوم.',
             )}
           </p>

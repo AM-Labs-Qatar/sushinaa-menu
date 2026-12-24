@@ -67,26 +67,8 @@ export async function voidOrder(
   ctx: AuditContext,
   role: Role,
   approvalToken?: string,
+  approvalActor?: string,
 ): Promise<void> {
-  if (role !== "admin") {
-    await initOrders();
-    const branch = branchClause(scope);
-    const current = (
-      await db.execute({
-        sql: `SELECT status FROM orders WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN}`,
-        args: [id, ...branch.args],
-      })
-    ).rows[0];
-    if (!current) throw new OrderError("NOT_FOUND", 404);
-    if (String(current.status) !== "completed") throw new OrderError("FORBIDDEN", 403);
-    await consumeSupervisorApproval({
-      token: approvalToken,
-      action: "void_completed",
-      orderId: id,
-      branchId: scope.kind === "branch" ? scope.branchId : "",
-      actor: ctx.actor ?? "",
-    });
-  }
   const reason = input.reason;
   if (!(voidReasonCodes as readonly string[]).includes(reason)) throw new OrderError("INVALID", 400);
   const note = (input.note ?? "").trim();
@@ -101,12 +83,22 @@ export async function voidOrder(
     })
   ).rows[0];
   if (!current) throw new OrderError("NOT_FOUND", 404);
+  if (role !== "admin" && String(current.status) !== "completed") throw new OrderError("FORBIDDEN", 403);
   if (typeof current.voided_at === "string" && current.voided_at) throw new OrderError("INVALID", 409);
   if (String(current.status) === "cancelled") throw new OrderError("INVALID", 409);
   const paidAt = typeof current.paid_at === "string" ? current.paid_at : null;
   const refundHandled = input.refundHandled === true;
   if (voidNeedsRefundAttestation({ paymentMethod: String(current.payment_method), paidAt, status: String(current.status) }) && !refundHandled) {
     throw new OrderError("REFUND_REQUIRED", 409);
+  }
+  if (role !== "admin") {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: "void_completed",
+      orderId: id,
+      branchId: scope.kind === "branch" ? scope.branchId : "",
+      actor: approvalActor ?? ctx.actor ?? "",
+    });
   }
   const result = await db.batch(
     voidOrderStatements(id, reason, note, refundHandled, ctx, branch.sql, branch.args),

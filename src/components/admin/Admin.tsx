@@ -5,7 +5,7 @@ import { OpsIcon, type OpsIconName } from "./OperationsUI";
 import { LangButton } from "@/i18n/locale";
 import type { OrderIntent } from "./Dashboard";
 import { useLocale } from "@/i18n/locale";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   type MenuSnapshot,
@@ -21,7 +21,7 @@ import { CategoryList } from "./CategoryList";
 import { MenuList } from "./MenuList";
 import { Dashboard } from "./Dashboard";
 import { Orders } from "./Orders";
-import { AdminAutoPrint } from "./AdminAutoPrint";
+import { useAutoPrintQueue, type AutoPrintPoll } from "./auto-print-queue";
 import { unprintedNavCount } from "@/ordering/live-auto-print";
 import { Payments } from "./Payments";
 import { StaffPanel } from "./StaffPanel";
@@ -78,6 +78,8 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const labels:Record<string,[string,string,OpsIconName]>={Dashboard:['Dashboard','لوحة التحكم','dashboard'],Orders:['Orders','الطلبات المباشرة','orders'],NewOrder:['New order','طلب جديد','orders'],Shifts:['Shifts','الورديات','clock'],History:['Order history','سجل الطلبات','history'],Voided:['Voided invoices','الفواتير الملغاة','history'],Payments:['Payments','المدفوعات','money'],Menu:['Menu','القائمة','menu'],Categories:['Categories','التصنيفات','categories'],Branches:['Branches','الفروع','branches'],Users:['Users','المستخدمون','users'],SupervisorPin:['Supervisor PIN','رمز المشرف','users'],Coupons:['Coupons','القسائم','money'],Settings:['Settings','الإعدادات','settings'],Activity:['Activity','النشاط','activity']};
   const [unreadOrders, setUnreadOrders] = useState(0);
   const [unprintedOrders, setUnprintedOrders] = useState(0);
+  const feedAutoPrint = useAutoPrintQueue(branch);
+  const onOrdersPoll = useCallback((body: AutoPrintPoll & { unprintedCount?: number }) => { setUnprintedOrders(body.unprintedCount ?? 0); feedAutoPrint(body); }, [feedAutoPrint]);
   const [snapshot, setSnapshot] = useState(initial);
   const params = useSearchParams();
   const staffPunchAvailable = role === 'admin'
@@ -304,8 +306,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
               branchId={role === "branch_staff" ? branchId : branch || undefined}
             />
           )}
-          <AdminAutoPrint branch={branch} approvalToken={branchApproval?.token} onUnprinted={setUnprintedOrders} />
-          <Orders active={section === "Orders" || section === "History" || section === "Voided"} view={section==='History'?'history':section==='Voided'?'voided':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} approvalToken={branchApproval?.token} />
+          <Orders onPoll={onOrdersPoll} active={section === "Orders" || section === "History" || section === "Voided"} view={section==='History'?'history':section==='Voided'?'voided':'active'} branch={branch} intent={orderIntent} onUnread={setUnreadOrders} role={role} menu={menu} approvalToken={branchApproval?.token} />
           {pinForBranches && branchId && (
             <SupervisorPinPrompt
               branchId={branchId}

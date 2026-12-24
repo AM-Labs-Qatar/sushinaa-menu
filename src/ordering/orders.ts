@@ -278,27 +278,6 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     args: [id, ...branch.args],
   })).rows[0];
   if (!current) throw new OrderError('NOT_FOUND', 404);
-  // Staff cancellations need a supervisor approval for this order (admins cancel directly).
-  // Authorization runs before validation, as in applyOrderEdit.
-  const approvalActorName = approvalActor ?? ctx.actor ?? '';
-  if (role !== 'admin' && input.to === 'cancelled') {
-    await consumeSupervisorApproval({
-      token: approvalToken,
-      action: 'cancel',
-      orderId: id,
-      branchId: scope.kind === 'branch' ? scope.branchId : '',
-      actor: approvalActorName,
-    });
-  }
-  if (role !== 'admin' && input.to === 'refunded') {
-    await consumeSupervisorApproval({
-      token: approvalToken,
-      action: 'refund',
-      orderId: id,
-      branchId: scope.kind === 'branch' ? scope.branchId : '',
-      actor: approvalActorName,
-    });
-  }
   if (input.to === 'refunded') {
     if (voidNeedsRefundAttestation({
       paymentMethod: String(current.payment_method),
@@ -317,6 +296,16 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     throw new OrderError('INVALID_TRANSITION', 409);
   }
   const allowUnpaidComplete = Number(Boolean(recordPickupPayment || tenderLines));
+  // Staff cancellations and refunds spend a single-use supervisor approval, only once the request is valid.
+  if (role !== 'admin' && (input.to === 'cancelled' || input.to === 'refunded')) {
+    await consumeSupervisorApproval({
+      token: approvalToken,
+      action: input.to === 'cancelled' ? 'cancel' : 'refund',
+      orderId: id,
+      branchId: scope.kind === 'branch' ? scope.branchId : '',
+      actor: approvalActor ?? ctx.actor ?? '',
+    });
+  }
   const result = await db.batch([
     { sql: `UPDATE orders SET status=?, updated_at=?,
         closed_at=CASE WHEN ? IN ('completed','cancelled','refunded') THEN COALESCE(closed_at, ?) ELSE closed_at END,

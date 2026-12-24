@@ -114,7 +114,8 @@ export function normalizeShiftSummary(raw: unknown): ShiftSummary {
  *   from expected cash.
  * - Online website orders (`sadad`) are a separate section with their provider
  *   reference and excluded from expected cash.
- * - Expected cash = opening float + cash tenders.
+ * - Expected cash = opening float + cash tenders - cash handed back this shift
+ *   for orders paid before it opened (their cash sits in an earlier drawer).
  * - Over / short = counted cash - expected cash.
  */
 export function computeShiftSummary(input: {
@@ -123,6 +124,7 @@ export function computeShiftSummary(input: {
   orders: readonly ShiftOrderFact[];
   tenders: readonly ShiftTenderFact[];
   refunds?: readonly { totalMinor: number }[];
+  crossShiftCashRefundMinor?: number;
 }): ShiftSummary {
   const orderIds = new Set(input.orders.map((order) => order.id));
   let cashMinor = 0;
@@ -168,7 +170,7 @@ export function computeShiftSummary(input: {
   for (const refund of refunds) refundMinor += finiteMinor(refund.totalMinor);
 
   const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
-  const expectedCashMinor = input.openingFloatMinor + cashMinor;
+  const expectedCashMinor = input.openingFloatMinor + cashMinor - finiteMinor(input.crossShiftCashRefundMinor);
   const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
 
   return {
