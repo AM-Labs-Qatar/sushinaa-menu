@@ -1411,3 +1411,13 @@
 @media (max-width: 720px) {
   .admin-settings-logos { grid-template-columns: 1fr; }
 }
+.admin .ops-cashier-switch { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin: 0; }
+.admin .ops-cashier-switch label { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-12); }
+.admin .ops-cashier-switch select,
+.admin .ops-topbar-controls .ops-cashier-switch select { width: auto; min-width: 7.5rem; max-width: 10rem; min-height: 36px; }
+.admin .ops-cashier-switch input:not([type="checkbox"]):not([type="radio"]) { width: 4.25rem; min-width: 4.25rem; max-width: 4.25rem; min-height: 36px; padding: 4px 8px; }
+.admin .ops-cashier-switch button { min-height: 36px; padding: 0 10px; }
+.ops-cashier-current { font-size: var(--text-12); color: var(--color-admin-muted); white-space: nowrap; }
+@media (max-width: 720px) {
+  .admin .ops-cashier-switch { flex-wrap: wrap; max-width: 100%; }
+}

@@ -68,7 +68,9 @@ export function settlementReceiptModel(
     id: String(row.id),
     placed: qatarTime(String(row.created_at)),
     settledAt: paidAt ? qatarTime(paidAt) : qatarTime(String(row.updated_at ?? row.created_at)),
-    cashier: typeof row.created_by === 'string' && row.created_by ? row.created_by : '—',
+    cashier: typeof row.paid_by === 'string' && row.paid_by
+      ? row.paid_by
+      : typeof row.created_by === 'string' && row.created_by ? row.created_by : '—',
     plate: typeof row.car_plate === 'string' ? row.car_plate : '',
     phone: typeof row.customer_phone === 'string' && row.customer_phone ? nationalPhone(row.customer_phone) : '',
     reference: receiptReference(String(row.created_at), String(row.branch_id), orderNumber || '0'),
