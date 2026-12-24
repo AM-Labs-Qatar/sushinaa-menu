@@ -44,14 +44,15 @@ test('admin opens a shift, closes it without closing the day, then closes the da
   await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
   const receipt = page.locator('.ops-shift-receipt-paper .ticket-sheet');
   await expect(receipt).toContainText('Cashier-Out Report');
-  await expect(receipt).toContainText('POS/ID:');
+  await expect(receipt).not.toContainText('POS/ID:');
   await expect(receipt).toContainText('Sign In Time:');
   await expect(receipt).toContainText('Sign Out Time:');
   await expect(receipt).toContainText('A. Cash In/Out');
   await expect(receipt).toContainText('Cashier-Out (Cash)');
   await expect(receipt).toContainText('Pay Type');
-  await expect(receipt).toContainText('Sadad App');
-  await expect(receipt).toContainText('Website (Sadad)');
+  await expect(receipt).toContainText('Sadad');
+  await expect(receipt).not.toContainText('Sadad App');
+  await expect(receipt).not.toContainText('Website (Sadad)');
   await expect(receipt).toContainText('Pay at pickup');
   await expect(receipt).not.toContainText('Snoonu');
   await expect(receipt).not.toContainText('Talabat');

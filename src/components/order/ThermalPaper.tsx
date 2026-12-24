@@ -55,7 +55,6 @@ const sheetCss = `
 .cashier-out-slip .thermal-row { gap: 2mm; }
 .cashier-out-slip .thermal-brand h1 { font-size: 14pt; }
 .cashier-out-section { margin: 0 0 1mm; font-weight: 700; }
-.cashier-out-id > :last-child { font-size: 7.5pt; white-space: nowrap; overflow-wrap: normal; }
 .cashier-out-pay { display: grid; grid-template-columns: minmax(0, 1fr) 22mm 18mm; column-gap: 2mm; align-items: baseline; font-size: 8.5pt; }
 .cashier-out-pay > :first-child { white-space: nowrap; }
 .cashier-out-pay > :nth-child(2), .cashier-out-pay > :nth-child(3) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

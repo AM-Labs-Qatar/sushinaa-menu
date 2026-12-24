@@ -88,10 +88,6 @@ export function CashierOutReport({
       <p className="ticket-banner">{banner}</p>
       <hr className="thermal-rule" />
       <Row label="Cashier:" value={shift.closedBy ?? shift.openedBy} />
-      <div className="thermal-row cashier-out-id">
-        <span>POS/ID:</span>
-        <span>{shift.id}</span>
-      </div>
       <Row label="Sign In Time:" value={cashierOutTime(shift.openedAt)} />
       <Row label="Sign Out Time:" value={shift.closedAt ? cashierOutTime(shift.closedAt) : '-'} />
       <hr className="thermal-rule" />
@@ -117,8 +113,7 @@ export function CashierOutReport({
       <hr className="thermal-rule" />
       <PayRow label="Cash" cashierOut={cashOut} overShort={cashOverShort} />
       <PayRow label="Card" cashierOut={receiptAmount(summary.cardMinor)} overShort={cardOverShort} />
-      <PayRow label="Sadad App" cashierOut={receiptAmount(summary.sadadPosMinor ?? 0)} overShort={zero} />
-      <PayRow label="Website (Sadad)" cashierOut={receiptAmount(summary.sadadMinor)} overShort={zero} />
+      <PayRow label="Sadad" cashierOut={receiptAmount((summary.sadadPosMinor ?? 0) + summary.sadadMinor)} overShort={zero} />
       <PayRow label="Pay at pickup" cashierOut={receiptAmount(summary.payAtPickupMinor)} overShort={zero} />
       {exceedsVarianceAlert(summary.overShortMinor, summary.cardOverShortMinor, summary.varianceAlertMinor) && (
         <p className="thermal-note">Over threshold</p>
