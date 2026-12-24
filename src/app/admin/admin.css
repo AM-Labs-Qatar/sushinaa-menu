@@ -944,11 +944,10 @@
 .admin .coupons-expiry-preset:hover:not(:disabled) { background:var(--admin-c-f3f0eb); }
 .coupons-expiry-fields { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:var(--space-10); }
 .coupons-expiry-fields label { margin-bottom:0; }
-.coupons-expiry-preview { margin:var(--space-2) 0 0; color:var(--ink); font-size:var(--text-12); }
 .admin .coupons-dialog input,
 .admin .coupons-dialog select { width:100%; min-height:36px; padding:var(--space-6) var(--space-10); }
 .admin .coupons-dialog .coupons-code-row button { width:auto; min-height:36px; padding:var(--space-6) var(--space-12); }
-.admin dialog.coupons-dialog { width:min(34rem, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; }
+.admin dialog.coupons-dialog { width:min(40rem, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; }
 .coupons-dialog .coupons-expires { display:grid; gap:var(--space-8); margin-bottom:var(--space-16); }
 .coupons-dialog label.coupons-check { display:flex; flex-direction:row; align-items:center; gap:var(--space-8); margin:0; color:var(--ink); font-size:var(--text-13); }
 .coupons-dialog .admin-hint { margin:0; color:var(--muted); font-size:var(--text-12); }

@@ -600,14 +600,16 @@ function RulesFields({
       </div>
       <fieldset className="coupons-expires">
         <legend>{text('Channel', 'القناة')}</legend>
-        <label className="coupons-check">
-          <input type="checkbox" checked={draft.carCollection} disabled={busy} onChange={(event) => set('carCollection', event.target.checked)} />
-          {text(...CHANNELS.online)}
-        </label>
-        <label className="coupons-check">
-          <input type="checkbox" checked={draft.staffPos} disabled={busy} onChange={(event) => set('staffPos', event.target.checked)} />
-          {text(...CHANNELS.pos)}
-        </label>
+        <div className="coupons-branches">
+          <label className="coupons-check">
+            <input type="checkbox" checked={draft.carCollection} disabled={busy} onChange={(event) => set('carCollection', event.target.checked)} />
+            {text(...CHANNELS.online)}
+          </label>
+          <label className="coupons-check">
+            <input type="checkbox" checked={draft.staffPos} disabled={busy} onChange={(event) => set('staffPos', event.target.checked)} />
+            {text(...CHANNELS.pos)}
+          </label>
+        </div>
       </fieldset>
       <fieldset className="coupons-expires">
         <legend>{text('Branches', 'الفروع')}</legend>
@@ -668,19 +670,15 @@ function RulesFields({
 }
 
 function DateFields({ text, value, onChange }: { text: Text; value: DateParts; onChange: (value: DateParts) => void }) {
-  const iso = isoFromParts(value);
   return (
-    <>
-      <div className="coupons-expiry-fields">
-        <label>{text('Date (Qatar)', 'التاريخ (قطر)')}
-          <input type="date" value={value.date} min={qatarDateTimeParts(new Date()).date} onChange={(event) => onChange({ ...value, date: event.target.value })} required />
-        </label>
-        <label>{text('Time (Qatar)', 'الوقت (قطر)')}
-          <input type="time" value={value.time} onChange={(event) => onChange({ ...value, time: event.target.value })} required />
-        </label>
-      </div>
-      {iso && <p className="coupons-expiry-preview" dir="ltr">{formatQatarDateTime(iso)}</p>}
-    </>
+    <div className="coupons-expiry-fields">
+      <label>{text('Date (Qatar)', 'التاريخ (قطر)')}
+        <input type="date" value={value.date} min={qatarDateTimeParts(new Date()).date} onChange={(event) => onChange({ ...value, date: event.target.value })} required />
+      </label>
+      <label>{text('Time (Qatar)', 'الوقت (قطر)')}
+        <input type="time" value={value.time} onChange={(event) => onChange({ ...value, time: event.target.value })} required />
+      </label>
+    </div>
   );
 }
 
