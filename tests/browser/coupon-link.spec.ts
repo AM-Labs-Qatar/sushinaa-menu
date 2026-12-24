@@ -50,7 +50,7 @@ test('a shared ?coupon= link is remembered and auto-applies on the ticket', asyn
   await expect(page.locator('#coupon-code')).toBeVisible();
 });
 
-test('admin coupons list shows multi-use badges and the create summary', async ({ page, baseURL }) => {
+test('admin coupons list shows multi-use badges and the create form', async ({ page, baseURL }) => {
   const headers = await signIn(page, baseURL!);
   expect([201, 409]).toContain((await page.request.post('/api/admin/coupons', {
     headers,
@@ -72,15 +72,18 @@ test('admin coupons list shows multi-use badges and the create summary', async (
   await expect(page.getByRole('radio', { name: 'Single-use' })).toBeChecked();
   await page.getByRole('textbox', { name: 'Code Generate' }).fill('SUMMARY1');
   await page.getByLabel('Percent off').fill('15');
-  await expect(page.locator('.coupons-summary')).toContainText('15% off');
-  await expect(page.locator('.coupons-summary')).toContainText('Single-use');
-  await expect(page.locator('.coupons-summary')).toContainText('One redemption');
+  await expect(page.getByText('One redemption, then the code is exhausted.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Channel' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Car collection' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Staff POS' })).toBeChecked();
   await expect(page.getByRole('group', { name: 'Branches' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Every branch' })).toBeChecked();
-  await expect(page.getByLabel('Date (Qatar)')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Down Town' })).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Starts' })).toBeVisible();
+  await expect(page.getByLabel('Date (Qatar)').first()).toBeVisible();
+  await expect(page.locator('.coupons-summary')).toHaveCount(0);
   await page.getByRole('radio', { name: 'Multi-use' }).click();
-  await expect(page.locator('.coupons-summary')).toContainText('Multi-use');
-  await expect(page.locator('.coupons-summary')).toContainText('Unlimited');
+  await expect(page.getByText('The code can be redeemed more than once.')).toBeVisible();
+  await expect(page.getByText('Cap total redemptions')).toBeVisible();
   await expect(page.getByText('One redemption per customer phone')).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 
