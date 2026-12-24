@@ -312,7 +312,7 @@ test('X-report shows dash for uncounted card and Arabic branch name, and setting
 
   await page.getByLabel('Variance alert threshold (QAR)').fill('35.00');
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByText('Shift settings saved')).toBeVisible();
+  await expect(page.getByText('Shift settings saved').last()).toBeVisible();
   await expect(page.getByLabel('Variance alert threshold (QAR)')).toHaveValue('35.00');
 
   // Clean up open shift and reset variance setting for repeated runs.
@@ -323,7 +323,7 @@ test('X-report shows dash for uncounted card and Arabic branch name, and setting
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByLabel('Variance alert threshold (QAR)').fill('20.00');
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByText('Shift settings saved')).toBeVisible();
+  await expect(page.getByText('Shift settings saved').last()).toBeVisible();
 });
 
 test('branch staff must enter supervisor PIN to record safe drop or void a cash movement', async ({ page, browser, baseURL }, testInfo) => {
