@@ -38,7 +38,7 @@ export function CashierOutReport({
   return (
     <ThermalPaper embedded={embedded}>
       <ThermalBrand branchName={branchName} branchPhone={branchPhone} logo={logo} />
-      <p className="ticket-banner">Cashier-Out Report</p>
+      <p className="ticket-banner">Shift Closing Report</p>
       <hr className="thermal-rule" />
       <Row label="Cashier:" value={shift.closedBy ?? shift.openedBy} />
       <Row label="Business Date:" value={shift.businessDate} />
@@ -65,6 +65,7 @@ export function CashierOutReport({
       {summary.payAtPickupCount > 0 && (
         <Row label={`- Pay at Pickup (${summary.payAtPickupCount})`} value={minorAmount(summary.payAtPickupMinor)} />
       )}
+      <Row label={`- Refunds (${summary.refundCount ?? 0})`} value={minorAmount(summary.refundMinor ?? 0)} />
       <hr className="thermal-rule" />
 
       <p style={{ margin: '0 0 1.5mm', fontWeight: 700 }}>Website Orders (Sadad)</p>

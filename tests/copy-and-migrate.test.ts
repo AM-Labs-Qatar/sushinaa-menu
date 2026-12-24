@@ -157,7 +157,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-migrate-"));
   try {
     const url = `file:${dir}/menu.db`;
-    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 32);
+    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 33);
     assert.equal(await migrate(url, undefined, { appEnv: "local" }), 0);
 
     const db = createClient({ url });
@@ -177,6 +177,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
       "supervisor_pins",
       "supervisor_approvals",
       "cashier_shifts",
+      "business_day_closes",
       "env_marker",
       "schema_migrations",
       "order_activity",
@@ -184,8 +185,8 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
       assert.ok(names.includes(table), `missing table ${table}`);
     }
     const applied = await db.execute("SELECT id FROM schema_migrations ORDER BY id");
-    assert.equal(applied.rows.length, 32);
-    assert.equal(String(applied.rows[31]!.id), "0032");
+    assert.equal(applied.rows.length, 33);
+    assert.equal(String(applied.rows[32]!.id), "0033");
     const triggers = await db.execute(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'orders' ORDER BY name",
     );
@@ -224,7 +225,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   }
 });
 
-test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0032", async () => {
+test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0033", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-baseline-"));
   try {
     const url = `file:${dir}/legacy-prod.db`;
@@ -258,8 +259,8 @@ test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 002
     await checkBefore.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'production')");
     checkBefore.close();
 
-    // Now migrate runs 0024 through 0032
-    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 9);
+    // Now migrate runs 0024 through 0033
+    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 10);
     assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 0);
 
     const checkAfter = createClient({ url });
