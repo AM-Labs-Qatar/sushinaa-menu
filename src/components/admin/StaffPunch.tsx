@@ -14,28 +14,14 @@ import { formatMinor } from '@/lib/money';
 import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
 import { printKitchenCopies } from './print-ticket';
 import { staffPunchAutoPrintEnabled } from '@/ordering/staff-punch-auto-print';
+import { claimAndPrintStaffOrder } from '@/ordering/staff-punch-print';
 
 const AUTO_PRINT = 'sushinaa-auto-print';
 
-async function autoPrintStaffOrder(id: string) {
-  let enabled = false;
-  try { enabled = staffPunchAutoPrintEnabled(localStorage.getItem(AUTO_PRINT)); } catch { /* Optional preference. */ }
-  if (!enabled) return;
-  let claim: Response | undefined;
-  for (let attempt = 0; attempt < 2 && !claim; attempt++) {
-    try {
-      claim = await fetch(`/api/staff/orders/${id}/print`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'auto' }) });
-    } catch {
-      if (attempt === 1) return;
-    }
-  }
-  if (!claim?.ok) return;
-  const body = await claim.json() as { claimId?: string };
-  if (!body.claimId) return;
-  try {
-    await printKitchenCopies(id);
-    await fetch(`/api/staff/orders/${id}/print/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimId: body.claimId }) });
-  } catch { /* Claim expires for retry via Live Orders. */ }
+async function autoPrintStaffOrder(id: string): Promise<'skipped' | 'printed' | 'failed'> {
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(AUTO_PRINT); } catch { /* Optional preference. */ }
+  return claimAndPrintStaffOrder(id, { storedPreference: stored, printFn: printKitchenCopies });
 }
 
 type PunchLine = {
@@ -84,6 +70,8 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<PlacedCue | null>(null);
+  const [printFailedId, setPrintFailedId] = useState<string | null>(null);
+  const [printRetrying, setPrintRetrying] = useState(false);
   const [couponDraft, setCouponDraft] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
@@ -291,7 +279,9 @@ export function StaffPunch({ menu, branchId }: Props) {
       setCouponMessage('');
       setError('');
       setPlaced({ orderNumber: body.orderNumber!, plate: plateValue });
-      void autoPrintStaffOrder(body.id);
+      setPrintFailedId(null);
+      const printed = await autoPrintStaffOrder(body.id);
+      if (printed === 'failed') setPrintFailedId(body.id);
     } catch {
       // Keep attempt.current so a lost response / network retry reuses the same key.
       setPlaced(null);
@@ -455,6 +445,17 @@ export function StaffPunch({ menu, branchId }: Props) {
           </div>
         )}
         {error && !pick && <p role="alert" className="staff-error">{error}</p>}
+        {printFailedId && (
+          <p role="alert" className="staff-error">
+            {text('Could not print the kitchen ticket.', 'تعذّرت طباعة تذكرة المطبخ.')}{' '}
+            <button type="button" disabled={printRetrying} onClick={() => {
+              setPrintRetrying(true);
+              void autoPrintStaffOrder(printFailedId).then((result) => {
+                if (result !== 'failed') setPrintFailedId(null);
+              }).finally(() => setPrintRetrying(false));
+            }}>{text('Retry print', 'إعادة الطباعة')}</button>
+          </p>
+        )}
         {lines.length > 0 && !plate.trim() && !error && (
           <p className="staff-punch-need" role="status">{text('Enter a plate to place the order.', 'أدخل رقم اللوحة لإرسال الطلب.')}</p>
         )}
