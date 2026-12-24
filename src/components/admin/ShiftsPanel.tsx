@@ -9,7 +9,7 @@ import { formatMinor } from '@/lib/money';
 import { denominationTotalMinor, parseShiftMoneyMinor } from '@/ordering/shift-math';
 import { formatOrderNumber } from '@/ordering/order-number';
 import type { ShiftCashMovementLine } from '@/ordering/shift-math';
-import type { BusinessDayClose, OpenOrdersResult, ShiftRecord, ShiftState, TodayShiftRow } from '@/ordering/shifts';
+import type { BusinessDayClose, OpenOrdersResult, ShiftRecord, ShiftState, TodayShiftRow, XReport } from '@/ordering/shifts';
 import { CashierOutReport } from '@/components/order/CashierOutReport';
 import { DayClosingReport } from '@/components/order/DayClosingReport';
 import {
@@ -21,7 +21,11 @@ import {
 import { useNotify } from './Notices';
 import { printThermalHtml } from './print-ticket';
 
-type ShiftApiResponse = ShiftState & { history?: ShiftRecord[]; todayShifts?: TodayShiftRow[] };
+type ShiftApiResponse = ShiftState & {
+  history?: ShiftRecord[];
+  todayShifts?: TodayShiftRow[];
+  dayHistory?: BusinessDayClose[];
+};
 
 function formatMajorInput(minor: number | null): string {
   if (minor == null) return '0.00';
@@ -76,6 +80,77 @@ function ShiftReceiptStage({
       </div>
       <div className="ops-shift-receipt-paper" ref={paperRef}>
         <CashierOutReport shift={shift} logo={logo} branches={branches} embedded />
+      </div>
+    </div>
+  );
+}
+
+function XReportStage({
+  report,
+  logo,
+  branches,
+  closeLabel,
+  onClose,
+  onPrintError,
+  text,
+}: {
+  report: XReport;
+  logo?: string;
+  branches: Parameters<typeof configuredBranches>[0];
+  closeLabel: string;
+  onClose: () => void;
+  onPrintError: () => void;
+  text: (en: string, ar: string) => string;
+}) {
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
+  const banner = 'X-report (mid-shift, not closed)';
+  const previewDay: BusinessDayClose = {
+    id: 'BD-00000000-0000-0000-0000-000000000000',
+    branchId: report.branchId,
+    businessDate: report.businessDate,
+    closedAt: report.generatedAt,
+    closedBy: report.liveShift?.openedBy ?? report.closedShifts.at(-1)?.closedBy ?? '',
+    summary: report.daySummary,
+  };
+
+  async function handlePrint() {
+    const sheets = paperRef.current?.querySelectorAll('.ticket-sheet');
+    if (!sheets?.length || printing) return;
+    setPrinting(true);
+    try {
+      await printThermalHtml([...sheets].map((sheet) => sheet.outerHTML).join(''), 'X-report');
+    } catch {
+      onPrintError();
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  return (
+    <div className="ops-panel ops-shift-receipt-stage">
+      <div className="ops-shift-receipt-head">
+        <h2>{text('X-report (mid-shift, not closed)', 'تقرير س (أثناء الوردية، غير مغلق)')}</h2>
+        <div className="ops-shift-actions">
+          <button type="button" className="primary" disabled={printing} onClick={() => void handlePrint()}>
+            {text('Print', 'طباعة')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {closeLabel}
+          </button>
+        </div>
+      </div>
+      <div className="ops-shift-receipt-paper" ref={paperRef}>
+        {report.liveShift?.summary && (
+          <CashierOutReport
+            shift={report.liveShift}
+            logo={logo}
+            branches={branches}
+            embedded
+            banner={banner}
+          />
+        )}
+        <DayClosingReport day={previewDay} logo={logo} branches={branches} embedded banner={banner} />
       </div>
     </div>
   );
@@ -177,6 +252,8 @@ export function ShiftsPanel({
   const [openOrders, setOpenOrders] = useState<OpenOrdersResult | null>(null);
   const [showOpenOrders, setShowOpenOrders] = useState(false);
   const [confirmOpenOrders, setConfirmOpenOrders] = useState(false);
+  const [xReport, setXReport] = useState<XReport | null>(null);
+  const [selectedDay, setSelectedDay] = useState<BusinessDayClose | null>(null);
 
   const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
 
@@ -242,6 +319,8 @@ export function ShiftsPanel({
     setConfirmCloseDay(false);
     setConfirmOpenOrders(false);
     setShowOpenOrders(false);
+    setXReport(null);
+    setSelectedDay(null);
     setError('');
   }
 
@@ -400,6 +479,22 @@ export function ShiftsPanel({
     }
   }
 
+  async function handleXReport() {
+    if (busy || role !== 'admin') return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/shifts/x-report?branch=${encodeURIComponent(activeBranch)}`, { cache: 'no-store' });
+      const body = await res.json().catch(() => ({})) as XReport & { code?: string };
+      if (!res.ok) throw new Error(body.code || 'LOAD_FAILED');
+      setXReport(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'LOAD_FAILED');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function beginCloseDayConfirm() {
     if (busy || role !== 'admin') return;
     setBusy(true);
@@ -509,6 +604,20 @@ export function ShiftsPanel({
             branches={menu.branches}
             closeLabel={text('Done', 'تم')}
             onClose={() => setJustClosed(null)}
+            onPrintError={() => setError('PRINT_FAILED')}
+            text={text}
+          />
+        </div>
+      )}
+
+      {xReport && (
+        <div className="ops-shift-just-closed">
+          <XReportStage
+            report={xReport}
+            logo={logo}
+            branches={menu.branches}
+            closeLabel={text('Close', 'إغلاق')}
+            onClose={() => setXReport(null)}
             onPrintError={() => setError('PRINT_FAILED')}
             text={text}
           />
@@ -800,6 +909,23 @@ export function ShiftsPanel({
             )}
           </p>
 
+          <section className="ops-panel ops-shift-form">
+            <div className="ops-shift-head-row">
+              <h2>{text('X-report', 'تقرير س')}</h2>
+            </div>
+            <p className="ops-shift-meta">
+              {text(
+                'Read-only snapshot of today so far. It does not close the shift or the business day.',
+                'لقطة للقراءة فقط لليوم حتى الآن. لا تغلق الوردية ولا يوم العمل.',
+              )}
+            </p>
+            <div className="ops-shift-actions">
+              <button type="button" className="primary" disabled={busy} onClick={() => void handleXReport()}>
+                {text('View X-report', 'عرض تقرير س')}
+              </button>
+            </div>
+          </section>
+
           {data.todayShifts && (
             <section className="ops-panel ops-shift-history">
               <h3>{text("Today's shifts", 'ورديات اليوم')}</h3>
@@ -959,6 +1085,71 @@ export function ShiftsPanel({
                 branches={menu.branches}
                 closeLabel={text('Close', 'إغلاق')}
                 onClose={() => setSelectedHistory(null)}
+                onPrintError={() => setError('PRINT_FAILED')}
+                text={text}
+              />
+            </div>
+          )}
+        </section>
+      )}
+
+      {data.dayHistory && (
+        <section className="ops-panel ops-shift-history">
+          <h2>{text('Closed business days', 'أيام العمل المغلقة')}</h2>
+          {data.dayHistory.length === 0 ? (
+            <p className="ops-inline-message">{text('No closed business days yet for this branch.', 'لا توجد أيام عمل مغلقة بعد لهذا الفرع.')}</p>
+          ) : (
+            <div className="ops-shift-table-wrap">
+              <table className="ops-shift-table">
+                <thead>
+                  <tr>
+                    <th>{text('Business date', 'تاريخ العمل')}</th>
+                    <th>{text('Closed', 'الإغلاق')}</th>
+                    <th>{text('Closed by', 'أغلقه')}</th>
+                    <th>{text('Shifts', 'الورديات')}</th>
+                    <th>{text('Orders', 'الطلبات')}</th>
+                    <th>{text('Total sales', 'إجمالي المبيعات')}</th>
+                    <th>{text('Cash over / short', 'فرق النقد')}</th>
+                    <th>{text('Card over / short', 'فرق البطاقة')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.dayHistory.map((row) => {
+                    const cashOverShort = row.summary.shifts.reduce((sum, shift) => sum + (shift.overShortMinor ?? 0), 0);
+                    return (
+                      <tr key={row.id}>
+                        <td dir="ltr">{row.businessDate}</td>
+                        <td>{formatQatarDateTime(row.closedAt)}</td>
+                        <td>{row.closedBy}</td>
+                        <td dir="ltr">{row.summary.shiftCount}</td>
+                        <td dir="ltr">{row.summary.orderCount}</td>
+                        <td dir="ltr">{formatMinor(row.summary.totalSalesMinor, lang)}</td>
+                        <td dir="ltr">{formatMinor(cashOverShort, lang)}</td>
+                        <td dir="ltr">{row.summary.cardOverShortMinor != null ? formatMinor(row.summary.cardOverShortMinor, lang) : '-'}</td>
+                        <td>
+                          <button type="button" className="ops-quiet-button" onClick={() => setSelectedDay(row)}>
+                            {text('View', 'عرض')}
+                          </button>{' '}
+                          <a className="ops-quiet-button" href={`/cms/business-days/${row.id}`} target="_blank" rel="noreferrer">
+                            {text('Print', 'طباعة')}
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {selectedDay && (
+            <div className="ops-shift-just-closed">
+              <DayReceiptStage
+                day={selectedDay}
+                logo={logo}
+                branches={menu.branches}
+                closeLabel={text('Close', 'إغلاق')}
+                onClose={() => setSelectedDay(null)}
                 onPrintError={() => setError('PRINT_FAILED')}
                 text={text}
               />

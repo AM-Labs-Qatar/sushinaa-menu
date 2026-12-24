@@ -35,11 +35,13 @@ export function DayClosingReport({
   logo,
   branches,
   embedded = false,
+  banner = 'Final Day Closing Report',
 }: {
   day: BusinessDayClose;
   logo?: string;
   branches?: Parameters<typeof configuredBranches>[0];
   embedded?: boolean;
+  banner?: string;
 }) {
   const summary = day.summary;
   const branch = (branches ? configuredBranches(branches) : BRANCHES).find((b) => b.slug === day.branchId);
@@ -49,7 +51,7 @@ export function DayClosingReport({
   return (
     <ThermalPaper embedded={embedded}>
       <ThermalBrand branchName={branchName} branchPhone={branchPhone} logo={logo} />
-      <p className="ticket-banner">Final Day Closing Report</p>
+      <p className="ticket-banner">{banner}</p>
       <hr className="thermal-rule" />
       <Row label="Closed By:" value={day.closedBy} />
       <Row label="Business Date:" value={day.businessDate} />

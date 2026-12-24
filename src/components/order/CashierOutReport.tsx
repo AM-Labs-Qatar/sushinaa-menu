@@ -40,11 +40,13 @@ export function CashierOutReport({
   logo,
   branches,
   embedded = false,
+  banner = 'Shift Closing Report',
 }: {
   shift: ShiftRecord;
   logo?: string;
   branches?: Parameters<typeof configuredBranches>[0];
   embedded?: boolean;
+  banner?: string;
 }) {
   const summary = shift.summary;
   if (!summary) return null;
@@ -55,7 +57,7 @@ export function CashierOutReport({
   return (
     <ThermalPaper embedded={embedded}>
       <ThermalBrand branchName={branchName} branchPhone={branchPhone} logo={logo} />
-      <p className="ticket-banner">Shift Closing Report</p>
+      <p className="ticket-banner">{banner}</p>
       <hr className="thermal-rule" />
       <Row label="Cashier:" value={shift.closedBy ?? shift.openedBy} />
       <Row label="Business Date:" value={shift.businessDate} />
@@ -82,12 +84,12 @@ export function CashierOutReport({
       <hr className="thermal-rule" />
       <Row
         label="- Cashier-Out (Cash)"
-        value={summary.countedCashMinor != null ? minorAmount(summary.countedCashMinor) : '0.00'}
+        value={summary.countedCashMinor != null ? minorAmount(summary.countedCashMinor) : '-'}
       />
       {summary.countedDenominations && <DenominationRows breakdown={summary.countedDenominations} />}
       <Row
         label="- Cash Over/Short"
-        value={summary.overShortMinor != null ? minorAmount(summary.overShortMinor) : '0.00'}
+        value={summary.overShortMinor != null ? minorAmount(summary.overShortMinor) : '-'}
       />
       <Row label="- Cashier-Out (Card)" value={minorAmount(summary.cardMinor)} />
       {summary.countedCardMinor != null && (

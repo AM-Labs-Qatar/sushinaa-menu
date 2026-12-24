@@ -790,6 +790,111 @@ export async function voidCashMovement(
   });
 }
 
+export type XReport = {
+  branchId: BranchId;
+  businessDate: string;
+  generatedAt: string;
+  liveShift: ShiftRecord | null;
+  closedShifts: ShiftRecord[];
+  daySummary: DaySummary;
+};
+
+/** Admin-only mid-shift snapshot. Read-only: never writes or changes shift status. */
+export async function getXReport(
+  role: Role,
+  scope: BranchScope,
+  branchId?: string,
+  now = new Date(),
+): Promise<XReport> {
+  if (role !== 'admin') throw new OrderError('FORBIDDEN', 403);
+  await initOrders();
+  const branch = resolveBranchId(scope, branchId);
+  const businessDate = qatarBusinessDate(now);
+  const generatedAt = now.toISOString();
+
+  const closedRows = (await db.execute({
+    sql: `SELECT * FROM cashier_shifts
+      WHERE branch_id=? AND business_date=? AND status='closed'
+      ORDER BY opened_at ASC, id ASC`,
+    args: [branch, businessDate],
+  })).rows;
+  const closedShifts = closedRows.map(rowToShift);
+
+  const openRow = (await db.execute({
+    sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND status='open' LIMIT 1`,
+    args: [branch],
+  })).rows[0];
+
+  let liveShift: ShiftRecord | null = null;
+  if (openRow) {
+    const open = rowToShift(openRow);
+    const facts = await loadWindowFacts(db, open.branchId, open.openedAt, generatedAt);
+    const cashMovements = await loadShiftCashMovements(db, open.id);
+    const summary = computeShiftSummary({
+      openingFloatMinor: open.openingFloatMinor,
+      countedCashMinor: null,
+      countedCardMinor: null,
+      openingFloatDenominations: open.openingFloatDenominations,
+      orders: facts.orders,
+      tenders: facts.tenders,
+      refunds: facts.refunds,
+      crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
+      cashMovements,
+    });
+    liveShift = { ...open, summary };
+  }
+
+  const dayShifts = [
+    ...closedShifts.map((shift) => ({
+      id: shift.id,
+      openedBy: shift.openedBy,
+      closedBy: shift.closedBy,
+      openedAt: shift.openedAt,
+      closedAt: shift.closedAt,
+      openingFloatMinor: shift.openingFloatMinor,
+      countedCashMinor: shift.countedCashMinor,
+      summary: shift.summary!,
+    })),
+    ...(liveShift?.summary
+      ? [{
+          id: liveShift.id,
+          openedBy: liveShift.openedBy,
+          closedBy: liveShift.closedBy,
+          openedAt: liveShift.openedAt,
+          closedAt: liveShift.closedAt,
+          openingFloatMinor: liveShift.openingFloatMinor,
+          countedCashMinor: liveShift.countedCashMinor,
+          summary: liveShift.summary,
+        }]
+      : []),
+  ];
+
+  return {
+    branchId: branch,
+    businessDate,
+    generatedAt,
+    liveShift,
+    closedShifts,
+    daySummary: computeDaySummary(dayShifts.filter((shift) => shift.summary)),
+  };
+}
+
+/** Admin-only: closed business days, newest first. */
+export async function listClosedBusinessDays(
+  role: Role,
+  branchId?: BranchId,
+  limit = 30,
+): Promise<BusinessDayClose[]> {
+  if (role !== 'admin') throw new OrderError('FORBIDDEN', 403);
+  await initOrders();
+  const sql = branchId
+    ? `SELECT * FROM business_day_closes WHERE branch_id=? ORDER BY closed_at DESC, id DESC LIMIT ?`
+    : `SELECT * FROM business_day_closes ORDER BY closed_at DESC, id DESC LIMIT ?`;
+  const args = branchId ? [branchId, limit] : [limit];
+  const rows = (await db.execute({ sql, args })).rows;
+  return rows.map(rowToDayClose);
+}
+
 /** Admin-only: read one closed business-day report by ID. */
 export async function getClosedBusinessDay(role: Role, dayId: string): Promise<BusinessDayClose> {
   if (role !== 'admin') throw new OrderError('FORBIDDEN', 403);

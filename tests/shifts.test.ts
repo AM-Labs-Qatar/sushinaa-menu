@@ -33,9 +33,12 @@ let voidCashMovement: (typeof import('../src/ordering/shifts'))['voidCashMovemen
 let listCashMovements: (typeof import('../src/ordering/shifts'))['listCashMovements'];
 let listOpenOrdersForBranch: (typeof import('../src/ordering/shifts'))['listOpenOrdersForBranch'];
 let listTodayShifts: (typeof import('../src/ordering/shifts'))['listTodayShifts'];
+let getXReport: (typeof import('../src/ordering/shifts'))['getXReport'];
+let listClosedBusinessDays: (typeof import('../src/ordering/shifts'))['listClosedBusinessDays'];
 let opsRoute: typeof import('../src/app/api/admin/operations/route');
 let shiftsRoute: typeof import('../src/app/api/admin/shifts/route');
 let openOrdersRoute: typeof import('../src/app/api/admin/shifts/open-orders/route');
+let xReportRoute: typeof import('../src/app/api/admin/shifts/x-report/route');
 let dir: string;
 
 const baseMenu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
@@ -103,10 +106,13 @@ before(async () => {
     listCashMovements,
     listOpenOrdersForBranch,
     listTodayShifts,
+    getXReport,
+    listClosedBusinessDays,
   } = await import('../src/ordering/shifts'));
   opsRoute = await import('../src/app/api/admin/operations/route');
   shiftsRoute = await import('../src/app/api/admin/shifts/route');
   openOrdersRoute = await import('../src/app/api/admin/shifts/open-orders/route');
+  xReportRoute = await import('../src/app/api/admin/shifts/x-report/route');
   await initDb();
   await db.execute({
     sql: 'INSERT OR REPLACE INTO menu (id, revision, content) VALUES (1, 1, ?)',
@@ -545,6 +551,58 @@ test('Close Day records open-order counts and does not block, and today timeline
   const diff = JSON.parse(String(audit.rows[0].diff)) as { openOrderCount: number; unpaidOrderCount: number };
   assert.equal(diff.openOrderCount, 3);
   assert.equal(diff.unpaidOrderCount, 2);
+});
+
+test('X-report is admin-only and writes nothing', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'al-khor' as const };
+  const openedAt = new Date('2026-11-05T10:00:00Z');
+  const shift = await openShift(scope, { branchId: 'al-khor', openingFloatMinor: 5000 }, ctx, openedAt);
+  await assert.rejects(() => getXReport('branch_staff', scope, 'al-khor', openedAt), /FORBIDDEN/);
+
+  const beforeAudit = Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM audit' })).rows[0].n);
+  const beforeStatus = String((await db.execute({
+    sql: 'SELECT status FROM cashier_shifts WHERE id=?',
+    args: [shift.id],
+  })).rows[0].status);
+
+  const report = await getXReport('admin', scope, 'al-khor', new Date('2026-11-05T12:00:00Z'));
+  assert.equal(report.liveShift?.id, shift.id);
+  assert.equal(report.liveShift?.summary?.countedCashMinor, null);
+  assert.equal(report.liveShift?.summary?.overShortMinor, null);
+  assert.equal(report.daySummary.shiftCount, 1);
+
+  const afterAudit = Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM audit' })).rows[0].n);
+  const afterStatus = String((await db.execute({
+    sql: 'SELECT status FROM cashier_shifts WHERE id=?',
+    args: [shift.id],
+  })).rows[0].status);
+  assert.equal(afterAudit, beforeAudit);
+  assert.equal(afterStatus, beforeStatus);
+  assert.equal(afterStatus, 'open');
+
+  setCookie(STAFF_TOK);
+  const staffRes = await xReportRoute.GET(new Request('http://localhost/api/admin/shifts/x-report?branch=down-town'));
+  assert.equal(staffRes.status, 403);
+  setCookie(ADMIN_TOK);
+  const adminRes = await xReportRoute.GET(new Request('http://localhost/api/admin/shifts/x-report?branch=al-khor'));
+  assert.equal(adminRes.status, 200);
+
+  await closeShift(scope, shift.id, { countedCashMinor: 5000 }, ctx, new Date('2026-11-05T18:00:00Z'));
+});
+
+test('closed-days list is admin-only', async () => {
+  await assert.rejects(() => listClosedBusinessDays('branch_staff', 'west-bay'), /FORBIDDEN/);
+  const days = await listClosedBusinessDays('admin', 'west-bay');
+  assert.ok(days.length >= 1);
+  assert.equal(days[0].branchId, 'west-bay');
+  setCookie(ADMIN_TOK);
+  const adminRes = await shiftsRoute.GET(new Request('http://localhost/api/admin/shifts?branch=west-bay'));
+  const body = await adminRes.json() as { dayHistory?: unknown[] };
+  assert.ok(Array.isArray(body.dayHistory));
+  setCookie(STAFF_TOK);
+  const staffRes = await shiftsRoute.GET(new Request('http://localhost/api/admin/shifts?branch=down-town'));
+  const staffBody = await staffRes.json() as Record<string, unknown>;
+  assert.equal('dayHistory' in staffBody, false);
 });
 
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {

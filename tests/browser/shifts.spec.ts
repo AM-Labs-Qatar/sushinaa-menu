@@ -213,3 +213,32 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
   await page.getByRole('button', { name: 'Confirm close day' }).click();
   await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
 });
+
+test('admin can view and print the X-report and closed business days history', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
+
+  await page.goto('/admin');
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await page.getByLabel('Branch').selectOption('west-bay');
+
+  await expect(page.getByRole('heading', { name: 'X-report', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'View X-report' }).click();
+  await expect(page.getByRole('heading', { name: 'X-report (mid-shift, not closed)' })).toBeVisible();
+  await expect(page.locator('.ops-shift-receipt-paper .ticket-sheet').first()).toContainText('X-report (mid-shift, not closed)');
+  await expect(page.getByRole('button', { name: 'Print', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await expect(page.getByRole('heading', { name: 'Close business day' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close day' }).click();
+  await page.getByRole('button', { name: 'Confirm close day' }).click();
+  await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Closed business days' })).toBeVisible();
+  const history = page.locator('.ops-shift-history', { hasText: 'Closed business days' });
+  await history.getByRole('button', { name: 'View' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
+  await expect(history.getByRole('link', { name: 'Print' }).first()).toHaveAttribute('href', /\/cms\/business-days\//);
+});
