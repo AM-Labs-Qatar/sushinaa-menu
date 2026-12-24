@@ -69,9 +69,14 @@ test('admin coupons list shows multi-use badges and the create summary', async (
 
   await page.getByRole('button', { name: 'Create coupon', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Create coupon' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Single-use' })).toBeChecked();
   await page.getByRole('textbox', { name: 'Code Generate' }).fill('SUMMARY1');
   await page.getByLabel('Percent off').fill('15');
   await expect(page.locator('.coupons-summary')).toContainText('15% off');
+  await expect(page.locator('.coupons-summary')).toContainText('Single-use');
+  await expect(page.locator('.coupons-summary')).toContainText('Once');
+  await page.getByRole('radio', { name: 'Multi-use' }).click();
+  await expect(page.locator('.coupons-summary')).toContainText('Multi-use');
   await expect(page.locator('.coupons-summary')).toContainText('Unlimited');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 

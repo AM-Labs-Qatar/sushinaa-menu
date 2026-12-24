@@ -283,6 +283,38 @@ test('release returns a held code and an empty body still disables an available 
   assert.equal((await disabled.json() as Coupon).status, 'disabled');
 });
 
+test('create can save a single-use coupon or a multi-use coupon', async () => {
+  session = ADMIN;
+  const single = await listRoute.POST(post('http://localhost/api/admin/coupons', {
+    code: 'once-only', kind: 'percent', value: '10', usageMode: 'single', expiresAt: LATER,
+  }));
+  assert.equal(single.status, 201);
+  const singleRow = await single.json() as Coupon;
+  assert.equal(singleRow.code, 'ONCEONLY');
+  assert.equal(singleRow.usageMode, 'single');
+  assert.equal(singleRow.status, 'available');
+  assert.equal(singleRow.expiresAt, LATER);
+  assert.equal(singleRow.maxUses, null);
+
+  const multi = await listRoute.POST(post('http://localhost/api/admin/coupons', {
+    code: 'many-times', kind: 'amount', value: '8', usageMode: 'multi',
+    maxUses: 12, onePerCustomer: true, expiresAt: null,
+  }));
+  assert.equal(multi.status, 201);
+  const multiRow = await multi.json() as Coupon;
+  assert.equal(multiRow.code, 'MANYTIMES');
+  assert.equal(multiRow.usageMode, 'multi');
+  assert.equal(multiRow.status, 'available');
+  assert.equal(multiRow.expiresAt, null);
+  assert.equal(multiRow.maxUses, 12);
+  assert.equal(multiRow.onePerCustomer, true);
+
+  const listed = await listRoute.GET();
+  const rows = await listed.json() as Coupon[];
+  assert.equal(rows.find((row) => row.id === singleRow.id)?.usageMode, 'single');
+  assert.equal(rows.find((row) => row.id === multiRow.id)?.usageMode, 'multi');
+});
+
 test('an admin can create a multi-use code, pause it, edit its rules, and resume it', async () => {
   session = ADMIN;
   const created = await listRoute.POST(post('http://localhost/api/admin/coupons', {

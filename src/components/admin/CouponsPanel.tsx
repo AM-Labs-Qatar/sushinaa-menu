@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { Coupon, CouponChannels, CouponKind } from '@/ordering/coupons/types';
+import type { Coupon, CouponChannels, CouponKind, CouponUsageMode } from '@/ordering/coupons/types';
 import { couponListState, type CouponListState } from '@/ordering/coupons/evaluate';
 import { couponLink } from '@/ordering/coupons/link';
 import { couponOrderOpen, type CouponOrderOpen } from '@/ordering/coupons/linked-order';
@@ -406,10 +406,25 @@ export function CreateCouponDialog({
   const [code, setCode] = useState('');
   const [kind, setKind] = useState<CouponKind>('percent');
   const [value, setValue] = useState('');
+  const [usageMode, setUsageMode] = useState<CouponUsageMode>('single');
   const [scheduled, setScheduled] = useState(false);
   const [starts, setStarts] = useState<DateParts>(() => partsFromDate(new Date()));
-  const [draft, setDraft] = useState<RulesDraft>(() => draftFrom(null, branches, Boolean(approvalToken)));
+  const [draft, setDraft] = useState<RulesDraft>(() => {
+    const next = draftFrom(null, branches, false);
+    return { ...next, hasEnd: true, limitUses: false };
+  });
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(approvalToken ? { 'x-supervisor-approval': approvalToken } : {}) };
+
+  function chooseMode(mode: CouponUsageMode) {
+    setUsageMode(mode);
+    setScheduled(false);
+    setDraft((current) => ({
+      ...current,
+      hasEnd: mode === 'single',
+      limitUses: mode === 'multi' && Boolean(approvalToken),
+      onePerCustomer: mode === 'multi' ? current.onePerCustomer : false,
+    }));
+  }
 
   async function generate() {
     if (busy) return;
@@ -435,9 +450,13 @@ export function CreateCouponDialog({
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const rules = rulesBody(draft, kind, branches);
+    const rules = rulesBody(
+      usageMode === 'single' ? { ...draft, hasEnd: true, limitUses: false, onePerCustomer: false } : draft,
+      kind,
+      branches,
+    );
     if ('error' in rules) { setError(rules.error); return; }
-    const startsAt = scheduled ? isoFromParts(starts) : null;
+    const startsAt = usageMode === 'multi' && scheduled ? isoFromParts(starts) : null;
     if (startsAt === '') { setError('INVALID_VALUE'); return; }
     setBusy(true);
     setError('');
@@ -445,7 +464,7 @@ export function CreateCouponDialog({
       const response = await fetch('/api/admin/coupons', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ code, kind, value, usageMode: 'multi', startsAt, ...rules.body }),
+        body: JSON.stringify({ code, kind, value, usageMode, startsAt, ...rules.body }),
       });
       if (!response.ok) { setError(await failureCode(response)); return; }
       await onCreated();
@@ -476,6 +495,17 @@ export function CreateCouponDialog({
           <button type="button" disabled={busy} onClick={() => void generate()}>{text('Generate', 'توليد')}</button>
         </span>
       </label>
+      <fieldset className="coupons-expires">
+        <legend>{text('Usage', 'الاستخدام')}</legend>
+        <label className="coupons-check">
+          <input type="radio" name="coupon-usage-mode" checked={usageMode === 'single'} disabled={busy} onChange={() => chooseMode('single')} />
+          {text('Single-use', 'استخدام واحد')}
+        </label>
+        <label className="coupons-check">
+          <input type="radio" name="coupon-usage-mode" checked={usageMode === 'multi'} disabled={busy} onChange={() => chooseMode('multi')} />
+          {text('Multi-use', 'استخدام متعدد')}
+        </label>
+      </fieldset>
       <div className="coupons-offer-row">
         <label>{text('Discount type', 'نوع الخصم')}
           <select value={kind} onChange={(event) => { setKind(event.target.value as CouponKind); setValue(''); }}>
@@ -487,15 +517,17 @@ export function CreateCouponDialog({
           <input value={value} onChange={(event) => setValue(event.target.value)} inputMode={kind === 'percent' ? 'numeric' : 'decimal'} autoComplete="off" required />
         </label>
       </div>
-      <RulesFields text={text} kind={kind} draft={draft} setDraft={setDraft} branches={branches} busy={busy} />
-      <fieldset className="coupons-expires">
-        <legend>{text('Starts', 'البداية')}</legend>
-        <label className="coupons-check">
-          <input type="checkbox" checked={scheduled} disabled={busy} onChange={(event) => setScheduled(event.target.checked)} />
-          {text('Schedule a later start', 'جدولة بداية لاحقة')}
-        </label>
-        {scheduled && <DateFields text={text} value={starts} onChange={setStarts} />}
-      </fieldset>
+      <RulesFields text={text} kind={kind} draft={draft} setDraft={setDraft} branches={branches} busy={busy} usageMode={usageMode} />
+      {usageMode === 'multi' && (
+        <fieldset className="coupons-expires">
+          <legend>{text('Starts', 'البداية')}</legend>
+          <label className="coupons-check">
+            <input type="checkbox" checked={scheduled} disabled={busy} onChange={(event) => setScheduled(event.target.checked)} />
+            {text('Schedule a later start', 'جدولة بداية لاحقة')}
+          </label>
+          {scheduled && <DateFields text={text} value={starts} onChange={setStarts} />}
+        </fieldset>
+      )}
       <CouponSummary
         text={text}
         lang={lang}
@@ -509,6 +541,7 @@ export function CreateCouponDialog({
         draft={draft}
         kind={kind}
         branches={branches}
+        usageMode={usageMode}
       />
     </CouponDialog>
   );
@@ -577,6 +610,7 @@ function EditCouponDialog({
         draft={draft}
         kind={coupon.kind}
         branches={branches}
+        usageMode="multi"
       />
     </CouponDialog>
   );
@@ -589,6 +623,7 @@ function RulesFields({
   setDraft,
   branches,
   busy,
+  usageMode = 'multi',
 }: {
   text: Text;
   kind: CouponKind;
@@ -596,8 +631,10 @@ function RulesFields({
   setDraft: (update: (current: RulesDraft) => RulesDraft) => void;
   branches: CouponBranch[];
   busy: boolean;
+  usageMode?: CouponUsageMode;
 }) {
   const set = <K extends keyof RulesDraft>(key: K, value: RulesDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
+  const single = usageMode === 'single';
   return (
     <>
       <div className="coupons-offer-row">
@@ -635,29 +672,33 @@ function RulesFields({
           ))}
         </div>
       </fieldset>
-      <fieldset className="coupons-expires">
-        <legend>{text('Limits', 'الحدود')}</legend>
-        <label className="coupons-check">
-          <input type="checkbox" checked={draft.limitUses} disabled={busy} onChange={(event) => set('limitUses', event.target.checked)} />
-          {text('Limit total uses', 'تحديد عدد مرات الاستخدام')}
-        </label>
-        {draft.limitUses && (
-          <label>{text('Total uses', 'إجمالي مرات الاستخدام')}
-            <input value={draft.maxUses} onChange={(event) => set('maxUses', event.target.value)} inputMode="numeric" autoComplete="off" required />
+      {!single && (
+        <fieldset className="coupons-expires">
+          <legend>{text('Limits', 'الحدود')}</legend>
+          <label className="coupons-check">
+            <input type="checkbox" checked={draft.limitUses} disabled={busy} onChange={(event) => set('limitUses', event.target.checked)} />
+            {text('Limit total uses', 'تحديد عدد مرات الاستخدام')}
           </label>
-        )}
-        <label className="coupons-check">
-          <input type="checkbox" checked={draft.onePerCustomer} disabled={busy} onChange={(event) => set('onePerCustomer', event.target.checked)} />
-          {text('One use per customer', 'استخدام واحد لكل عميل')}
-        </label>
-      </fieldset>
+          {draft.limitUses && (
+            <label>{text('Total uses', 'إجمالي مرات الاستخدام')}
+              <input value={draft.maxUses} onChange={(event) => set('maxUses', event.target.value)} inputMode="numeric" autoComplete="off" required />
+            </label>
+          )}
+          <label className="coupons-check">
+            <input type="checkbox" checked={draft.onePerCustomer} disabled={busy} onChange={(event) => set('onePerCustomer', event.target.checked)} />
+            {text('One use per customer', 'استخدام واحد لكل عميل')}
+          </label>
+        </fieldset>
+      )}
       <fieldset className="coupons-expires">
         <legend>{text('Ends', 'الانتهاء')}</legend>
-        <label className="coupons-check">
-          <input type="checkbox" checked={draft.hasEnd} disabled={busy} onChange={(event) => set('hasEnd', event.target.checked)} />
-          {text('Set an end date', 'تحديد تاريخ انتهاء')}
-        </label>
-        {draft.hasEnd && (
+        {!single && (
+          <label className="coupons-check">
+            <input type="checkbox" checked={draft.hasEnd} disabled={busy} onChange={(event) => set('hasEnd', event.target.checked)} />
+            {text('Set an end date', 'تحديد تاريخ انتهاء')}
+          </label>
+        )}
+        {(single || draft.hasEnd) && (
           <>
             <div className="coupons-expiry-presets" role="group" aria-label={text('Quick end date', 'انتهاء سريع')}>
               {PRESETS.map((preset) => (
@@ -694,6 +735,7 @@ function CouponSummary({
   draft,
   kind,
   branches,
+  usageMode,
 }: {
   text: Text;
   lang: 'en' | 'ar';
@@ -701,21 +743,23 @@ function CouponSummary({
   draft: RulesDraft;
   kind: CouponKind;
   branches: CouponBranch[];
+  usageMode: CouponUsageMode;
 }) {
   const minOrder = minorFromText(draft.minOrder);
   const maxDiscount = kind === 'percent' ? minorFromText(draft.maxDiscount) : null;
-  const endsIso = draft.hasEnd ? isoFromParts(draft.ends) : null;
+  const endsIso = (usageMode === 'single' || draft.hasEnd) ? isoFromParts(draft.ends) : null;
   const branchNames = draft.branchIds.length === branches.length
     ? text('All branches', 'جميع الفروع')
     : branches.filter((branch) => draft.branchIds.includes(branch.slug)).map((branch) => text(branch.name, branch.nameAr)).join(', ') || '—';
   const all: [string, ReactNode][] = [
     ...rows,
+    [text('Usage', 'الاستخدام'), usageMode === 'single' ? text('Single-use', 'استخدام واحد') : text('Multi-use', 'استخدام متعدد')],
     ...(maxDiscount != null ? [[text('Maximum discount', 'أقصى خصم'), formatMinor(maxDiscount, lang)] as [string, ReactNode]] : []),
     [text('Minimum order', 'الحد الأدنى للطلب'), minOrder ? formatMinor(minOrder, lang) : text('None', 'لا يوجد')],
     [text('Branches', 'الفروع'), branchNames],
     [text('Orders', 'الطلبات'), text(...CHANNELS[draft.channels])],
-    [text('Total uses', 'إجمالي مرات الاستخدام'), draft.limitUses ? draft.maxUses || '—' : text('Unlimited', 'غير محدود')],
-    [text('Per customer', 'لكل عميل'), draft.onePerCustomer ? text('Once', 'مرة واحدة') : text('No limit', 'بلا حد')],
+    [text('Total uses', 'إجمالي مرات الاستخدام'), usageMode === 'single' ? text('Once', 'مرة واحدة') : draft.limitUses ? draft.maxUses || '—' : text('Unlimited', 'غير محدود')],
+    ...(usageMode === 'multi' ? [[text('Per customer', 'لكل عميل'), draft.onePerCustomer ? text('Once', 'مرة واحدة') : text('No limit', 'بلا حد')] as [string, ReactNode]] : []),
     [text('Ends', 'الانتهاء'), endsIso ? formatQatarDateTime(endsIso) : text('No end date', 'بلا تاريخ انتهاء')],
   ];
   return (

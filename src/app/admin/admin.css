@@ -950,7 +950,7 @@
 .admin .coupons-dialog .coupons-code-row button { width:auto; min-height:36px; padding:var(--space-6) var(--space-12); }
 .admin dialog.coupons-dialog { width:min(34rem, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; }
 .coupons-dialog .coupons-expires { display:grid; gap:var(--space-8); margin-bottom:var(--space-16); }
-.coupons-dialog label.coupons-check { display:flex; align-items:center; gap:var(--space-8); margin:0; color:var(--ink); font-size:var(--text-13); }
+.coupons-dialog label.coupons-check { display:flex; flex-direction:row; align-items:center; gap:var(--space-8); margin:0; color:var(--ink); font-size:var(--text-13); }
 .admin .coupons-dialog .coupons-check input { width:auto; min-height:0; padding:0; }
 .coupons-branches { display:flex; flex-wrap:wrap; gap:var(--space-6) var(--space-16); }
 .coupons-summary { margin-top:var(--space-4); padding:var(--space-12); border:1px solid var(--line); border-radius:var(--radius-10); background:var(--admin-c-f3f0eb); }
