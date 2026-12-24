@@ -6,7 +6,7 @@ import { auditInsert } from '@/cms/audit';
 import { initOrders } from './checkout/repository';
 import { afterChange } from './write';
 import { appendPaymentEvent, updateAttemptStatus } from './ledger';
-import { redeemHeldCouponStatement } from './coupons/repository';
+import { redeemHeldCouponStatements } from './coupons/repository';
 import {
   markAttemptPaidForProviderStatement,
   markAttemptPaidStatement,
@@ -75,7 +75,7 @@ export async function settlePayment(
     { sql: "INSERT OR IGNORE INTO order_outbox (id,order_id,event,created_at) SELECT ?,?,'order.paid',? WHERE changes()=1", args: [randomUUID(), orderId, at] },
     { sql: "INSERT OR IGNORE INTO order_events (id,order_id,provider_event,type,created_at) SELECT ?,?,?,?,? WHERE changes()=1", args: [randomUUID(), orderId, event.reference, event.type, at] },
     markAttemptPaidForProviderStatement(orderId, event.provider, at, event.reference),
-    redeemHeldCouponStatement(orderId, at),
+    ...redeemHeldCouponStatements(orderId, at),
   ], 'write');
   return result[0].rowsAffected === 1;
 }
@@ -273,6 +273,6 @@ export function counterSettlementStatements(orderId: string, at: string): SqlSta
     { sql: "INSERT OR IGNORE INTO order_outbox (id,order_id,event,created_at) SELECT ?,?,'order.paid',? WHERE changes()=1", args: [randomUUID(), orderId, at] },
     { sql: "INSERT OR IGNORE INTO order_events (id,order_id,provider_event,type,created_at) SELECT ?,?,?,?,? WHERE changes()=1", args: [randomUUID(), orderId, `counter:${orderId}`, 'counter.paid', at] },
     markAttemptPaidStatement(orderId, at),
-    redeemHeldCouponStatement(orderId, at),
+    ...redeemHeldCouponStatements(orderId, at),
   ];
 }

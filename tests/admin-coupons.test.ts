@@ -219,7 +219,7 @@ test('disable turns an available code off and leaves a held or missing code alon
   assert.equal((await again.json() as Coupon).status, 'disabled');
 
   const held = await coupons.createCoupon({ code: 'held-one', kind: 'amount', value: 100, expiresAt: LATER });
-  await coupons.claimCoupon(held.code, 'order-held', new Date('2026-11-05T12:00:00.000Z'));
+  await coupons.claimCoupon(held.code, 'order-held', { subtotalMinor: 10000, branchId: 'down-town', channel: 'online', customerPhone: null }, new Date('2026-11-05T12:00:00.000Z'));
   const blocked = await disableRoute.POST(
     post(`http://localhost/api/admin/coupons/${held.id}`, {}),
     { params: Promise.resolve({ id: held.id }) },
@@ -254,7 +254,7 @@ test('release returns a held code and an empty body still disables an available 
     code: 'let-go', kind: 'percent', value: '10', expiresAt: LATER,
   }));
   const row = await created.json() as Coupon;
-  await coupons.claimCoupon(row.code, 'order-http-hold', new Date('2026-11-05T12:00:00.000Z'));
+  await coupons.claimCoupon(row.code, 'order-http-hold', { subtotalMinor: 10000, branchId: 'down-town', channel: 'online', customerPhone: null }, new Date('2026-11-05T12:00:00.000Z'));
   const released = await disableRoute.POST(
     post(`http://localhost/api/admin/coupons/${row.id}`, { action: 'release' }),
     { params: Promise.resolve({ id: row.id }) },
@@ -281,6 +281,56 @@ test('release returns a held code and an empty body still disables an available 
   );
   assert.equal(disabled.status, 200);
   assert.equal((await disabled.json() as Coupon).status, 'disabled');
+});
+
+test('an admin can create a multi-use code, pause it, edit its rules, and resume it', async () => {
+  session = ADMIN;
+  const created = await listRoute.POST(post('http://localhost/api/admin/coupons', {
+    code: 'summer-sale', kind: 'percent', value: '20', usageMode: 'multi',
+    maxUses: 50, onePerCustomer: true, minOrder: '40', maxDiscount: '15',
+    branchIds: ['down-town'], channels: 'online', expiresAt: null,
+  }));
+  assert.equal(created.status, 201);
+  const row = await created.json() as Coupon;
+  assert.equal(row.code, 'SUMMERSALE');
+  assert.equal(row.usageMode, 'multi');
+  assert.equal(row.expiresAt, null);
+  assert.equal(row.maxUses, 50);
+  assert.equal(row.minOrderMinor, 4000);
+  assert.equal(row.maxDiscountMinor, 1500);
+  assert.deepEqual(row.branchIds, ['down-town']);
+  assert.equal(row.channels, 'online');
+  assert.equal(row.onePerCustomer, true);
+
+  const paused = await disableRoute.POST(
+    post(`http://localhost/api/admin/coupons/${row.id}`, { action: 'pause' }),
+    { params: Promise.resolve({ id: row.id }) },
+  );
+  assert.equal(paused.status, 200);
+  assert.ok((await paused.json() as Coupon).pausedAt);
+
+  const edited = await disableRoute.POST(
+    post(`http://localhost/api/admin/coupons/${row.id}`, {
+      action: 'edit', maxUses: 80, minOrder: '25', maxDiscount: null, channels: 'all', expiresAt: LATER,
+    }),
+    { params: Promise.resolve({ id: row.id }) },
+  );
+  assert.equal(edited.status, 200);
+  const saved = await edited.json() as Coupon;
+  assert.equal(saved.maxUses, 80);
+  assert.equal(saved.minOrderMinor, 2500);
+  assert.equal(saved.maxDiscountMinor, null);
+  assert.equal(saved.channels, 'all');
+  assert.equal(saved.expiresAt, LATER);
+  assert.equal(saved.kind, 'percent');
+  assert.equal(saved.value, 20);
+
+  const resumed = await disableRoute.POST(
+    post(`http://localhost/api/admin/coupons/${row.id}`, { action: 'resume' }),
+    { params: Promise.resolve({ id: row.id }) },
+  );
+  assert.equal(resumed.status, 200);
+  assert.equal((await resumed.json() as Coupon).pausedAt, null);
 });
 
 test('coupon routes require an admin session', async () => {

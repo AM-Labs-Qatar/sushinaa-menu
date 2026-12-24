@@ -26,7 +26,7 @@ test('coupon preview quotes a code for the session and does not claim it', async
     await coupons.createCoupon({ code: 'SAVE10', kind: 'percent', value: 10, expiresAt: '2027-06-01T00:00:00.000Z' });
     const headers = { origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json' };
     const post = (body) => route.POST(new Request('http://localhost/api/orders/coupon-preview', {
-      method: 'POST', headers, body: JSON.stringify(body),
+      method: 'POST', headers, body: JSON.stringify({ branchId: 'down-town', ...body }),
     }));
     const ok = await post({ code: ' save-10 ', subtotalMinor: 1000 });
     assert.equal(ok.status, 200);

@@ -328,13 +328,14 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
           {role === "admin" && <Payments active={section === "Payments"} intent={paymentIntent} />}
           {section === "Users" && role === "admin" && <StaffPanel menu={menu} creating={creatingUser} onCreating={setCreatingUser} />}
           {section === "SupervisorPin" && role === "admin" && <SupervisorPinPanel />}
-          {section === "Coupons" && role === "admin" && <CouponsPanel creating={creatingCoupon} onCreating={setCreatingCoupon} onOpenLinked={openCouponLinked} />}
+          {section === "Coupons" && role === "admin" && <CouponsPanel creating={creatingCoupon} onCreating={setCreatingCoupon} onOpenLinked={openCouponLinked} branches={branchRows} />}
           {section === "Coupons" && role !== "admin" && (
             <p className="staff-note">{text('Staff can create a coupon with a supervisor approval. The coupon list is admin-only.', 'يمكن للموظفين إنشاء قسيمة بموافقة المشرف. قائمة القسائم للإدارة فقط.')}</p>
           )}
           {section === "Coupons" && role !== "admin" && creatingCoupon && couponApproval && (
             <CreateCouponDialog
               text={text}
+              branches={branchRows}
               approvalToken={couponApproval}
               onClose={() => setCreatingCoupon(false)}
               onCreated={async () => { setCreatingCoupon(false); setCouponApproval(null); notify({ tone: 'ok', text: text('Coupon created', 'تم إنشاء القسيمة') }); }}

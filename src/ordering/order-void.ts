@@ -10,7 +10,7 @@ import { consumeSupervisorApproval } from "./supervisor-approval";
 import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
 import { afterChange, throwStaleOrNotFound } from "./write";
-import { releaseCouponStatement } from "./coupons/repository";
+import { releaseCouponStatements } from "./coupons/repository";
 
 export type { VoidOrderInput, VoidReasonCode } from "./contracts";
 
@@ -47,7 +47,7 @@ export function voidOrderStatements(
         diff: { void: { reason, note, ...(refundHandled ? { refundHandled: true } : {}) } },
       }),
     ),
-    releaseCouponStatement(orderId, at),
+    ...releaseCouponStatements(orderId, at),
   ];
 }
 

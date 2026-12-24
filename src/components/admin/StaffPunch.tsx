@@ -11,7 +11,7 @@ import { choiceGroups, isOptionSelected, withChoice } from '@/ordering/choice-gr
 import { formatOrderNumber } from '@/ordering/order-number';
 import { defaultSelection, isSelectionComplete, selectionLabel, serializeSelection, unitPrice } from '@/ordering/price';
 import { formatMinor } from '@/lib/money';
-import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/components/checkout/CouponField';
+import { knownCouponMessage, readCouponQuote, type AppliedCoupon, type CouponRejection } from '@/components/checkout/CouponField';
 import { printKitchenCopies } from './print-ticket';
 import { AUTO_PRINT_EVENT, AUTO_PRINT_STORAGE_KEY as AUTO_PRINT, autoPrintEnabled } from '@/ordering/live-auto-print';
 import { claimAndPrintStaffOrder } from '@/ordering/staff-punch-print';
@@ -297,12 +297,13 @@ export function StaffPunch({ menu, branchId }: Props) {
       const response = await fetch('/api/admin/orders/coupon-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, subtotalMinor: totalMinor }),
+        // A part-typed phone is left out; the punch itself checks the full number.
+        body: JSON.stringify({ code, subtotalMinor: totalMinor, branchId: branch, phone: phone.length === 8 ? phone : '' }),
       });
-      const data = await response.json() as { code?: unknown; discountMinor?: unknown; totalMinor?: unknown };
+      const data = await response.json() as CouponRejection & { discountMinor?: unknown; totalMinor?: unknown };
       const quote = readCouponQuote(data, totalMinor);
       if (!response.ok || !quote) {
-        setCouponMessage(knownCouponMessage(typeof data.code === 'string' ? data.code : '', text) ?? text('Could not apply that code.', 'تعذّر تطبيق هذا الرمز.'));
+        setCouponMessage(knownCouponMessage(typeof data.code === 'string' ? data.code : '', text, data) ?? text('Could not apply that code.', 'تعذّر تطبيق هذا الرمز.'));
         return;
       }
       setAppliedCoupon(quote);

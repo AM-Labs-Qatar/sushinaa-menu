@@ -213,6 +213,8 @@
   letter-spacing: .06em;
 }
 .coupon-field-applied .text-action { color: var(--order-c-2f5538); }
+.coupon-applied-actions { display: flex; flex: 0 0 auto; gap: var(--space-12); }
+.coupon-forget { justify-self: start; font-size: var(--text-caption) !important; }
 @keyframes coupon-check-in {
   from { opacity: 0; transform: scale(.72); }
   to { opacity: 1; transform: scale(1); }

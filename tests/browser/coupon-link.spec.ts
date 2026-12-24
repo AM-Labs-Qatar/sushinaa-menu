@@ -1,0 +1,81 @@
+import { test, expect } from '@playwright/test';
+import './reset-rate';
+import { admin, openAdminNav } from './admin';
+
+async function signIn(page: import('@playwright/test').Page, baseURL: string) {
+  const headers = { Origin: baseURL };
+  expect((await page.request.post('/api/admin/session', { headers, data: admin })).status()).toBe(200);
+  return headers;
+}
+
+test('a shared ?coupon= link is remembered and auto-applies on the ticket', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  const headers = await signIn(page, baseURL!);
+  const created = await page.request.post('/api/admin/coupons', {
+    headers,
+    data: { code: 'LINK10', kind: 'percent', value: '10', usageMode: 'multi', expiresAt: null },
+  });
+  expect([201, 409]).toContain(created.status());
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/down-town?coupon=link-10');
+  await expect(page).not.toHaveURL(/coupon=/);
+  expect(await page.evaluate(() => sessionStorage.getItem('sushinaa-coupon'))).toBe('LINK10');
+
+  await page.locator('#dish-sushinaa-burger .slide-hit').click();
+  await page.locator('.detail-add').click();
+  await page.locator('.ticket-close').click();
+  await page.locator('.sticky-cta').click();
+  await page.getByRole('button', { name: 'Order for pickup' }).click();
+  await page.locator('#collection-name').fill('Test guest');
+  await page.locator('#collection-phone').fill('55551234');
+  await page.locator('#collection-plate').fill('0123');
+  await page.locator('#collection-brand').click();
+  await page.locator('#car-brand-dialog input[type=search]').fill('Toyota');
+  await page.locator('[data-brand-id="toyota"]').click();
+  await expect(page.locator('.checkout-step-action button')).toBeEnabled({ timeout: 20000 });
+  await page.locator('.checkout-step-action button').click();
+  await expect(page.locator('.coupon-applied-code')).toHaveText('LINK10');
+  await expect(page.locator('.ticket-coupon-discount')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.locator('.coupon-prompt')).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('sushinaa-coupon'))).toBeNull();
+
+  await page.getByRole('button', { name: 'Do you have a coupon?' }).click();
+  await page.locator('#coupon-code').fill('LINK10');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.locator('.coupon-applied-code')).toHaveText('LINK10');
+  await page.getByRole('button', { name: 'Change' }).click();
+  await expect(page.locator('#coupon-code')).toBeVisible();
+});
+
+test('admin coupons list shows multi-use badges and the create summary', async ({ page, baseURL }) => {
+  const headers = await signIn(page, baseURL!);
+  expect([201, 409]).toContain((await page.request.post('/api/admin/coupons', {
+    headers,
+    data: { code: 'LISTVIEW', kind: 'amount', value: '5', usageMode: 'multi', expiresAt: null },
+  })).status());
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/admin');
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Coupons', exact: true }).click();
+  const row = page.locator('.coupons-list tr', { hasText: 'LIST-VIEW' });
+  await expect(row).toBeVisible();
+  await expect(row.getByText('Active', { exact: true })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Pause' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create coupon', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Create coupon' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Code Generate' }).fill('SUMMARY1');
+  await page.getByLabel('Percent off').fill('15');
+  await expect(page.locator('.coupons-summary')).toContainText('15% off');
+  await expect(page.locator('.coupons-summary')).toContainText('Unlimited');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.coupons-list')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});

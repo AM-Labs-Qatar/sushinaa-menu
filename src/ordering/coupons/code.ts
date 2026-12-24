@@ -1,16 +1,14 @@
 import { randomInt } from 'node:crypto';
+import { MANUAL_CODE, normalizeCode } from './link';
 import { CouponError } from './types';
 
-const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const MANUAL = /^[A-Z0-9]{4,16}$/;
+export { normalizeCode };
 
-export function normalizeCode(raw: string): string {
-  return raw.replace(/[\s-]+/g, '').toUpperCase();
-}
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export function validateManualCode(raw: string): string {
   const code = normalizeCode(raw);
-  if (!MANUAL.test(code)) throw new CouponError('INVALID_CODE');
+  if (!MANUAL_CODE.test(code)) throw new CouponError('INVALID_CODE');
   return code;
 }
 

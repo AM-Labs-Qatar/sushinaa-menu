@@ -17,7 +17,7 @@ import { operationScope } from './operations-calendar';
 import { counterSettlementStatements, mockProvider, settlePayment } from './payments';
 import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
 import { counterTenderSettlementStatements, orderTenders } from './counter-tender-settle';
-import { releaseCouponStatement } from './coupons/repository';
+import { releaseCouponStatements } from './coupons/repository';
 import { consumeSupervisorApproval } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS, retentionCutoffIso } from './config';
 import { afterChange, throwStaleOrNotFound } from './write';
@@ -318,7 +318,7 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' || input.to === 'refunded' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(input.to === 'refunded' ? { refund: { reason: input.reason, note: input.note ?? '', ...(input.refundHandled ? { refundHandled: true } : {}) } } : {}), ...(completed ? { settledMinor: totalMinor, paidBy: paidBy ?? ctx.actor ?? null } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
     ...(recordPickupPayment ? counterSettlementStatements(id, at) : []),
     ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
-    ...(input.to === 'cancelled' ? [releaseCouponStatement(id, at)] : []),
+    ...(input.to === 'cancelled' ? releaseCouponStatements(id, at) : []),
   ], 'write');
   if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);
 }
