@@ -1,4 +1,7 @@
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { CashierOutReport } from '../src/components/order/CashierOutReport';
 import assert from 'node:assert/strict';
 import {
   computeDaySummary,
@@ -275,4 +278,109 @@ test('cash handed back for an order paid in an earlier shift lowers expected cas
   });
   assert.equal(summary.expectedCashMinor, 8000);
   assert.equal(summary.overShortMinor, 0);
+});
+
+test('settled cash-back adjustments reduce expected cash and normalize safely on legacy rows', () => {
+  const summary = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: 14500,
+    orders: [
+      { id: 'o1', orderNumber: 1, paymentMethod: 'cash', totalMinor: 5000, paidAt: '2026-10-23T12:00:00Z', sadadReference: null },
+    ],
+    tenders: [
+      { orderId: 'o1', kind: 'cash', amountMinor: 5000 },
+    ],
+    refunds: [{ totalMinor: 500 }],
+    cashBackRefundMinor: 500,
+  });
+  assert.equal(summary.cashBackRefundMinor, 500);
+  assert.equal(summary.expectedCashMinor, 14500);
+  assert.equal(summary.overShortMinor, 0);
+
+  const legacy = normalizeShiftSummary({ openingFloatMinor: 5000, expectedCashMinor: 5000 });
+  assert.equal(legacy.crossShiftCashRefundMinor, 0);
+  assert.equal(legacy.cashBackRefundMinor, 0);
+});
+
+test('CashierOutReport shows dash for uncounted card and reconciles cross-shift and cash-back refunds', () => {
+  const uncountedSummary = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: null,
+    countedCardMinor: null,
+    orders: [
+      { id: 'o1', orderNumber: 1, paymentMethod: 'cash', totalMinor: 5000, paidAt: '2026-10-23T12:00:00Z', sadadReference: null },
+      { id: 'o2', orderNumber: 2, paymentMethod: 'card', totalMinor: 4000, paidAt: '2026-10-23T12:05:00Z', sadadReference: null },
+    ],
+    tenders: [
+      { orderId: 'o1', kind: 'cash', amountMinor: 5000 },
+      { orderId: 'o2', kind: 'card', amountMinor: 4000 },
+    ],
+    crossShiftCashRefundMinor: 1200,
+    cashBackRefundMinor: 300,
+  });
+  const uncountedHtml = renderToStaticMarkup(createElement(CashierOutReport, {
+    shift: {
+      id: 'SH-00000000-0000-0000-0000-000000000001',
+      branchId: 'down-town',
+      businessDate: '2026-10-23',
+      status: 'open',
+      openedAt: '2026-10-23T08:00:00.000Z',
+      openedBy: 'cashier1',
+      openingFloatMinor: 10000,
+      closedAt: null,
+      closedBy: null,
+      countedCashMinor: null,
+      closeNote: null,
+      openingFloatDenominations: null,
+      countedDenominations: null,
+      summary: uncountedSummary,
+    },
+    embedded: true,
+  }));
+  assert.match(uncountedHtml, /<span>- Cashier-Out \(Card\)<\/span><span>-<\/span>/);
+  assert.match(uncountedHtml, /<span>- Card Over\/Short<\/span><span>-<\/span>/);
+  assert.match(uncountedHtml, /<span>Card<\/span><span>-<\/span><span>-<\/span>/);
+  assert.doesNotMatch(uncountedHtml, /<span>- Card Over\/Short<\/span><span>0\.00<\/span>/);
+  assert.match(uncountedHtml, /<span>- Prior Shift Cash Refunds<\/span><span>12\.00<\/span>/);
+  assert.match(uncountedHtml, /<span>- Cash Back Adjustments<\/span><span>3\.00<\/span>/);
+  // 100.00 + 50.00 - 12.00 - 3.00 = 135.00
+  assert.match(uncountedHtml, /<span>- Total Cash In Register<\/span><span>135\.00<\/span>/);
+
+  const countedSummary = computeShiftSummary({
+    openingFloatMinor: 10000,
+    countedCashMinor: 15000,
+    countedCardMinor: 4200,
+    orders: [
+      { id: 'o1', orderNumber: 1, paymentMethod: 'cash', totalMinor: 5000, paidAt: '2026-10-23T12:00:00Z', sadadReference: null },
+      { id: 'o2', orderNumber: 2, paymentMethod: 'card', totalMinor: 4000, paidAt: '2026-10-23T12:05:00Z', sadadReference: null },
+    ],
+    tenders: [
+      { orderId: 'o1', kind: 'cash', amountMinor: 5000 },
+      { orderId: 'o2', kind: 'card', amountMinor: 4000 },
+    ],
+  });
+  const countedHtml = renderToStaticMarkup(createElement(CashierOutReport, {
+    shift: {
+      id: 'SH-00000000-0000-0000-0000-000000000002',
+      branchId: 'down-town',
+      businessDate: '2026-10-23',
+      status: 'closed',
+      openedAt: '2026-10-23T08:00:00.000Z',
+      openedBy: 'cashier1',
+      openingFloatMinor: 10000,
+      closedAt: '2026-10-23T16:00:00.000Z',
+      closedBy: 'cashier1',
+      countedCashMinor: 15000,
+      closeNote: null,
+      openingFloatDenominations: null,
+      countedDenominations: null,
+      summary: countedSummary,
+    },
+    embedded: true,
+  }));
+  assert.match(countedHtml, /<span>- Cashier-Out \(Card\)<\/span><span>42\.00<\/span>/);
+  assert.match(countedHtml, /<span>- Card Over\/Short<\/span><span>2\.00<\/span>/);
+  assert.match(countedHtml, /<span>Card<\/span><span>42\.00<\/span><span>2\.00<\/span>/);
+  assert.doesNotMatch(countedHtml, /Prior Shift Cash Refunds/);
+  assert.doesNotMatch(countedHtml, /Cash Back Adjustments/);
 });

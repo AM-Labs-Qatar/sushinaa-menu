@@ -39,6 +39,14 @@ let opsRoute: typeof import('../src/app/api/admin/operations/route');
 let shiftsRoute: typeof import('../src/app/api/admin/shifts/route');
 let openOrdersRoute: typeof import('../src/app/api/admin/shifts/open-orders/route');
 let xReportRoute: typeof import('../src/app/api/admin/shifts/x-report/route');
+let cashMovementsRoute: typeof import('../src/app/api/admin/shifts/[id]/cash-movements/route');
+let voidCashMovementRoute: typeof import('../src/app/api/admin/shifts/[id]/cash-movements/[movementId]/void/route');
+let setSupervisorPin: (typeof import('../src/ordering/supervisor-approval'))['setSupervisorPin'];
+let verifySupervisorPin: (typeof import('../src/ordering/supervisor-approval'))['verifySupervisorPin'];
+let updatePosShiftSettings: (typeof import('../src/ordering/shift-settings'))['updatePosShiftSettings'];
+let sendOwnerDayCloseEmail: (typeof import('../src/ordering/owner-day-email'))['sendOwnerDayCloseEmail'];
+let ownerDayEmailSubject: (typeof import('../src/ordering/owner-day-email'))['ownerDayEmailSubject'];
+let ownerDayEmailText: (typeof import('../src/ordering/owner-day-email'))['ownerDayEmailText'];
 let dir: string;
 
 const baseMenu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
@@ -113,6 +121,11 @@ before(async () => {
   shiftsRoute = await import('../src/app/api/admin/shifts/route');
   openOrdersRoute = await import('../src/app/api/admin/shifts/open-orders/route');
   xReportRoute = await import('../src/app/api/admin/shifts/x-report/route');
+  cashMovementsRoute = await import('../src/app/api/admin/shifts/[id]/cash-movements/route');
+  voidCashMovementRoute = await import('../src/app/api/admin/shifts/[id]/cash-movements/[movementId]/void/route');
+  ({ setSupervisorPin, verifySupervisorPin } = await import('../src/ordering/supervisor-approval'));
+  ({ updatePosShiftSettings } = await import('../src/ordering/shift-settings'));
+  ({ sendOwnerDayCloseEmail, ownerDayEmailSubject, ownerDayEmailText } = await import('../src/ordering/owner-day-email'));
   await initDb();
   await db.execute({
     sql: 'INSERT OR REPLACE INTO menu (id, revision, content) VALUES (1, 1, ?)',
@@ -305,9 +318,10 @@ test('voided paid orders count in the shift whose voided_at window contains the 
   assert.equal(closedB.summary?.refundMinor, unit);
 });
 
-test('settled cash-back adjustments count in shift and day refund totals', async () => {
+test('settled cash-back adjustments count in shift and day refund totals and reduce expected cash', async () => {
   const scope = dtScope;
   const shift = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 20000 }, ctx, new Date('2026-10-26T08:00:00Z'));
+  // Paid preparing order with full cash tender already collected, then edited down and cash returned.
   const order = await createStaffOrder(
     { branchId: 'down-town', plate: 'Q30001', phone: '', instructions: '', couponCode: '', idempotencyKey: 'cashback-1', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
     menu, 1, scope, ctx, 'cashier1', new Date('2026-10-26T08:10:00Z'),
@@ -316,6 +330,10 @@ test('settled cash-back adjustments count in shift and day refund totals', async
     sql: 'UPDATE orders SET paid_at=?, payment_method=? WHERE id=?',
     args: ['2026-10-26T08:11:00.000Z', 'cash', order.id],
   });
+  await db.execute({
+    sql: 'INSERT INTO order_tenders (id, order_id, kind, amount_minor, created_at) VALUES (?,?,?,?,?)',
+    args: [randomUUID(), order.id, 'cash', unit, '2026-10-26T08:11:00.000Z'],
+  });
   await applyOrderEdit(scope, order.id, { kind: 'line_price', lineId: 'L0', unitMinor: unit - 100, reasonCode: 'goodwill' }, adminCtx, 'admin', new Date('2026-10-26T08:12:00Z'));
   const adjustment = (await db.execute({
     sql: 'SELECT id, amount_minor FROM order_adjustments WHERE order_id=?',
@@ -323,15 +341,57 @@ test('settled cash-back adjustments count in shift and day refund totals', async
   })).rows[0];
   assert.equal(Number(adjustment.amount_minor), 100);
   await settleAdjustment(scope, order.id, String(adjustment.id), adminCtx, new Date('2026-10-26T08:13:00Z'));
-  await transitionOrder(scope, order.id, { expected: 'preparing', to: 'completed', tenders: [{ kind: 'cash', amountMinor: unit - 100 }] }, ctx, new Date('2026-10-26T08:14:00Z'), 'branch_staff');
 
   const closed = await closeShift(scope, shift.id, { countedCashMinor: 20000 + unit - 100 }, ctx, new Date('2026-10-26T09:00:00Z'));
   assert.equal(closed.summary?.refundCount, 1);
   assert.equal(closed.summary?.refundMinor, 100);
+  assert.equal(closed.summary?.cashBackRefundMinor, 100);
+  assert.equal(closed.summary?.expectedCashMinor, 20000 + unit - 100);
+  assert.equal(closed.summary?.overShortMinor, 0);
 
   const day = await closeBusinessDay(scope, { branchId: 'down-town' }, adminCtx, 'admin', new Date('2026-10-26T09:10:00Z'));
   assert.equal(day.summary.refundCount, 1);
   assert.equal(day.summary.refundMinor, 100);
+});
+
+test('cross-shift settled cash-back reduces the settling shift cash without double-counting full refunds', async () => {
+  const scope = dtScope;
+  const shift1 = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-10-29T08:00:00Z'));
+  const kept = await createStaffOrder(
+    { branchId: 'down-town', plate: 'Q30101', phone: '', instructions: '', couponCode: '', idempotencyKey: 'cashback-cross-1', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
+    menu, 1, scope, ctx, 'cashier1', new Date('2026-10-29T08:10:00Z'),
+  );
+  const refunded = await createStaffOrder(
+    { branchId: 'down-town', plate: 'Q30102', phone: '', instructions: '', couponCode: '', idempotencyKey: 'cashback-cross-2', lines: [{ dishId: dish!.id, selection, quantity: 1, note: '', expectedUnitMinor: unit }] },
+    menu, 1, scope, ctx, 'cashier1', new Date('2026-10-29T08:20:00Z'),
+  );
+  for (const [o, paidAt] of [[kept, '2026-10-29T08:11:00.000Z'], [refunded, '2026-10-29T08:21:00.000Z']] as const) {
+    await db.execute({ sql: 'UPDATE orders SET paid_at=?, payment_method=? WHERE id=?', args: [paidAt, 'cash', o.id] });
+    await db.execute({
+      sql: 'INSERT INTO order_tenders (id, order_id, kind, amount_minor, created_at) VALUES (?,?,?,?,?)',
+      args: [randomUUID(), o.id, 'cash', unit, paidAt],
+    });
+  }
+  await closeShift(scope, shift1.id, { countedCashMinor: 10000 + unit * 2 }, ctx, new Date('2026-10-29T10:00:00Z'));
+
+  const shift2 = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctxB, new Date('2026-10-29T11:00:00Z'));
+  // Partial cash-back settled in Shift 2 for an order paid in Shift 1.
+  await applyOrderEdit(scope, kept.id, { kind: 'line_price', lineId: 'L0', unitMinor: unit - 250, reasonCode: 'goodwill' }, adminCtx, 'admin', new Date('2026-10-29T11:10:00Z'));
+  const adj1 = (await db.execute({ sql: 'SELECT id FROM order_adjustments WHERE order_id=?', args: [kept.id] })).rows[0];
+  await settleAdjustment(scope, kept.id, String(adj1.id), adminCtx, new Date('2026-10-29T11:15:00Z'));
+
+  // Order both adjusted AND fully voided in Shift 2: must subtract full tender once, not tender + adjustment.
+  await applyOrderEdit(scope, refunded.id, { kind: 'line_price', lineId: 'L0', unitMinor: unit - 300, reasonCode: 'goodwill' }, adminCtx, 'admin', new Date('2026-10-29T11:20:00Z'));
+  const adj2 = (await db.execute({ sql: 'SELECT id FROM order_adjustments WHERE order_id=?', args: [refunded.id] })).rows[0];
+  await settleAdjustment(scope, refunded.id, String(adj2.id), adminCtx, new Date('2026-10-29T11:25:00Z'));
+  await voidOrder(scope, refunded.id, { reason: 'staff_error', refundHandled: true }, adminCtx, 'admin');
+  await db.execute({ sql: 'UPDATE orders SET voided_at=? WHERE id=?', args: ['2026-10-29T11:30:00.000Z', refunded.id] });
+
+  const closed2 = await closeShift(scope, shift2.id, { countedCashMinor: 10000 - 250 - unit }, ctxB, new Date('2026-10-29T12:00:00Z'));
+  assert.equal(closed2.summary?.crossShiftCashRefundMinor, unit);
+  assert.equal(closed2.summary?.cashBackRefundMinor, 250);
+  assert.equal(closed2.summary?.expectedCashMinor, 10000 - 250 - unit);
+  assert.equal(closed2.summary?.overShortMinor, 0);
 });
 
 test('voiding a refunded order does not count the refund twice in shift or day reports', async () => {
@@ -416,35 +476,36 @@ test('cash movements stay on the open shift of the caller branch, and voids writ
   const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
   const other = { kind: 'branch' as const, branchId: 'al-thumama' as const };
   const shift = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 10000 }, ctx, new Date('2026-11-03T10:00:00Z'));
-  const recorded = await recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 1500, reason: 'Change fund' }, ctx, new Date('2026-11-03T10:05:00Z'));
+  const recorded = await recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 1500, reason: 'Change fund' }, ctx, { role: 'branch_staff' }, new Date('2026-11-03T10:05:00Z'));
   assert.equal(recorded.kind, 'pay_in');
   await assert.rejects(
-    () => recordCashMovement(other, shift.id, { kind: 'pay_out', amountMinor: 100, reason: 'Nope' }, ctx, new Date('2026-11-03T10:06:00Z')),
+    () => recordCashMovement(other, shift.id, { kind: 'pay_out', amountMinor: 100, reason: 'Nope' }, ctx, { role: 'admin' }, new Date('2026-11-03T10:06:00Z')),
     /NOT_FOUND/,
   );
   const listed = await listCashMovements(scope, shift.id);
   assert.equal(listed.length, 1);
   assert.equal('expectedCashMinor' in listed[0], false);
 
-  const voided = await voidCashMovement(scope, shift.id, recorded.id, ctx, new Date('2026-11-03T10:07:00Z'));
+  const voided = await voidCashMovement(scope, shift.id, recorded.id, { reason: 'Entered wrong amount' }, adminCtx, { role: 'admin' }, new Date('2026-11-03T10:07:00Z'));
   assert.ok(voided.voidedAt);
   const audit = await db.execute({
-    sql: `SELECT action FROM audit WHERE entity_id=? AND action IN ('shift.cash_movement_recorded','shift.cash_movement_voided') ORDER BY at`,
+    sql: `SELECT action, diff FROM audit WHERE entity_id=? AND action IN ('shift.cash_movement_recorded','shift.cash_movement_voided') ORDER BY at`,
     args: [shift.id],
   });
   assert.deepEqual(audit.rows.map((row) => String(row.action)), ['shift.cash_movement_recorded', 'shift.cash_movement_voided']);
+  assert.equal(JSON.parse(String(audit.rows[1].diff)).reason, 'Entered wrong amount');
 
-  const kept = await recordCashMovement(scope, shift.id, { kind: 'safe_drop', amountMinor: 2000, reason: 'Safe' }, ctx, new Date('2026-11-03T10:08:00Z'));
+  const kept = await recordCashMovement(scope, shift.id, { kind: 'safe_drop', amountMinor: 2000, reason: 'Safe' }, adminCtx, { role: 'admin' }, new Date('2026-11-03T10:08:00Z'));
   const closed = await closeShift(scope, shift.id, { countedCashMinor: 8000 }, ctx, new Date('2026-11-03T11:00:00Z'));
   assert.equal(closed.summary?.safeDropMinor, 2000);
   assert.equal(closed.summary?.payInMinor, 0);
   assert.equal(closed.summary?.expectedCashMinor, 8000);
   await assert.rejects(
-    () => recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 100, reason: 'Late' }, ctx, new Date('2026-11-03T11:01:00Z')),
+    () => recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 100, reason: 'Late' }, ctx, { role: 'branch_staff' }, new Date('2026-11-03T11:01:00Z')),
     /SHIFT_ALREADY_CLOSED/,
   );
   await assert.rejects(
-    () => voidCashMovement(scope, shift.id, kept.id, ctx, new Date('2026-11-03T11:02:00Z')),
+    () => voidCashMovement(scope, shift.id, kept.id, { reason: 'Late void' }, adminCtx, { role: 'admin' }, new Date('2026-11-03T11:02:00Z')),
     /SHIFT_ALREADY_CLOSED/,
   );
 });
@@ -639,4 +700,192 @@ test('staff cannot access closed shift history, closed shift report, or dashboar
   const adminBody = await adminRes.json() as Record<string, unknown>;
   assert.ok(adminBody.metrics);
   assert.ok(Array.isArray(adminBody.series));
+});
+
+test('branch staff needs supervisor approval for pay_out, safe_drop, and void with reason; cashier attribution logged', async () => {
+  const scope = dtScope;
+  const shift = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 15000 }, ctx, new Date('2026-11-06T08:00:00Z'));
+  await setSupervisorPin('down-town', '2468', adminCtx);
+  await db.execute({
+    sql: 'UPDATE staff_sessions SET active_cashier=? WHERE token_hash=?',
+    args: ['PinCashier', createHash('sha256').update(STAFF_TOK).digest('hex')],
+  });
+  setCookie(STAFF_TOK);
+
+  const payInRes = await cashMovementsRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'pay_in', amountMinor: 500, reason: 'Small change' }),
+    }),
+    { params: Promise.resolve({ id: shift.id }) },
+  );
+  assert.equal(payInRes.status, 201);
+  const payIn = await payInRes.json() as { id: string; createdBy: string };
+  assert.equal(payIn.createdBy, 'PinCashier');
+
+  const noPinPayOut = await cashMovementsRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'pay_out', amountMinor: 400, reason: 'Milk' }),
+    }),
+    { params: Promise.resolve({ id: shift.id }) },
+  );
+  assert.equal(noPinPayOut.status, 403);
+  assert.equal((await noPinPayOut.json() as { code: string }).code, 'APPROVAL_REQUIRED');
+
+  const noPinSafeDrop = await cashMovementsRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'safe_drop', amountMinor: 1000, reason: 'Drop' }),
+    }),
+    { params: Promise.resolve({ id: shift.id }) },
+  );
+  assert.equal(noPinSafeDrop.status, 403);
+
+  const tok1 = await verifySupervisorPin({
+    branchId: 'down-town',
+    pin: '2468',
+    action: 'cash_movement',
+    ctx: { actor: 'shift-staff', ip: '127.0.0.1', userAgent: 'test' },
+    ip: '127.0.0.1',
+  });
+  const okPayOut = await cashMovementsRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json', 'x-supervisor-approval': tok1.token },
+      body: JSON.stringify({ kind: 'pay_out', amountMinor: 400, reason: 'Milk' }),
+    }),
+    { params: Promise.resolve({ id: shift.id }) },
+  );
+  assert.equal(okPayOut.status, 201);
+  const payOut = await okPayOut.json() as { id: string; createdBy: string };
+  assert.equal(payOut.createdBy, 'PinCashier');
+
+  // Reusing single-use token must fail.
+  const reused = await cashMovementsRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json', 'x-supervisor-approval': tok1.token },
+      body: JSON.stringify({ kind: 'safe_drop', amountMinor: 1000, reason: 'Drop again' }),
+    }),
+    { params: Promise.resolve({ id: shift.id }) },
+  );
+  assert.equal(reused.status, 403);
+  assert.equal((await reused.json() as { code: string }).code, 'APPROVAL_INVALID');
+
+  // Blank void reason returns 400.
+  const blankVoid = await voidCashMovementRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements/' + payOut.id + '/void', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: '   ' }),
+    }),
+    { params: Promise.resolve({ id: shift.id, movementId: payOut.id }) },
+  );
+  assert.equal(blankVoid.status, 400);
+
+  // Missing approval token on void returns 403.
+  const noPinVoid = await voidCashMovementRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements/' + payOut.id + '/void', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'Duplicate entry' }),
+    }),
+    { params: Promise.resolve({ id: shift.id, movementId: payOut.id }) },
+  );
+  assert.equal(noPinVoid.status, 403);
+
+  const tok2 = await verifySupervisorPin({
+    branchId: 'down-town',
+    pin: '2468',
+    action: 'cash_movement',
+    ctx: { actor: 'shift-staff', ip: '127.0.0.1', userAgent: 'test' },
+    ip: '127.0.0.1',
+  });
+  const okVoid = await voidCashMovementRoute.POST(
+    new Request('http://localhost/api/admin/shifts/' + shift.id + '/cash-movements/' + payOut.id + '/void', {
+      method: 'POST',
+      headers: { 'host': 'localhost', Origin: 'http://localhost', 'content-type': 'application/json', 'x-supervisor-approval': tok2.token },
+      body: JSON.stringify({ reason: 'Duplicate entry' }),
+    }),
+    { params: Promise.resolve({ id: shift.id, movementId: payOut.id }) },
+  );
+  assert.equal(okVoid.status, 200);
+  const voided = await okVoid.json() as { voidedBy: string };
+  assert.equal(voided.voidedBy, 'PinCashier');
+
+  await closeShift(scope, shift.id, { countedCashMinor: 15500 }, ctx, new Date('2026-11-06T12:00:00Z'));
+  await db.execute({
+    sql: 'UPDATE staff_sessions SET active_cashier=NULL WHERE token_hash=?',
+    args: [createHash('sha256').update(STAFF_TOK).digest('hex')],
+  });
+});
+
+test('getXReport ignores stale prior-day open shift and applies saved varianceAlertMinor', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
+  await updatePosShiftSettings('admin', { varianceAlertMinor: 5500, ownerEmails: [] }, adminCtx);
+  const stale = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 12000 }, ctx, new Date('2026-11-10T08:00:00Z'));
+  const report = await getXReport('admin', scope, 'west-bay', new Date('2026-11-11T08:00:00Z'));
+  assert.equal(report.liveShift, null);
+  assert.equal(report.daySummary.shiftCount, 0);
+  assert.equal(report.daySummary.varianceAlertMinor, 5500);
+  await closeShift(scope, stale.id, { countedCashMinor: 12000 }, ctx, new Date('2026-11-10T18:00:00Z'));
+  await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: [] }, adminCtx);
+});
+
+test('owner day email includes branch name and cash/sales totals and handles Resend sent and failed paths', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
+  const shift = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 10000 }, ctx, new Date('2026-11-12T08:00:00Z'));
+  await closeShift(scope, shift.id, { countedCashMinor: 10500 }, ctx, new Date('2026-11-12T10:00:00Z'));
+
+  const prevKey = process.env.RESEND_API_KEY;
+  const prevFrom = process.env.REPORT_EMAIL_FROM;
+  const prevFetch = globalThis.fetch;
+  process.env.RESEND_API_KEY = 'test-resend-key';
+  process.env.REPORT_EMAIL_FROM = 'reports@sushinaa.qa';
+  await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: ['owner@sushinaa.qa'] }, adminCtx);
+
+  try {
+    let sentPayload: { subject: string; text: string } | null = null;
+    globalThis.fetch = async (_url, init) => {
+      sentPayload = JSON.parse(String(init?.body)) as { subject: string; text: string };
+      return new Response(JSON.stringify({ id: 'email_1' }), { status: 200 });
+    };
+    const closed = await closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-12T11:00:00Z'));
+    assert.equal(closed.emailStatus, 'sent');
+    assert.ok(sentPayload);
+    const payload = sentPayload as { subject: string; text: string };
+    assert.match(payload.subject, /West Bay/);
+    assert.match(payload.subject, /2026-11-12/);
+    assert.match(payload.text, /Orders: 0/);
+    assert.match(payload.text, /Total sales: 0\.00 QAR/);
+    assert.match(payload.text, /Expected cash: 100\.00 QAR/);
+    assert.match(payload.text, /Counted cash: 105\.00 QAR/);
+    assert.equal(payload.text.includes('·'), false);
+    assert.equal(ownerDayEmailSubject(closed), payload.subject);
+    assert.equal(ownerDayEmailText(closed), payload.text);
+
+    globalThis.fetch = async () => new Response('down', { status: 500 });
+    const failed = await sendOwnerDayCloseEmail(closed);
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.detail, /500/);
+
+    // Resend failure during closeBusinessDay records failed status without rolling back Close Day.
+    const shiftB = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 8000 }, ctx, new Date('2026-11-13T08:00:00Z'));
+    await closeShift(scope, shiftB.id, { countedCashMinor: 8000 }, ctx, new Date('2026-11-13T10:00:00Z'));
+    const dayFail = await closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-13T11:00:00Z'));
+    assert.equal(dayFail.emailStatus, 'failed');
+    const persisted = await getClosedBusinessDay('admin', dayFail.id);
+    assert.equal(persisted.emailStatus, 'failed');
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevKey;
+    if (prevFrom === undefined) delete process.env.REPORT_EMAIL_FROM;
+    else process.env.REPORT_EMAIL_FROM = prevFrom;
+    await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: [] }, adminCtx);
+  }
 });

@@ -175,8 +175,14 @@ test('cashier can record and void a cash movement while the shift is open', asyn
   await page.getByRole('button', { name: 'Record movement' }).click();
   await expect(page.getByText('Afternoon drop')).toBeVisible();
   await page.getByRole('button', { name: 'Void', exact: true }).click();
+  await page.getByLabel('Void reason').fill('Entered in error');
+  await page.getByRole('button', { name: 'Confirm void' }).click();
   await expect(page.locator('.ops-cash-movements li.is-voided')).toContainText('Afternoon drop');
   await expect(page.getByText('Expected cash')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await page.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
+  await page.getByRole('button', { name: 'Close shift' }).click();
+  await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
 });
 
 test('open orders show a non-blocking Close Shift notice and a Close Day confirmation tick', async ({ page, browser, baseURL }) => {
@@ -227,6 +233,10 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
   await expect(page.getByRole('button', { name: 'Close shift', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Show orders' }).click();
   await expect(page.locator('.ops-open-orders')).toContainText('Unpaid');
+  await page.getByRole('button', { name: 'Switch to Arabic' }).click();
+  await expect(page.locator('.ops-open-orders')).toContainText('تم الاستلام');
+  await expect(page.locator('.ops-open-orders')).not.toContainText('placed');
+  await page.getByRole('button', { name: 'التبديل إلى الإنجليزية' }).click();
 
   await page.getByRole('button', { name: 'Enter total instead' }).click();
   await page.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
@@ -271,4 +281,106 @@ test('admin can view and print the X-report and closed business days history', a
   await history.getByRole('button', { name: 'View' }).first().click();
   await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
   await expect(history.getByRole('link', { name: 'Print' }).first()).toHaveAttribute('href', /\/cms\/business-days\//);
+});
+
+test('X-report shows dash for uncounted card and Arabic branch name, and settings refresh', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
+
+  await page.goto('/admin');
+  await openAdminNav(page);
+  await page.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await selectShiftBranch(page, 'al-khor');
+
+  await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await page.getByLabel('Opening float (QAR)').fill('100.00');
+  await page.getByRole('button', { name: 'Open shift' }).click();
+  await expect(page.getByRole('heading', { name: 'Close shift', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'View X-report' }).click();
+  await expect(page.getByRole('heading', { name: 'X-report (mid-shift, not closed)' })).toBeVisible();
+  const slip = page.locator('.ops-x-report-print .ticket-sheet').first();
+  await expect(slip).toContainText('Cashier-Out (Card)');
+  await expect(slip.locator('.thermal-row', { hasText: 'Card Over/Short' }).locator('span').nth(1)).toHaveText('-');
+  await expect(slip.locator('.thermal-row', { hasText: 'Cashier-Out (Card)' }).locator('span').nth(1)).toHaveText('-');
+
+  await page.getByRole('button', { name: 'Switch to Arabic' }).click();
+  await expect(page.locator('.ops-x-report-meta')).toContainText('الخور');
+  await page.getByRole('button', { name: 'التبديل إلى الإنجليزية' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByLabel('Variance alert threshold (QAR)').fill('35.00');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Shift settings saved')).toBeVisible();
+  await expect(page.getByLabel('Variance alert threshold (QAR)')).toHaveValue('35.00');
+
+  // Clean up open shift and reset variance setting for repeated runs.
+  await page.getByRole('button', { name: 'Enter total instead' }).click();
+  await page.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
+  await page.getByRole('button', { name: 'Close shift' }).click();
+  await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByLabel('Variance alert threshold (QAR)').fill('20.00');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Shift settings saved')).toBeVisible();
+});
+
+test('branch staff must enter supervisor PIN to record safe drop or void a cash movement', async ({ page, browser, baseURL }, testInfo) => {
+  await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
+
+  const pinSet = await page.request.post('/api/admin/supervisor-pin', {
+    headers: { Origin: baseURL!, 'content-type': 'application/json' },
+    data: { branchId: 'al-khor', pin: '4321' },
+  });
+  expect(pinSet.status(), await pinSet.text()).toBe(200);
+
+  const username = `cashstaff-${Date.now().toString(36)}-${testInfo.repeatEachIndex}`;
+  const created = await page.request.post('/api/admin/staff', {
+    headers: { Origin: baseURL!, 'content-type': 'application/json' },
+    data: { username, password: PASSWORD, role: 'branch_staff', branchId: 'al-khor' },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+
+  const staffCtx = await browser.newContext();
+  const staffPage = await staffCtx.newPage();
+  await staffPage.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
+  expect((await staffPage.request.post('/api/admin/session', {
+    headers: { Origin: baseURL! },
+    data: { username, password: PASSWORD },
+  })).status()).toBe(200);
+
+  await staffPage.goto('/admin');
+  await openAdminNav(staffPage);
+  await staffPage.getByRole('button', { name: 'Shifts', exact: true }).click();
+  await expect(staffPage.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
+  await staffPage.getByRole('button', { name: 'Enter total instead' }).click();
+  await staffPage.getByLabel('Opening float (QAR)').fill('100.00');
+  await staffPage.getByRole('button', { name: 'Open shift' }).click();
+  await expect(staffPage.getByRole('heading', { name: 'Cash movements', exact: true })).toBeVisible();
+
+  await staffPage.getByRole('button', { name: 'Safe drop' }).click();
+  await staffPage.getByLabel('Amount (QAR)').fill('15.00');
+  await staffPage.getByLabel('Reason').fill('Midday safe drop');
+  await staffPage.getByRole('button', { name: 'Record movement' }).click();
+  await expect(staffPage.getByRole('dialog')).toBeVisible();
+  await staffPage.getByLabel('Supervisor PIN').fill('4321');
+  await staffPage.getByRole('button', { name: 'Approve' }).click();
+  await expect(staffPage.getByText('Midday safe drop')).toBeVisible();
+
+  await staffPage.getByRole('button', { name: 'Void', exact: true }).click();
+  await staffPage.getByLabel('Void reason').fill('Wrong amount');
+  await staffPage.getByRole('button', { name: 'Confirm void' }).click();
+  await expect(staffPage.getByRole('dialog')).toBeVisible();
+  await staffPage.getByLabel('Supervisor PIN').fill('4321');
+  await staffPage.getByRole('button', { name: 'Approve' }).click();
+  await expect(staffPage.locator('.ops-cash-movements li.is-voided')).toContainText('Midday safe drop');
+
+  // Close the shift cleanly so repeat runs stay isolated.
+  await staffPage.getByRole('button', { name: 'Enter total instead' }).click();
+  await staffPage.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
+  await staffPage.getByRole('button', { name: 'Close shift' }).click();
+  await expect(staffPage.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
+  await staffCtx.close();
 });
