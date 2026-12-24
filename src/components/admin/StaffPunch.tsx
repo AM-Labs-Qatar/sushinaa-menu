@@ -15,6 +15,12 @@ import { knownCouponMessage, readCouponQuote, type AppliedCoupon } from '@/compo
 import { printKitchenCopies } from './print-ticket';
 import { staffPunchAutoPrintEnabled } from '@/ordering/staff-punch-auto-print';
 import { claimAndPrintStaffOrder } from '@/ordering/staff-punch-print';
+import {
+  clearStaffPunchCart,
+  readStaffPunchCart,
+  rehydratePunchLines,
+  writeStaffPunchCart,
+} from '@/ordering/staff-punch-cart';
 
 const AUTO_PRINT = 'sushinaa-auto-print';
 
@@ -79,6 +85,7 @@ export function StaffPunch({ menu, branchId }: Props) {
   const [autoPrint, setAutoPrint] = useState(false);
   /** One key per punch attempt — renew only after success or when the cart body changes. */
   const attempt = useRef<PunchAttempt | null>(null);
+  const skipCartSave = useRef(true);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -86,6 +93,53 @@ export function StaffPunch({ menu, branchId }: Props) {
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    skipCartSave.current = true;
+    const timer = window.setTimeout(() => {
+      try {
+        const stored = readStaffPunchCart(branch, localStorage);
+        const restored = rehydratePunchLines(stored.lines, publicMenu(menu, 'pickup').dishes);
+        setLines(restored.map((line) => ({
+          key: line.key,
+          dish: line.dish,
+          selection: line.selection,
+          quantity: line.quantity,
+          note: line.note,
+          unitMinor: line.unitMinor,
+        })));
+        setPlate(stored.plate);
+        setPhone(stored.phone);
+        setCouponDraft(stored.couponCode);
+        attempt.current = stored.attempt;
+      } catch {
+        setLines([]);
+        attempt.current = null;
+      }
+      skipCartSave.current = false;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [branch, menu]);
+
+  useEffect(() => {
+    if (!branch || skipCartSave.current) return;
+    try {
+      writeStaffPunchCart(branch, {
+        lines: lines.map((line) => ({
+          key: line.key,
+          dishId: line.dish.id,
+          selection: line.selection,
+          quantity: line.quantity,
+          note: line.note,
+          unitMinor: line.unitMinor,
+        })),
+        plate,
+        phone,
+        couponCode: appliedCoupon?.code ?? couponDraft,
+        attempt: attempt.current,
+      }, localStorage);
+    } catch { /* Optional persistence. */ }
+  }, [appliedCoupon, branch, couponDraft, lines, phone, plate]);
 
   function toggleAutoPrint() {
     const next = !autoPrint;
@@ -249,6 +303,22 @@ export function StaffPunch({ menu, branchId }: Props) {
         ? attempt.current
         : { body: bodyText, key: newIdempotencyKey() };
       attempt.current = held;
+      try {
+        writeStaffPunchCart(branch, {
+          lines: lines.map((line) => ({
+            key: line.key,
+            dishId: line.dish.id,
+            selection: line.selection,
+            quantity: line.quantity,
+            note: line.note,
+            unitMinor: line.unitMinor,
+          })),
+          plate,
+          phone,
+          couponCode: appliedCoupon?.code ?? couponDraft,
+          attempt: held,
+        }, localStorage);
+      } catch { /* Optional persistence. */ }
       const response = await fetch('/api/admin/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -258,7 +328,10 @@ export function StaffPunch({ menu, branchId }: Props) {
       if (!response.ok || !body.id || !Number.isSafeInteger(body.orderNumber)) {
         // CONFLICT = same key, different body — drop the held key so staff can retry cleanly.
         // Keep the key on network/5xx paths (catch below) so a lost response still dedupes.
-        if (body.code === 'CONFLICT') attempt.current = null;
+        if (body.code === 'CONFLICT') {
+          attempt.current = null;
+          try { writeStaffPunchCart(branch, { lines: lines.map((line) => ({ key: line.key, dishId: line.dish.id, selection: line.selection, quantity: line.quantity, note: line.note, unitMinor: line.unitMinor })), plate, phone, couponCode: appliedCoupon?.code ?? couponDraft, attempt: null }, localStorage); } catch { /* Optional persistence. */ }
+        }
         setPlaced(null);
         setError(body.code === 'CLOSED'
           ? text('Branch is outside staff hours.', 'الفرع خارج ساعات عمل الموظفين.')
@@ -271,6 +344,7 @@ export function StaffPunch({ menu, branchId }: Props) {
         return;
       }
       attempt.current = null;
+      try { clearStaffPunchCart(branch, localStorage); } catch { /* Optional persistence. */ }
       setLines([]);
       setPlate('');
       setPhone('');
