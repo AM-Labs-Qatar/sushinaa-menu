@@ -830,6 +830,8 @@ test('getXReport ignores stale prior-day open shift and applies saved varianceAl
   const stale = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 12000 }, ctx, new Date('2026-11-10T08:00:00Z'));
   const report = await getXReport('admin', scope, 'west-bay', new Date('2026-11-11T08:00:00Z'));
   assert.equal(report.liveShift, null);
+  assert.equal(report.priorOpenShift?.id, stale.id);
+  assert.equal(report.priorOpenShift?.businessDate, '2026-11-10');
   assert.equal(report.daySummary.shiftCount, 0);
   assert.equal(report.daySummary.varianceAlertMinor, 5500);
   await closeShift(scope, stale.id, { countedCashMinor: 12000 }, ctx, new Date('2026-11-10T18:00:00Z'));
@@ -888,4 +890,209 @@ test('owner day email includes branch name and cash/sales totals and handles Res
     else process.env.REPORT_EMAIL_FROM = prevFrom;
     await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: [] }, adminCtx);
   }
+});
+
+async function seedPaidOrderWithTenders(input: {
+  branchId: 'al-khor' | 'west-bay' | 'down-town';
+  totalMinor: number;
+  paidAt: string;
+  paymentMethod: 'cash' | 'split';
+  tenders: Array<{ kind: 'cash' | 'card'; amountMinor: number }>;
+  plate: string;
+}) {
+  const id = `SU-${randomUUID()}`;
+  await db.execute({
+    sql: `INSERT INTO orders (id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count,order_surface)
+      VALUES (?,?,'completed',?,?,?,?,'req','{"lines":[]}',?,'QAR','Guest','55551234',?,?,?,301100009,0,'staff')`,
+    args: [id, input.branchId, input.paymentMethod, input.paidAt, `sess-${id}`, id, input.totalMinor, input.plate, input.paidAt, input.paidAt],
+  });
+  for (const t of input.tenders) {
+    await db.execute({
+      sql: `INSERT INTO order_tenders (id,order_id,kind,amount_minor,created_at) VALUES (?,?,?,?,?)`,
+      args: [randomUUID(), id, t.kind, t.amountMinor, input.paidAt],
+    });
+  }
+  return id;
+}
+
+async function seedSettledCashBack(orderId: string, amountMinor: number, settledAt: string) {
+  const editId = randomUUID();
+  await db.execute({
+    sql: `INSERT INTO order_edits (id,order_id,kind,line_id,payload,reason_code,note,actor,before_total_minor,after_total_minor,created_at)
+      VALUES (?,?,'qty','L0','{}','customer_request',NULL,'admin',10000,6000,?)`,
+    args: [editId, orderId, settledAt],
+  });
+  await db.execute({
+    sql: `INSERT INTO order_adjustments (id,order_id,edit_id,amount_minor,created_at,settled_at)
+      VALUES (?,?,?,?,?,?)`,
+    args: [randomUUID(), orderId, editId, amountMinor, settledAt, settledAt],
+  });
+}
+
+test('same-shift and cross-shift cash-back plus refund/void never double-subtract drawer cash', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'al-khor' as const };
+  const branch = 'al-khor' as const;
+
+  // Case A: Same-shift cash-back (40) + refund in Shift A => net drawer delta = 0.
+  const sA = await openShift(scope, { branchId: branch, openingFloatMinor: 10000 }, adminCtx, new Date('2026-11-20T06:00:00Z'));
+  const oSameRefund = await seedPaidOrderWithTenders({
+    branchId: branch, totalMinor: 10000, paidAt: '2026-11-20T06:10:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 10000 }], plate: 'SR1',
+  });
+  await seedSettledCashBack(oSameRefund, 4000, '2026-11-20T06:20:00Z');
+  await transitionOrder(scope, oSameRefund, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, adminCtx, new Date('2026-11-20T06:30:00Z'), 'admin');
+
+  // Same-shift cash-back (30) + void in Shift A => net drawer delta = 0.
+  const oSameVoid = await seedPaidOrderWithTenders({
+    branchId: branch, totalMinor: 9000, paidAt: '2026-11-20T06:40:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 9000 }], plate: 'SV1',
+  });
+  await seedSettledCashBack(oSameVoid, 3000, '2026-11-20T06:50:00Z');
+  await voidOrder(scope, oSameVoid, { reason: 'staff_error', refundHandled: true }, adminCtx, 'admin');
+  await db.execute({ sql: 'UPDATE orders SET voided_at=? WHERE id=?', args: ['2026-11-20T07:00:00.000Z', oSameVoid] });
+
+  const closedA = await closeShift(scope, sA.id, { countedCashMinor: 10000 }, adminCtx, new Date('2026-11-20T08:00:00Z'));
+  assert.equal(closedA.summary!.cashMinor, 0);
+  assert.equal(closedA.summary!.cashBackRefundMinor, 0);
+  assert.equal(closedA.summary!.crossShiftCashRefundMinor, 0);
+  assert.equal(closedA.summary!.expectedCashMinor, 10000);
+
+  // Case B: Cross-shift cash-back in Shift 1 (40), refund in Shift 2 => S1 +60, S2 -60, total 0.
+  const s1 = await openShift(scope, { branchId: branch, openingFloatMinor: 10000 }, adminCtx, new Date('2026-11-21T06:00:00Z'));
+  const oCross = await seedPaidOrderWithTenders({
+    branchId: branch, totalMinor: 10000, paidAt: '2026-11-21T06:10:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 10000 }], plate: 'CR1',
+  });
+  await seedSettledCashBack(oCross, 4000, '2026-11-21T06:20:00Z');
+
+  // Case C: Split payment (60 cash + 40 card), cash-back 50 in Shift 1, refund in Shift 2 => S1 +10, S2 -10.
+  const oSplit = await seedPaidOrderWithTenders({
+    branchId: branch, totalMinor: 10000, paidAt: '2026-11-21T06:30:00Z',
+    paymentMethod: 'split',
+    tenders: [{ kind: 'cash', amountMinor: 6000 }, { kind: 'card', amountMinor: 4000 }],
+    plate: 'SP1',
+  });
+  await seedSettledCashBack(oSplit, 5000, '2026-11-21T06:40:00Z');
+
+  // Case D: Paid in Shift 1 (100), cash-back 40 & refund both in Shift 2 => S1 +100, S2 -100.
+  const oLaterBoth = await seedPaidOrderWithTenders({
+    branchId: branch, totalMinor: 10000, paidAt: '2026-11-21T06:50:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 10000 }], plate: 'LB1',
+  });
+
+  // Case E: Three-shift sequence: paid S1 (100), cash-back S2 (40), refund S3 (60).
+  const oThree = await seedPaidOrderWithTenders({
+    branchId: branch, totalMinor: 10000, paidAt: '2026-11-21T07:00:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 10000 }], plate: 'TH1',
+  });
+
+  const c1 = await closeShift(scope, s1.id, { countedCashMinor: 37000 }, adminCtx, new Date('2026-11-21T08:00:00Z'));
+  const d1 = c1.summary!.expectedCashMinor - 10000;
+  // +100 (oCross) - 40 + 60 (oSplit cash) - 50 + 100 (oLaterBoth) + 100 (oThree) = +270.
+  assert.equal(d1, 27000);
+
+  const s2 = await openShift(scope, { branchId: branch, openingFloatMinor: 20000 }, adminCtx, new Date('2026-11-21T09:00:00Z'));
+  await transitionOrder(scope, oCross, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, adminCtx, new Date('2026-11-21T09:10:00Z'), 'admin');
+  await transitionOrder(scope, oSplit, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, adminCtx, new Date('2026-11-21T09:20:00Z'), 'admin');
+  await seedSettledCashBack(oLaterBoth, 4000, '2026-11-21T09:30:00Z');
+  await transitionOrder(scope, oLaterBoth, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, adminCtx, new Date('2026-11-21T09:40:00Z'), 'admin');
+  await seedSettledCashBack(oThree, 4000, '2026-11-21T09:50:00Z');
+
+  const c2 = await closeShift(scope, s2.id, { countedCashMinor: 0 }, adminCtx, new Date('2026-11-21T10:00:00Z'));
+  const d2 = c2.summary!.expectedCashMinor - 20000;
+  // oCross: -60, oSplit: -10, oLaterBoth: -100, oThree: -40 => -210.
+  assert.equal(c2.summary!.crossShiftCashRefundMinor, 17000);
+  assert.equal(c2.summary!.cashBackRefundMinor, 4000);
+  assert.equal(d2, -21000);
+
+  const s3 = await openShift(scope, { branchId: branch, openingFloatMinor: 20000 }, adminCtx, new Date('2026-11-21T11:00:00Z'));
+  await transitionOrder(scope, oThree, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, adminCtx, new Date('2026-11-21T11:10:00Z'), 'admin');
+  const c3 = await closeShift(scope, s3.id, { countedCashMinor: 14000 }, adminCtx, new Date('2026-11-21T12:00:00Z'));
+  const d3 = c3.summary!.expectedCashMinor - 20000;
+  assert.equal(c3.summary!.crossShiftCashRefundMinor, 6000);
+  assert.equal(d3, -6000);
+  // Global drawer invariant across all three shifts = 0.
+  assert.equal(d1 + d2 + d3, 0);
+});
+
+test('orders.refunded_at keeps shift refund attribution immutable when updated_at changes later', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'al-khor' as const };
+  const orderId = await seedPaidOrderWithTenders({
+    branchId: 'al-khor', totalMinor: 7500, paidAt: '2026-11-22T07:00:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 7500 }], plate: 'RF1',
+  });
+  const s1 = await openShift(scope, { branchId: 'al-khor', openingFloatMinor: 10000 }, adminCtx, new Date('2026-11-22T08:00:00Z'));
+  const refundAt = new Date('2026-11-22T08:30:00Z');
+  await transitionOrder(scope, orderId, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, adminCtx, refundAt, 'admin');
+
+  const stored = (await db.execute({ sql: 'SELECT refunded_at FROM orders WHERE id=?', args: [orderId] })).rows[0];
+  assert.equal(String(stored.refunded_at), refundAt.toISOString());
+
+  // Simulate a later unrelated update moving updated_at into Shift 2.
+  await db.execute({ sql: 'UPDATE orders SET updated_at=? WHERE id=?', args: ['2026-11-22T12:30:00.000Z', orderId] });
+
+  const c1 = await closeShift(scope, s1.id, { countedCashMinor: 2500 }, adminCtx, new Date('2026-11-22T10:00:00Z'));
+  assert.equal(c1.summary!.crossShiftCashRefundMinor, 7500);
+  assert.equal(c1.summary!.refundCount, 1);
+
+  const s2 = await openShift(scope, { branchId: 'al-khor', openingFloatMinor: 10000 }, adminCtx, new Date('2026-11-22T11:00:00Z'));
+  const c2 = await closeShift(scope, s2.id, { countedCashMinor: 10000 }, adminCtx, new Date('2026-11-22T14:00:00Z'));
+  assert.equal(c2.summary!.crossShiftCashRefundMinor, 0);
+  assert.equal(c2.summary!.refundCount, 0);
+});
+
+test('supervisor approval tokens are not burned when conditional writes fail with 409', async () => {
+  const scope = { kind: 'branch' as const, branchId: 'down-town' as const };
+  const shift = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-11-23T08:00:00Z'));
+  const mv = await recordCashMovement(scope, shift.id, { kind: 'pay_in', amountMinor: 2000, reason: 'Change' }, ctx, { role: 'branch_staff' }, new Date('2026-11-23T08:10:00Z'));
+
+  const shiftTok = await verifySupervisorPin({
+    branchId: 'down-town', pin: '2468', action: 'cash_movement',
+    ctx: { actor: 'shift-staff', ip: '127.0.0.1', userAgent: 'test' }, ip: '127.0.0.1',
+  });
+  // Missing movement (404) must not burn a valid cash_movement approval token.
+  await assert.rejects(
+    voidCashMovement(scope, shift.id, 'CM-missing', { reason: 'Wrong id' }, ctx, { role: 'branch_staff', approvalToken: shiftTok.token, approvalActor: 'shift-staff' }, new Date('2026-11-23T08:20:00Z')),
+    (err: unknown) => err instanceof Error && 'status' in err && (err as { status: number }).status === 404,
+  );
+  // Same token still works for the real void.
+  const voided = await voidCashMovement(scope, shift.id, mv.id, { reason: 'Entered twice' }, ctx, { role: 'branch_staff', approvalToken: shiftTok.token, approvalActor: 'shift-staff' }, new Date('2026-11-23T08:25:00Z'));
+  assert.ok(voided.voidedAt);
+  await closeShift(scope, shift.id, { countedCashMinor: 10000 }, ctx, new Date('2026-11-23T09:00:00Z'));
+
+  // Closed shift (409) must not burn a valid cash_movement approval token.
+  const closedTok = await verifySupervisorPin({
+    branchId: 'down-town', pin: '2468', action: 'cash_movement',
+    ctx: { actor: 'shift-staff', ip: '127.0.0.1', userAgent: 'test' }, ip: '127.0.0.1',
+  });
+  await assert.rejects(
+    recordCashMovement(scope, shift.id, { kind: 'pay_out', amountMinor: 500, reason: 'Late' }, ctx, { role: 'branch_staff', approvalToken: closedTok.token, approvalActor: 'shift-staff' }, new Date('2026-11-23T09:01:00Z')),
+    (err: unknown) => err instanceof Error && 'status' in err && (err as { status: number }).status === 409,
+  );
+  const shift2 = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 10000 }, ctx, new Date('2026-11-23T09:02:00Z'));
+  const paidOut = await recordCashMovement(scope, shift2.id, { kind: 'pay_out', amountMinor: 500, reason: 'Supplies' }, ctx, { role: 'branch_staff', approvalToken: closedTok.token, approvalActor: 'shift-staff' }, new Date('2026-11-23T09:03:00Z'));
+  assert.equal(paidOut.amountMinor, 500);
+  await closeShift(scope, shift2.id, { countedCashMinor: 9500 }, ctx, new Date('2026-11-23T09:04:00Z'));
+
+  // Conditional write 409 STALE_STATUS on transitionOrder must not burn a valid refund approval token.
+  const orderId = await seedPaidOrderWithTenders({
+    branchId: 'down-town', totalMinor: 5000, paidAt: '2026-11-23T09:05:00Z',
+    paymentMethod: 'cash', tenders: [{ kind: 'cash', amountMinor: 5000 }], plate: 'AP1',
+  });
+  await db.execute({ sql: "UPDATE orders SET status='ready' WHERE id=?", args: [orderId] });
+  const refundTok = await verifySupervisorPin({
+    branchId: 'down-town', pin: '2468', action: 'refund', orderId,
+    ctx: { actor: 'shift-staff', ip: '127.0.0.1', userAgent: 'test' }, ip: '127.0.0.1',
+  });
+  await assert.rejects(
+    transitionOrder(scope, orderId, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, ctx, new Date('2026-11-23T09:10:00Z'), 'branch_staff', refundTok.token, undefined, 'shift-staff'),
+    (err: unknown) => err instanceof Error && 'status' in err && (err as { status: number }).status === 409,
+  );
+  await db.execute({ sql: "UPDATE orders SET status='completed' WHERE id=?", args: [orderId] });
+  await transitionOrder(scope, orderId, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, ctx, new Date('2026-11-23T09:15:00Z'), 'branch_staff', refundTok.token, undefined, 'shift-staff');
+  // Now the token IS consumed, so reusing it must fail with 403.
+  await assert.rejects(
+    transitionOrder(scope, orderId, { expected: 'completed', to: 'refunded', reason: 'customer_request', refundHandled: true }, ctx, new Date('2026-11-23T09:20:00Z'), 'branch_staff', refundTok.token, undefined, 'shift-staff'),
+    (err: unknown) => err instanceof Error && 'status' in err && (err as { status: number }).status === 403,
+  );
 });

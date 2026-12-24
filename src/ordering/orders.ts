@@ -2,6 +2,7 @@ import { carBrandName } from './car-brands';
 import { applyEdits, linesFromSnapshot, type ResolvedEdit } from './edits';
 import type { DbRow, SqlStatement } from '@/cms/sql';
 import { db } from '@/cms/db';
+import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { initOrders, hash, customerOrder } from './checkout/repository';
 import { activePrintableStatuses, activeStatuses, isPrintable, isTransitionEdge, printableStatuses, staffGroups, statusInSql, terminalStatuses, type OrderStatus, type StaffStatus } from './status';
@@ -18,7 +19,7 @@ import { counterSettlementStatements, mockProvider, settlePayment } from './paym
 import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
 import { counterTenderSettlementStatements, orderTenders } from './counter-tender-settle';
 import { releaseCouponStatements } from './coupons/repository';
-import { consumeSupervisorApproval } from './supervisor-approval';
+import { assertSupervisorApprovalOn, markSupervisorApprovalUsedOn } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS, retentionCutoffIso } from './config';
 import { afterChange, throwStaleOrNotFound } from './write';
 import { CMS_KITCHEN, IS_VOIDED, NOT_VOIDED } from './visibility';
@@ -296,31 +297,37 @@ export async function transitionOrder(scope: BranchScope, id: string, input: Sta
     throw new OrderError('INVALID_TRANSITION', 409);
   }
   const allowUnpaidComplete = Number(Boolean(recordPickupPayment || tenderLines));
-  // Staff cancellations and refunds spend a single-use supervisor approval, only once the request is valid.
-  if (role !== 'admin' && (input.to === 'cancelled' || input.to === 'refunded')) {
-    await consumeSupervisorApproval({
-      token: approvalToken,
-      action: input.to === 'cancelled' ? 'cancel' : 'refund',
-      orderId: id,
-      branchId: scope.kind === 'branch' ? scope.branchId : '',
-      actor: approvalActor ?? ctx.actor ?? '',
-    });
-  }
-  const result = await db.batch([
-    { sql: `UPDATE orders SET status=?, updated_at=?,
-        closed_at=CASE WHEN ? IN ('completed','cancelled','refunded') THEN COALESCE(closed_at, ?) ELSE closed_at END,
-        paid_by=CASE WHEN ?='completed' THEN COALESCE(?, paid_by) ELSE paid_by END
-        WHERE id=? AND ${branch.sql} AND status=? AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
-        AND total_minor=?
-        AND (?!='refunded' OR paid_at IS NOT NULL)
-        AND (?!='completed' OR paid_at IS NOT NULL OR ?=1)`,
-      args: [input.to, at, input.to, at, input.to, paidBy ?? ctx.actor ?? null, id, ...branch.args, input.expected, totalMinor, input.to, input.to, allowUnpaidComplete] },
-    afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' || input.to === 'refunded' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(input.to === 'refunded' ? { refund: { reason: input.reason, note: input.note ?? '', ...(input.refundHandled ? { refundHandled: true } : {}) } } : {}), ...(completed ? { settledMinor: totalMinor, paidBy: paidBy ?? ctx.actor ?? null } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
-    ...(recordPickupPayment ? counterSettlementStatements(id, at) : []),
-    ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
-    ...(input.to === 'cancelled' ? releaseCouponStatements(id, at) : []),
-  ], 'write');
-  if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);
+  // Validate staff cancel/refund approval inside the write transaction and burn it
+  // only after the conditional status update applies, so a 409 never wastes the token.
+  const needsApproval = role !== 'admin' && (input.to === 'cancelled' || input.to === 'refunded');
+  await withWriteTransaction(async (tx) => {
+    const approvalId = needsApproval
+      ? await assertSupervisorApprovalOn(tx, {
+        token: approvalToken,
+        action: input.to === 'cancelled' ? 'cancel' : 'refund',
+        orderId: id,
+        branchId: scope.kind === 'branch' ? scope.branchId : '',
+        actor: approvalActor ?? ctx.actor ?? '',
+      })
+      : null;
+    const result = await tx.batch([
+      { sql: `UPDATE orders SET status=?, updated_at=?,
+          closed_at=CASE WHEN ? IN ('completed','cancelled','refunded') THEN COALESCE(closed_at, ?) ELSE closed_at END,
+          refunded_at=CASE WHEN ?='refunded' THEN COALESCE(refunded_at, ?) ELSE refunded_at END,
+          paid_by=CASE WHEN ?='completed' THEN COALESCE(?, paid_by) ELSE paid_by END
+          WHERE id=? AND ${branch.sql} AND status=? AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
+          AND total_minor=?
+          AND (?!='refunded' OR paid_at IS NOT NULL)
+          AND (?!='completed' OR paid_at IS NOT NULL OR ?=1)`,
+        args: [input.to, at, input.to, at, input.to, at, input.to, paidBy ?? ctx.actor ?? null, id, ...branch.args, input.expected, totalMinor, input.to, input.to, allowUnpaidComplete] },
+      afterChange(auditInsert(ctx, { action: 'order.status', entityType: 'order', entityId: id, label: input.to === 'cancelled' || input.to === 'refunded' ? input.reason : undefined, diff: { status: { from: input.expected, to: input.to }, ...(input.to === 'refunded' ? { refund: { reason: input.reason, note: input.note ?? '', ...(input.refundHandled ? { refundHandled: true } : {}) } } : {}), ...(completed ? { settledMinor: totalMinor, paidBy: paidBy ?? ctx.actor ?? null } : {}), ...(tenderLines ? { tenders: tenderLines } : {}) } })),
+      ...(recordPickupPayment ? counterSettlementStatements(id, at) : []),
+      ...(tenderLines ? counterTenderSettlementStatements(id, at, tenderLines) : []),
+      ...(input.to === 'cancelled' ? releaseCouponStatements(id, at) : []),
+    ]);
+    if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(tx, scope, id);
+    if (approvalId) await markSupervisorApprovalUsedOn(tx, approvalId, Date.now());
+  });
 }
 
 export async function payMock(id: string, session: string | null, now = new Date()) {
