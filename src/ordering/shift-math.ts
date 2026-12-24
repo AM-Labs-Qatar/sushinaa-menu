@@ -166,6 +166,8 @@ export type DayShiftBreakdown = {
   payAtPickupMinor: number;
   refundCount: number;
   refundMinor: number;
+  crossShiftCashRefundMinor: number;
+  cashBackRefundMinor: number;
   totalSalesMinor: number;
   payInMinor: number;
   payOutMinor: number;
@@ -183,6 +185,8 @@ export type DaySummary = {
   payAtPickupMinor: number;
   refundCount: number;
   refundMinor: number;
+  crossShiftCashRefundMinor: number;
+  cashBackRefundMinor: number;
   totalSalesMinor: number;
   countedCardMinor: number | null;
   cardOverShortMinor: number | null;
@@ -288,6 +292,8 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
       payAtPickupMinor: finiteMinor(shift.payAtPickupMinor),
       refundCount: finiteMinor(shift.refundCount),
       refundMinor: finiteMinor(shift.refundMinor),
+      crossShiftCashRefundMinor: finiteMinor(shift.crossShiftCashRefundMinor),
+      cashBackRefundMinor: finiteMinor(shift.cashBackRefundMinor),
       totalSalesMinor: finiteMinor(shift.totalSalesMinor),
       payInMinor: finiteMinor(shift.payInMinor),
       payOutMinor: finiteMinor(shift.payOutMinor),
@@ -306,6 +312,8 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
     payAtPickupMinor: finiteMinor(row.payAtPickupMinor),
     refundCount: finiteMinor(row.refundCount),
     refundMinor: finiteMinor(row.refundMinor),
+    crossShiftCashRefundMinor: finiteMinor(row.crossShiftCashRefundMinor) || breakdown.reduce((sum, item) => sum + item.crossShiftCashRefundMinor, 0),
+    cashBackRefundMinor: finiteMinor(row.cashBackRefundMinor) || breakdown.reduce((sum, item) => sum + item.cashBackRefundMinor, 0),
     totalSalesMinor: finiteMinor(row.totalSalesMinor),
     countedCardMinor: row.countedCardMinor == null ? card.countedCardMinor : finiteMinor(row.countedCardMinor),
     cardOverShortMinor: row.cardOverShortMinor == null ? card.cardOverShortMinor : finiteMinor(row.cardOverShortMinor),
@@ -496,6 +504,8 @@ export function computeDaySummary(
       payAtPickupMinor: summary.payAtPickupMinor,
       refundCount: summary.refundCount,
       refundMinor: summary.refundMinor,
+      crossShiftCashRefundMinor: summary.crossShiftCashRefundMinor,
+      cashBackRefundMinor: summary.cashBackRefundMinor,
       totalSalesMinor: summary.totalSalesMinor,
       payInMinor: summary.payInMinor,
       payOutMinor: summary.payOutMinor,
@@ -514,6 +524,8 @@ export function computeDaySummary(
     payAtPickupMinor: breakdown.reduce((sum, row) => sum + row.payAtPickupMinor, 0),
     refundCount: breakdown.reduce((sum, row) => sum + row.refundCount, 0),
     refundMinor: breakdown.reduce((sum, row) => sum + row.refundMinor, 0),
+    crossShiftCashRefundMinor: breakdown.reduce((sum, row) => sum + row.crossShiftCashRefundMinor, 0),
+    cashBackRefundMinor: breakdown.reduce((sum, row) => sum + row.cashBackRefundMinor, 0),
     totalSalesMinor: breakdown.reduce((sum, row) => sum + row.totalSalesMinor, 0),
     ...sumEnteredCard(breakdown),
     payInMinor: breakdown.reduce((sum, row) => sum + row.payInMinor, 0),

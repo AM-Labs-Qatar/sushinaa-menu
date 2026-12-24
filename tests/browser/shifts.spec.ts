@@ -304,6 +304,9 @@ test('X-report shows dash for uncounted card and Arabic branch name, and setting
   await expect(slip).toContainText('Cashier-Out (Card)');
   await expect(slip.locator('.thermal-row', { hasText: 'Card Over/Short' }).locator('span').nth(1)).toHaveText('-');
   await expect(slip.locator('.thermal-row', { hasText: 'Cashier-Out (Card)' }).locator('span').nth(1)).toHaveText('-');
+  const daySlip = page.locator('.ops-x-report-print .ticket-sheet').nth(1);
+  await expect(daySlip.locator('.thermal-row', { hasText: '- Counted Cash' }).last().locator('span').nth(1)).toHaveText('-');
+  await expect(daySlip.locator('.thermal-row', { hasText: '- Over/Short' }).last().locator('span').nth(1)).toHaveText('-');
 
   await page.getByRole('button', { name: 'Switch to Arabic' }).click();
   await expect(page.locator('.ops-x-report-meta')).toContainText('الخور');

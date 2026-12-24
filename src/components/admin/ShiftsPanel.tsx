@@ -199,6 +199,18 @@ function XReportStage({
           </div>
         </section>
 
+        {report.priorOpenShift && (
+          <section className="ops-x-report-block" role="alert">
+            <h3>{text('Prior business day shift still open', 'وردية من يوم عمل سابق ما زالت مفتوحة')}</h3>
+            <p className="staff-error">
+              {text(
+                `Opened by ${report.priorOpenShift.openedBy} on ${report.priorOpenShift.businessDate} (${formatQatarDateTime(report.priorOpenShift.openedAt)}). Close it before closing today's business day. Its sales are not included in today's totals.`,
+                `فُتحت بواسطة ${report.priorOpenShift.openedBy} في ${report.priorOpenShift.businessDate} (${formatQatarDateTime(report.priorOpenShift.openedAt)}). أغلقها قبل إغلاق يوم العمل الحالي. مبيعاتها غير مدرجة في إجمالي اليوم.`,
+              )}
+            </p>
+          </section>
+        )}
+
         {live && liveSummary && (
           <section className="ops-x-report-block">
             <h3>{text('Open shift', 'الوردية المفتوحة')}</h3>
