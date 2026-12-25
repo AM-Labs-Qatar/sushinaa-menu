@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DbRow } from '@/cms/sql';
-import { db } from '@/cms/db';
+import { db, type SqlStatement } from '@/cms/db';
 import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { BRANCHES, type BranchId } from '@/branches/branches';
@@ -12,7 +12,7 @@ import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import { activeStatuses, statusInSql } from './status';
 import { sadadTxnSql } from './ledger';
 import { afterChange } from './write';
-import { loadPosShiftSettings } from './shift-settings';
+import { loadPosShiftSettings, parsePosShiftSettingsRow, POS_SHIFT_SETTINGS_SQL } from './shift-settings';
 import { sendOwnerDayCloseEmail, type DayEmailStatus } from './owner-day-email';
 import { assertSupervisorApprovalOn, markSupervisorApprovalUsedOn } from './supervisor-approval';
 import {
@@ -155,20 +155,78 @@ function rowToDayClose(row: DbRow): BusinessDayClose {
 }
 
 async function loadWindowFacts(
-  executor: Pick<typeof db, 'execute'>,
+  executor: Pick<typeof db, 'execute' | 'batch'>,
   branchId: BranchId,
   fromIso: string,
   toIso: string,
-): Promise<{ orders: ShiftOrderFact[]; tenders: ShiftTenderFact[]; refunds: { totalMinor: number }[]; crossShiftCashRefundMinor: number; cashBackRefundMinor: number }> {
-  const orderRows = (await executor.execute({
-    sql: `SELECT o.id, o.order_number, o.payment_method, o.total_minor, o.paid_at,
-        (${sadadTxnSql('o.id')}) AS sadad_ref
-      FROM orders o
-      WHERE ${CMS_KITCHEN} AND o.branch_id=? AND ${NOT_VOIDED} AND ${VALID_ORDER}
-        AND o.paid_at IS NOT NULL AND o.paid_at>=? AND o.paid_at<=?
-      ORDER BY o.paid_at ASC, o.id ASC`,
-    args: [branchId, fromIso, toIso],
-  })).rows;
+  shiftIdForMovements?: string,
+): Promise<{
+  orders: ShiftOrderFact[];
+  tenders: ShiftTenderFact[];
+  refunds: { totalMinor: number }[];
+  crossShiftCashRefundMinor: number;
+  cashBackRefundMinor: number;
+  cashMovements: ShiftCashMovementLine[];
+}> {
+  const statements: SqlStatement[] = [
+    {
+      sql: `SELECT o.id, o.order_number, o.payment_method, o.total_minor, o.paid_at,
+          (${sadadTxnSql('o.id')}) AS sadad_ref
+        FROM orders o
+        WHERE ${CMS_KITCHEN} AND o.branch_id=? AND ${NOT_VOIDED} AND ${VALID_ORDER}
+          AND o.paid_at IS NOT NULL AND o.paid_at>=? AND o.paid_at<=?
+        ORDER BY o.paid_at ASC, o.id ASC`,
+      args: [branchId, fromIso, toIso],
+    },
+    {
+      sql: `SELECT o.total_minor FROM orders o
+        WHERE ${CMS_KITCHEN} AND o.branch_id=? AND o.paid_at IS NOT NULL AND o.status<>'refunded'
+          AND o.voided_at IS NOT NULL AND o.voided_at>=? AND o.voided_at<=?`,
+      args: [branchId, fromIso, toIso],
+    },
+    {
+      sql: `SELECT o.total_minor FROM orders o
+        WHERE ${CMS_KITCHEN} AND o.branch_id=? AND o.paid_at IS NOT NULL AND o.status='refunded'
+          AND COALESCE(o.refunded_at, o.updated_at)>=? AND COALESCE(o.refunded_at, o.updated_at)<=?`,
+      args: [branchId, fromIso, toIso],
+    },
+    {
+      sql: `SELECT a.amount_minor, o.paid_at, o.status, COALESCE(o.refunded_at, o.updated_at) AS refunded_at_eff, o.voided_at
+        FROM order_adjustments a
+        JOIN orders o ON o.id = a.order_id
+        WHERE ${CMS_KITCHEN} AND o.branch_id=? AND a.settled_at IS NOT NULL AND a.settled_at>=? AND a.settled_at<=?`,
+      args: [branchId, fromIso, toIso],
+    },
+    {
+      sql: `SELECT
+          o.id,
+          COALESCE(SUM(t.amount_minor), 0) AS cash_tender_minor,
+          COALESCE((
+            SELECT SUM(a.amount_minor) FROM order_adjustments a
+            WHERE a.order_id = o.id AND a.settled_at IS NOT NULL AND a.settled_at<?
+          ), 0) AS prior_settled_cash_back_minor
+        FROM orders o
+        JOIN order_tenders t ON t.order_id = o.id AND t.kind='cash'
+        WHERE ${CMS_KITCHEN} AND o.branch_id=? AND o.paid_at IS NOT NULL AND o.paid_at<?
+          AND ((o.status='refunded' AND COALESCE(o.refunded_at, o.updated_at)>=? AND COALESCE(o.refunded_at, o.updated_at)<=?)
+            OR (o.status<>'refunded' AND o.voided_at IS NOT NULL AND o.voided_at>=? AND o.voided_at<=?))
+        GROUP BY o.id`,
+      args: [fromIso, branchId, fromIso, fromIso, toIso, fromIso, toIso],
+    },
+  ];
+  if (shiftIdForMovements) {
+    statements.push({
+      sql: `SELECT * FROM shift_cash_movements WHERE shift_id=? ORDER BY created_at ASC, id ASC`,
+      args: [shiftIdForMovements],
+    });
+  }
+  const results = await executor.batch(statements);
+  const orderRows = results[0].rows;
+  const voidedRows = results[1].rows;
+  const refundedRows = results[2].rows;
+  const cashBackRows = results[3].rows;
+  const crossShiftRefundRows = results[4].rows;
+  const cashMovements = shiftIdForMovements ? results[5].rows.map(rowToMovement) : [];
 
   const orders: ShiftOrderFact[] = orderRows.map((row) => ({
     id: String(row.id),
@@ -178,45 +236,6 @@ async function loadWindowFacts(
     paidAt: String(row.paid_at),
     sadadReference: typeof row.sadad_ref === 'string' && row.sadad_ref ? row.sadad_ref : null,
   }));
-
-  const voidedRows = (await executor.execute({
-    sql: `SELECT o.total_minor FROM orders o
-      WHERE ${CMS_KITCHEN} AND o.branch_id=? AND o.paid_at IS NOT NULL AND o.status<>'refunded'
-        AND o.voided_at IS NOT NULL AND o.voided_at>=? AND o.voided_at<=?`,
-    args: [branchId, fromIso, toIso],
-  })).rows;
-
-  const refundedRows = (await executor.execute({
-    sql: `SELECT o.total_minor FROM orders o
-      WHERE ${CMS_KITCHEN} AND o.branch_id=? AND o.paid_at IS NOT NULL AND o.status='refunded'
-        AND COALESCE(o.refunded_at, o.updated_at)>=? AND COALESCE(o.refunded_at, o.updated_at)<=?`,
-    args: [branchId, fromIso, toIso],
-  })).rows;
-
-  const cashBackRows = (await executor.execute({
-    sql: `SELECT a.amount_minor, o.paid_at, o.status, COALESCE(o.refunded_at, o.updated_at) AS refunded_at_eff, o.voided_at
-      FROM order_adjustments a
-      JOIN orders o ON o.id = a.order_id
-      WHERE ${CMS_KITCHEN} AND o.branch_id=? AND a.settled_at IS NOT NULL AND a.settled_at>=? AND a.settled_at<=?`,
-    args: [branchId, fromIso, toIso],
-  })).rows;
-
-  const crossShiftRefundRows = (await executor.execute({
-    sql: `SELECT
-        o.id,
-        COALESCE(SUM(t.amount_minor), 0) AS cash_tender_minor,
-        COALESCE((
-          SELECT SUM(a.amount_minor) FROM order_adjustments a
-          WHERE a.order_id = o.id AND a.settled_at IS NOT NULL AND a.settled_at<?
-        ), 0) AS prior_settled_cash_back_minor
-      FROM orders o
-      JOIN order_tenders t ON t.order_id = o.id AND t.kind='cash'
-      WHERE ${CMS_KITCHEN} AND o.branch_id=? AND o.paid_at IS NOT NULL AND o.paid_at<?
-        AND ((o.status='refunded' AND COALESCE(o.refunded_at, o.updated_at)>=? AND COALESCE(o.refunded_at, o.updated_at)<=?)
-          OR (o.status<>'refunded' AND o.voided_at IS NOT NULL AND o.voided_at>=? AND o.voided_at<=?))
-      GROUP BY o.id`,
-    args: [fromIso, branchId, fromIso, fromIso, toIso, fromIso, toIso],
-  })).rows;
 
   const crossShiftCashRefundMinor = crossShiftRefundRows.reduce((sum, row) => {
     const remaining = Math.max(0, Number(row.cash_tender_minor) - Number(row.prior_settled_cash_back_minor));
@@ -240,7 +259,7 @@ async function loadWindowFacts(
     ...cashBackRows.map((row) => ({ totalMinor: Number(row.amount_minor) })),
   ];
 
-  if (orders.length === 0) return { orders, tenders: [], refunds, crossShiftCashRefundMinor, cashBackRefundMinor };
+  if (orders.length === 0) return { orders, tenders: [], refunds, crossShiftCashRefundMinor, cashBackRefundMinor, cashMovements };
 
   const tenderRows = (await executor.execute({
     sql: `SELECT order_id, kind, amount_minor FROM order_tenders
@@ -254,7 +273,7 @@ async function loadWindowFacts(
     amountMinor: Number(row.amount_minor),
   }));
 
-  return { orders, tenders, refunds, crossShiftCashRefundMinor, cashBackRefundMinor };
+  return { orders, tenders, refunds, crossShiftCashRefundMinor, cashBackRefundMinor, cashMovements };
 }
 
 function rowToMovement(row: DbRow): ShiftCashMovementLine {
@@ -547,8 +566,8 @@ export async function closeShift(
     const closedBy = ctx.actor ?? 'staff';
     const note = input.note?.trim() ? input.note.trim() : null;
 
-    const facts = await loadWindowFacts(tx, shift.branchId, shift.openedAt, closedAt);
-    const cashMovements = await loadShiftCashMovements(tx, shiftId);
+    const facts = await loadWindowFacts(tx, shift.branchId, shift.openedAt, closedAt, shiftId);
+    const cashMovements = facts.cashMovements;
     const settings = await loadPosShiftSettings(tx);
     const summary = computeShiftSummary({
       openingFloatMinor: shift.openingFloatMinor,
@@ -928,30 +947,34 @@ export async function getXReport(
   const businessDate = qatarBusinessDate(now);
   const generatedAt = now.toISOString();
 
-  const closedRows = (await db.execute({
-    sql: `SELECT * FROM cashier_shifts
-      WHERE branch_id=? AND business_date=? AND status='closed'
-      ORDER BY opened_at ASC, id ASC`,
-    args: [branch, businessDate],
-  })).rows;
-  const closedShifts = closedRows.map(rowToShift);
-
-  const settings = await loadPosShiftSettings();
-  const openRow = (await db.execute({
-    sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND business_date=? AND status='open' LIMIT 1`,
-    args: [branch, businessDate],
-  })).rows[0];
-  const priorOpenRow = (await db.execute({
-    sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND business_date<>? AND status='open' ORDER BY opened_at ASC LIMIT 1`,
-    args: [branch, businessDate],
-  })).rows[0];
+  const [closedRes, settingsRes, openRes, priorOpenRes] = await db.batch([
+    {
+      sql: `SELECT * FROM cashier_shifts
+        WHERE branch_id=? AND business_date=? AND status='closed'
+        ORDER BY opened_at ASC, id ASC`,
+      args: [branch, businessDate],
+    },
+    { sql: POS_SHIFT_SETTINGS_SQL },
+    {
+      sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND business_date=? AND status='open' LIMIT 1`,
+      args: [branch, businessDate],
+    },
+    {
+      sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND business_date<>? AND status='open' ORDER BY opened_at ASC LIMIT 1`,
+      args: [branch, businessDate],
+    },
+  ], 'read');
+  const closedShifts = closedRes.rows.map(rowToShift);
+  const settings = parsePosShiftSettingsRow(settingsRes.rows[0]);
+  const openRow = openRes.rows[0];
+  const priorOpenRow = priorOpenRes.rows[0];
   const priorOpenShift = priorOpenRow ? rowToShift(priorOpenRow) : null;
 
   let liveShift: ShiftRecord | null = null;
   if (openRow) {
     const open = rowToShift(openRow);
-    const facts = await loadWindowFacts(db, open.branchId, open.openedAt, generatedAt);
-    const cashMovements = await loadShiftCashMovements(db, open.id);
+    const facts = await loadWindowFacts(db, open.branchId, open.openedAt, generatedAt, open.id);
+    const cashMovements = facts.cashMovements;
     const summary = computeShiftSummary({
       openingFloatMinor: open.openingFloatMinor,
       countedCashMinor: null,
