@@ -274,7 +274,7 @@ function ServiceExpand({
                 <th className="ops-num">{text('Accept', 'القبول')}</th>
                 <th className="ops-num">{text('Prep', 'التحضير')}</th>
                 <th className="ops-num">{text('Collection', 'الاستلام')}</th>
-                <th>{text('Busiest hour', 'أكثر ساعة ازدحاماً')}</th>
+                <th className="ops-num">{text('Busiest hour', 'أكثر ساعة ازدحاماً')}</th>
                 <th className="ops-num">{text('Orders', 'الطلبات')}</th>
               </tr>
             </thead>
@@ -308,7 +308,7 @@ function ServiceExpand({
             <tbody>
               {data.hours.filter((row) => row.orders > 0).map((row) => (
                 <tr key={row.hour}>
-                  <td className="ops-num">{row.hour}:00</td>
+                  <td className="ops-expand-id">{row.hour}:00</td>
                   <td className="ops-num">{num(row.orders)}</td>
                   <td className="ops-num">{money(row.salesMinor)}</td>
                   <td><span className="ops-branch-bar" aria-hidden="true"><span style={{ width: `${Math.max(4, row.orders / peak * 100)}%` }} /></span></td>
@@ -337,7 +337,7 @@ function ServiceExpand({
             <tbody>
               {data.slowest.map((row) => (
                 <tr key={row.orderId}>
-                  <td className="ops-num" dir="ltr">#{formatOrderNumber(row.orderNumber)}</td>
+                  <td className="ops-expand-id" dir="ltr">#{formatOrderNumber(row.orderNumber)}</td>
                   <td>{branchName(row.branchId)}</td>
                   <td><span className={`ops-expand-badge${row.channel === 'staff' ? ' is-staff' : ''}`}>{row.channel === 'staff' ? text('Staff Punch', 'طلب الموظف') : text('Online', 'عبر الإنترنت')}</span></td>
                   <td className="ops-num">{mins(row.acceptMinutes)}</td>
@@ -408,7 +408,7 @@ function LedgerExpand({
           <tbody>
             {data.rows.map((row) => (
               <tr key={row.key}>
-                <td className="ops-num">{label(row.key)}</td>
+                <td className="ops-expand-id">{label(row.key)}</td>
                 <td className="ops-num">{num(row.orders)}</td>
                 <td className="ops-num">{money(row.grossSalesMinor)}</td>
                 <td className="ops-num">{money(row.couponDiscountsMinor)}</td>
