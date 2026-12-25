@@ -2,6 +2,7 @@ import Image from "next/image";
 import { OpsIcon, type OpsIconName } from "@/components/admin/OperationsUI";
 import { formatQar } from "@/lib/money";
 import type { PreviewCategory, PreviewDish } from "@/app/loyalty-preview/preview-data";
+import { LoyaltyStamp } from "./LoyaltyStamp";
 
 const SARA_PHONE = "+974 5512 8840";
 const SARA_PLATE = "Q 123456";
@@ -56,14 +57,6 @@ type Currency = { currencyEn: string; currencyAr: string };
 
 function money(amount: number, currency: Currency) {
   return formatQar(amount, "en", currency);
-}
-
-function StampIcon({ filled, image }: { filled: boolean; image: string }) {
-  return (
-    <span className={`loyalty-stamp${filled ? " is-filled" : ""}`} aria-hidden="true">
-      {filled ? <img src={image} alt="" /> : null}
-    </span>
-  );
 }
 
 export function StaffPunchLoopyPreview({
@@ -250,20 +243,19 @@ export function StaffPunchLoopyPreview({
                     <header className="loyalty-stamp-head">
                       <div>
                         <p className="loyalty-stamp-kicker">Loopy Loyalty</p>
-                        <h2>8 of 10 stamps</h2>
+                        <h2>10 of 10 stamps</h2>
                       </div>
-                      <p className="loyalty-stamp-note">2 stamps left</p>
+                      <p className="loyalty-stamp-note">Reward unlocked</p>
                     </header>
                     <div className="loyalty-stamp-row" aria-hidden="true">
                       {Array.from({ length: 10 }, (_, index) => (
-                        <StampIcon key={index} filled={index < 8} image={reward.image} />
+                        <LoyaltyStamp key={index} filled />
                       ))}
                     </div>
                     <div className="loyalty-reward-row">
                       <Image src={reward.image} alt={reward.name} width={40} height={40} />
                       <div>
-                        <strong>Free maki roll unlocked</strong>
-                        <p>{reward.name} is ready to redeem</p>
+                        <strong>Free Cheese roll</strong>
                       </div>
                       <button type="button" className="loyalty-apply-pill" aria-pressed="true">
                         Applied

@@ -7,6 +7,7 @@ import { findCarBrand, carBrandName } from "@/ordering/car-brands";
 import { formatQar } from "@/lib/money";
 import type { Customer } from "@/ordering/checkout/validation";
 import type { PreviewDish } from "@/app/loyalty-preview/preview-data";
+import { LoyaltyStamp } from "./LoyaltyStamp";
 
 const SARA: Customer = {
   name: "Sara",
@@ -54,10 +55,16 @@ function OrderSummary({
         ))}
       </ul>
       {discountQar > 0 ? (
-        <p className="loyalty-order-discount">
-          <span>Reward applied</span>
-          <span>−{money(discountQar, currency)}</span>
-        </p>
+        <>
+          <p className="loyalty-order-subtotal">
+            <span>Subtotal</span>
+            <span>{money(subtotal, currency)}</span>
+          </p>
+          <p className="loyalty-order-discount">
+            <span>Reward applied</span>
+            <span>−{money(discountQar, currency)}</span>
+          </p>
+        </>
       ) : null}
       <p className="loyalty-order-total">
         <span>Total</span>
@@ -118,14 +125,6 @@ export function CheckoutReturningPreview({
   );
 }
 
-function StampIcon({ filled, image }: { filled: boolean; image: string }) {
-  return (
-    <span className={`loyalty-stamp${filled ? " is-filled" : ""}`} aria-hidden="true">
-      {filled ? <img src={image} alt="" /> : null}
-    </span>
-  );
-}
-
 export function CheckoutLoopyPreview({
   logo,
   cart,
@@ -142,7 +141,7 @@ export function CheckoutLoopyPreview({
   const discount = reward.priceQar;
   const total = Math.max(0, subtotal - discount);
   return (
-    <div className="ordering-page loyalty-checkout" data-step="review">
+    <div className="ordering-page loyalty-checkout loyalty-checkout-loopy" data-step="review">
       <header className="ordering-header">
         <span className="ordering-logo">
           <Image src={logo} width={59} height={55} alt="Sushinaa" unoptimized />
@@ -171,20 +170,19 @@ export function CheckoutLoopyPreview({
           <header className="loyalty-stamp-head">
             <div>
               <p className="loyalty-stamp-kicker">Loopy Loyalty</p>
-              <h2>8 of 10 stamps</h2>
+              <h2>10 of 10 stamps</h2>
             </div>
-            <p className="loyalty-stamp-note">2 stamps left</p>
+            <p className="loyalty-stamp-note">Reward unlocked</p>
           </header>
           <div className="loyalty-stamp-row" aria-hidden="true">
             {Array.from({ length: 10 }, (_, index) => (
-              <StampIcon key={index} filled={index < 8} image={reward.image} />
+              <LoyaltyStamp key={index} filled />
             ))}
           </div>
           <div className="loyalty-reward-row">
             <Image src={reward.image} alt={reward.name} width={48} height={48} />
             <div>
-              <strong>Free maki roll unlocked</strong>
-              <p>{reward.name} is ready to redeem</p>
+              <strong>Free Cheese roll</strong>
             </div>
             <button type="button" className="loyalty-apply-pill" aria-pressed="true">
               Applied

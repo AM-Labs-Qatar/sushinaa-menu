@@ -136,7 +136,7 @@
 .loyalty-checkout { min-height: 100dvh; }
 .loyalty-checkout .ordering-header { padding: var(--space-12) var(--space-20); }
 .loyalty-checkout-main {
-  padding: var(--space-4) var(--space-20) calc(var(--space-112) + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-4) var(--space-20) calc(var(--space-140) + env(safe-area-inset-bottom, 0px));
 }
 .loyalty-checkout .optional-vehicle,
 .loyalty-checkout .plate-series { display: none; }
@@ -179,8 +179,8 @@
 .loyalty-saved-pill { margin: var(--space-8) 0 0; }
 
 .loyalty-order {
-  margin: var(--space-6) 0 0;
-  padding: var(--space-10) var(--space-14) var(--space-10);
+  margin: var(--space-6) 0 var(--space-20);
+  padding: var(--space-10) var(--space-14) var(--space-12);
   border: 1px solid var(--order-line);
   border-radius: var(--radius-16);
   background: var(--color-white);
@@ -211,6 +211,7 @@
 .loyalty-order .checkout-lines img { width: 48px; height: 56px; }
 .loyalty-order .checkout-line-price { color: var(--color-ink); margin-top: var(--space-4); }
 
+.loyalty-order-subtotal,
 .loyalty-order-discount,
 .loyalty-order-total {
   display: flex;
@@ -220,12 +221,40 @@
   padding: var(--space-8) 0 0;
 }
 
+.loyalty-order-subtotal { color: var(--order-muted); font-size: var(--text-13); }
 .loyalty-order-discount { color: var(--order-c-2f5538); font-size: var(--text-13); font-weight: 700; }
 .loyalty-order-total { border-top: 1px solid var(--order-line); font-size: var(--text-15); }
 .loyalty-order-total strong { font-family: var(--font-display); font-size: var(--text-22); font-weight: 400; }
 
 .loyalty-pay-bar {
-  padding-bottom: calc(var(--space-28) + env(safe-area-inset-bottom, 0px));
+  padding-top: var(--space-10);
+  padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom, 0px));
+  background: var(--color-paper);
+}
+
+.loyalty-checkout-loopy .ordering-header { padding: var(--space-8) var(--space-20); }
+.loyalty-checkout-loopy h1 { margin: var(--space-2) 0 var(--space-4); font-size: var(--text-24); }
+.loyalty-checkout-loopy .checkout-branch { margin-bottom: var(--space-6); }
+.loyalty-checkout-loopy .loyalty-saved-card {
+  margin-bottom: var(--space-8);
+  padding: var(--space-10) var(--space-14);
+}
+.loyalty-checkout-loopy .loyalty-stamp-card {
+  margin-bottom: var(--space-8);
+  padding: var(--space-10) var(--space-14);
+}
+.loyalty-checkout-loopy .loyalty-stamp-card h2 { font-size: var(--text-20); }
+.loyalty-checkout-loopy .loyalty-stamp-row { margin: var(--space-8) 0; }
+.loyalty-checkout-loopy .loyalty-stamp { max-height: var(--space-28); }
+.loyalty-checkout-loopy .loyalty-reward-row img { width: var(--space-40); height: var(--space-40); }
+.loyalty-checkout-loopy .loyalty-order {
+  margin-bottom: var(--space-12);
+  padding: var(--space-8) var(--space-12) var(--space-10);
+}
+.loyalty-checkout-loopy .loyalty-order .checkout-lines li { padding: var(--space-6) 0; }
+.loyalty-checkout-loopy .loyalty-order .checkout-lines img { width: 44px; height: 52px; }
+.loyalty-checkout-loopy .loyalty-checkout-main {
+  padding-bottom: calc(var(--space-120) + env(safe-area-inset-bottom, 0px));
 }
 
 .loyalty-saved-card {
@@ -260,9 +289,9 @@
 .loyalty-stamp-card {
   margin: 0 0 var(--space-14);
   padding: var(--space-14) var(--space-16);
-  border: 1px solid var(--color-gold);
+  border: 1px solid var(--order-line);
   border-radius: var(--radius-16);
-  background: var(--color-c-fff1dc);
+  background: var(--color-white);
 }
 
 .loyalty-stamp-head {
@@ -304,20 +333,23 @@
 .loyalty-stamp {
   display: grid;
   place-items: center;
-  height: 32px;
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: var(--space-32);
   overflow: hidden;
-  border-radius: var(--radius-8);
+  border-radius: var(--radius-pill);
   background: var(--color-white);
-  border: 1px solid var(--color-c-e9d6ad);
+  border: 1px solid var(--order-line);
+  color: var(--color-white);
 }
 
-.loyalty-stamp img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.loyalty-stamp svg {
+  width: 62%;
+  height: 62%;
 }
 
 .loyalty-stamp.is-filled {
+  background: var(--color-c-8b2025);
   border-color: var(--color-c-8b2025);
 }
 
@@ -495,6 +527,8 @@
 .loyalty-app-nav button.is-active { color: var(--color-c-8b2025); }
 
 .loyalty-staff-punch {
+  --order-muted: var(--color-c-6b6258);
+  --order-line: color-mix(in srgb, var(--color-ink) 12.16%, transparent);
   height: 100dvh;
   overflow: hidden;
 }
@@ -639,9 +673,9 @@
 
 .loyalty-staff-guest {
   padding: var(--space-4) var(--space-8);
-  border: 1px solid var(--color-gold);
+  border: 1px solid var(--line, var(--order-line));
   border-radius: var(--radius-12);
-  background: var(--color-c-fff1dc);
+  background: var(--color-white);
 }
 
 .loyalty-staff-guest-head {
@@ -677,7 +711,7 @@
 }
 
 .loyalty-staff-stamps .loyalty-stamp {
-  height: var(--space-22);
+  max-height: var(--space-22);
 }
 
 .loyalty-staff-stamps .loyalty-reward-row img {

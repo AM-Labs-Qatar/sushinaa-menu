@@ -82,7 +82,27 @@ const mobile = await browser.newPage({
 });
 
 for (const [path, file] of mobileShots) {
-  await capture(mobile, path, file, 1179, 2556);
+  const report = await capture(mobile, path, file, 1179, 2556);
+  if (path === "/loyalty-preview/checkout-loopy") {
+    for (const phrase of ["10 of 10 stamps", "Reward unlocked", "Free Cheese roll", "Subtotal", "95 QAR", "Reward applied", "59 QAR"]) {
+      if (!report.text.includes(phrase)) failures.push(`${file} missing ${phrase}`);
+    }
+    if (report.text.includes("8 of 10") || report.text.includes("2 stamps left") || report.text.includes("Free maki")) {
+      failures.push(`${file} still has the old 8 of 10 copy`);
+    }
+    const overlap = await mobile.evaluate(() => {
+      const card = document.querySelector(".loyalty-order");
+      const pay = document.querySelector(".loyalty-pay-bar");
+      if (!card || !pay) return "missing order card or pay bar";
+      const cardBox = card.getBoundingClientRect();
+      const payBox = pay.getBoundingClientRect();
+      if (cardBox.bottom > payBox.top - 8) {
+        return `order card bottom ${Math.round(cardBox.bottom)} overlaps pay bar top ${Math.round(payBox.top)}`;
+      }
+      return "";
+    });
+    if (overlap) failures.push(`${file} ${overlap}`);
+  }
 }
 
 await mobile.close();
@@ -109,10 +129,12 @@ if (clipped.length) failures.push(...clipped.map((item) => `${landscapeShot[1]} 
 const required = [
   "Sara",
   "+974 5512 8840",
-  "8 of 10 stamps",
-  "Free maki roll unlocked",
-  "Cheese roll is ready to redeem",
+  "10 of 10 stamps",
+  "Reward unlocked",
+  "Free Cheese roll",
   "Applied",
+  "Subtotal",
+  "95 QAR",
   "Reward applied",
   "59 QAR",
   "The Philadelphia roll",
@@ -122,6 +144,9 @@ for (const phrase of required) {
   if (!staffReport.text.includes(phrase)) {
     failures.push(`${landscapeShot[1]} missing ${phrase}`);
   }
+}
+if (staffReport.text.includes("8 of 10") || staffReport.text.includes("2 stamps left") || staffReport.text.includes("Free maki")) {
+  failures.push(`${landscapeShot[1]} still has the old 8 of 10 copy`);
 }
 
 await landscape.close();
