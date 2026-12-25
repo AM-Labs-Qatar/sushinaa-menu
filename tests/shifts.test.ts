@@ -43,10 +43,6 @@ let cashMovementsRoute: typeof import('../src/app/api/admin/shifts/[id]/cash-mov
 let voidCashMovementRoute: typeof import('../src/app/api/admin/shifts/[id]/cash-movements/[movementId]/void/route');
 let setSupervisorPin: (typeof import('../src/ordering/supervisor-approval'))['setSupervisorPin'];
 let verifySupervisorPin: (typeof import('../src/ordering/supervisor-approval'))['verifySupervisorPin'];
-let updatePosShiftSettings: (typeof import('../src/ordering/shift-settings'))['updatePosShiftSettings'];
-let sendOwnerDayCloseEmail: (typeof import('../src/ordering/owner-day-email'))['sendOwnerDayCloseEmail'];
-let ownerDayEmailSubject: (typeof import('../src/ordering/owner-day-email'))['ownerDayEmailSubject'];
-let ownerDayEmailText: (typeof import('../src/ordering/owner-day-email'))['ownerDayEmailText'];
 let dir: string;
 
 const baseMenu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
@@ -124,8 +120,6 @@ before(async () => {
   cashMovementsRoute = await import('../src/app/api/admin/shifts/[id]/cash-movements/route');
   voidCashMovementRoute = await import('../src/app/api/admin/shifts/[id]/cash-movements/[movementId]/void/route');
   ({ setSupervisorPin, verifySupervisorPin } = await import('../src/ordering/supervisor-approval'));
-  ({ updatePosShiftSettings } = await import('../src/ordering/shift-settings'));
-  ({ sendOwnerDayCloseEmail, ownerDayEmailSubject, ownerDayEmailText } = await import('../src/ordering/owner-day-email'));
   await initDb();
   await db.execute({
     sql: 'INSERT OR REPLACE INTO menu (id, revision, content) VALUES (1, 1, ?)',
@@ -614,7 +608,7 @@ test('Close Day records open-order counts and does not block, and today timeline
   assert.equal(diff.unpaidOrderCount, 2);
 });
 
-test('X-report is admin-only and writes nothing', async () => {
+test('live summary is admin-only and writes nothing', async () => {
   const scope = { kind: 'branch' as const, branchId: 'al-khor' as const };
   const openedAt = new Date('2026-11-05T10:00:00Z');
   const shift = await openShift(scope, { branchId: 'al-khor', openingFloatMinor: 5000 }, ctx, openedAt);
@@ -666,18 +660,12 @@ test('closed-days list is admin-only', async () => {
   assert.equal('dayHistory' in staffBody, false);
 });
 
-test('email is skipped when unconfigured and Close Day still succeeds', async () => {
+test('close day stores the default variance threshold', async () => {
   const scope = { kind: 'branch' as const, branchId: 'al-khor' as const };
   const day = await closeBusinessDay(scope, { branchId: 'al-khor' }, adminCtx, 'admin', new Date('2026-11-05T18:30:00Z'));
-  assert.equal(day.emailStatus, 'skipped');
   assert.equal(day.summary.varianceAlertMinor, 2000);
   const stored = await getClosedBusinessDay('admin', day.id);
-  assert.equal(stored.emailStatus, 'skipped');
-  const audit = await db.execute({
-    sql: `SELECT action FROM audit WHERE entity_id=? AND action='business_day.email'`,
-    args: [day.id],
-  });
-  assert.equal(audit.rows.length, 1);
+  assert.equal(stored.summary.varianceAlertMinor, 2000);
 });
 
 test('staff cannot access closed shift history, closed shift report, or dashboard money figures', async () => {
@@ -824,72 +812,16 @@ test('branch staff needs supervisor approval for pay_out, safe_drop, and void wi
   });
 });
 
-test('getXReport ignores stale prior-day open shift and applies saved varianceAlertMinor', async () => {
+test('getXReport ignores stale prior-day open shift and uses the default variance threshold', async () => {
   const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
-  await updatePosShiftSettings('admin', { varianceAlertMinor: 5500, ownerEmails: [] }, adminCtx);
   const stale = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 12000 }, ctx, new Date('2026-11-10T08:00:00Z'));
   const report = await getXReport('admin', scope, 'west-bay', new Date('2026-11-11T08:00:00Z'));
   assert.equal(report.liveShift, null);
   assert.equal(report.priorOpenShift?.id, stale.id);
   assert.equal(report.priorOpenShift?.businessDate, '2026-11-10');
   assert.equal(report.daySummary.shiftCount, 0);
-  assert.equal(report.daySummary.varianceAlertMinor, 5500);
+  assert.equal(report.daySummary.varianceAlertMinor, 2000);
   await closeShift(scope, stale.id, { countedCashMinor: 12000 }, ctx, new Date('2026-11-10T18:00:00Z'));
-  await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: [] }, adminCtx);
-});
-
-test('owner day email includes branch name and cash/sales totals and handles Resend sent and failed paths', async () => {
-  const scope = { kind: 'branch' as const, branchId: 'west-bay' as const };
-  const shift = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 10000 }, ctx, new Date('2026-11-12T08:00:00Z'));
-  await closeShift(scope, shift.id, { countedCashMinor: 10500 }, ctx, new Date('2026-11-12T10:00:00Z'));
-
-  const prevKey = process.env.RESEND_API_KEY;
-  const prevFrom = process.env.REPORT_EMAIL_FROM;
-  const prevFetch = globalThis.fetch;
-  process.env.RESEND_API_KEY = 'test-resend-key';
-  process.env.REPORT_EMAIL_FROM = 'reports@sushinaa.qa';
-  await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: ['owner@sushinaa.qa'] }, adminCtx);
-
-  try {
-    let sentPayload: { subject: string; text: string } | null = null;
-    globalThis.fetch = async (_url, init) => {
-      sentPayload = JSON.parse(String(init?.body)) as { subject: string; text: string };
-      return new Response(JSON.stringify({ id: 'email_1' }), { status: 200 });
-    };
-    const closed = await closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-12T11:00:00Z'));
-    assert.equal(closed.emailStatus, 'sent');
-    assert.ok(sentPayload);
-    const payload = sentPayload as { subject: string; text: string };
-    assert.match(payload.subject, /West Bay/);
-    assert.match(payload.subject, /2026-11-12/);
-    assert.match(payload.text, /Orders: 0/);
-    assert.match(payload.text, /Total sales: 0\.00 QAR/);
-    assert.match(payload.text, /Expected cash: 100\.00 QAR/);
-    assert.match(payload.text, /Counted cash: 105\.00 QAR/);
-    assert.equal(payload.text.includes('·'), false);
-    assert.equal(ownerDayEmailSubject(closed), payload.subject);
-    assert.equal(ownerDayEmailText(closed), payload.text);
-
-    globalThis.fetch = async () => new Response('down', { status: 500 });
-    const failed = await sendOwnerDayCloseEmail(closed);
-    assert.equal(failed.status, 'failed');
-    assert.match(failed.detail, /500/);
-
-    // Resend failure during closeBusinessDay records failed status without rolling back Close Day.
-    const shiftB = await openShift(scope, { branchId: 'west-bay', openingFloatMinor: 8000 }, ctx, new Date('2026-11-13T08:00:00Z'));
-    await closeShift(scope, shiftB.id, { countedCashMinor: 8000 }, ctx, new Date('2026-11-13T10:00:00Z'));
-    const dayFail = await closeBusinessDay(scope, { branchId: 'west-bay' }, adminCtx, 'admin', new Date('2026-11-13T11:00:00Z'));
-    assert.equal(dayFail.emailStatus, 'failed');
-    const persisted = await getClosedBusinessDay('admin', dayFail.id);
-    assert.equal(persisted.emailStatus, 'failed');
-  } finally {
-    globalThis.fetch = prevFetch;
-    if (prevKey === undefined) delete process.env.RESEND_API_KEY;
-    else process.env.RESEND_API_KEY = prevKey;
-    if (prevFrom === undefined) delete process.env.REPORT_EMAIL_FROM;
-    else process.env.REPORT_EMAIL_FROM = prevFrom;
-    await updatePosShiftSettings('admin', { varianceAlertMinor: 2000, ownerEmails: [] }, adminCtx);
-  }
 });
 
 async function seedPaidOrderWithTenders(input: {
