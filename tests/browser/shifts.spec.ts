@@ -6,7 +6,7 @@ import { testPassword } from '../helpers/credentials';
 const PASSWORD = testPassword();
 
 async function selectShiftBranch(page: import('@playwright/test').Page, branchId: string) {
-  await page.locator('.ops-shift-branch-pick select').selectOption(branchId);
+  await page.getByLabel('Order branch').selectOption(branchId);
 }
 
 async function confirmCloseDay(page: import('@playwright/test').Page) {

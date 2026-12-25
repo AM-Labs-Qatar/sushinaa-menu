@@ -37,6 +37,7 @@ import { confirmDiscard } from "./Fields";
 import { useNotify } from "./Notices";
 import { SupervisorPinPrompt } from "./SupervisorPinPrompt";
 import { CashierSwitch } from "./CashierSwitch";
+import { concreteOpsBranch, headerAllowsAllBranches, isBranchScopedSection } from "./ops-branch";
 export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role: Role; branchId?: string }) {
   const { lang } = useLocale();
   const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;
@@ -112,6 +113,9 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
   const { menu } = snapshot;
   const branchRows=configuredBranches(menu.branches);
   const selectedBranch=branchRows.find(b=>b.slug===branch);
+  const branchScoped=isBranchScopedSection(section);
+  const shiftBranch=concreteOpsBranch(branch, branchRows.map((row)=>row.slug), branchId);
+  const headerBranch=section==='Shifts'?shiftBranch:branch;
   function openOrders(intent:OrderIntent={},nextBranch?:string){if(!confirmDiscard())return;if(nextBranch!==undefined)setBranch(nextBranch);setOrderIntent(previous=>({...intent,key:previous.key+1}));setSection(intent.view==='history'?'History':intent.view==='voided'?'Voided':'Orders');}
   function openCouponLinked(target:CouponOrderOpen){
     if(!confirmDiscard())return;
@@ -221,7 +225,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
       </aside>
       <div className="admin-main">
         <header className="ops-topbar"><div><button className="ops-mobile-menu" aria-label={text('Open navigation','فتح التنقل')} aria-expanded={mobileNav} onClick={()=>{navOpenedAt.current=Date.now();setMobileNav(true);}}><OpsIcon name="hamburger"/>{unreadOrders>0&&<span className="staff-unread">{unreadOrders}</span>}</button><span className="ops-breadcrumb">{ar?menu.settings.nameAr:menu.settings.name}<span>/</span><strong>{labels[section][ar?1:0]}</strong></span></div><div className="ops-topbar-controls">
-          {role==='admin'||branchApproval?<label className="ops-control-field ops-global-branch"><OpsIcon name="branches" size={16}/><select aria-label={text('Order branch','فرع الطلب')} value={branch} onChange={e=>{if(confirmDiscard()){const v=e.target.value;setBranch(v);if(v)setBranchApproval(null);}}}><option value="">{text('All branches','جميع الفروع')}</option>{branchRows.map(b=><option value={b.slug} key={b.slug}>{ar?b.nameAr:b.name}</option>)}</select></label>:<><span className="ops-branch-fixed"><OpsIcon name="branches" size={17}/>{selectedBranch?(ar?selectedBranch.nameAr:selectedBranch.name):text('Your branch','فرعك')}</span><button type="button" className="ops-quiet-button" onClick={()=>setPinForBranches(true)}>{text('View all branches','عرض جميع الفروع')}</button></>}
+          {branchScoped?(role==='admin'||branchApproval?<label className="ops-control-field ops-global-branch"><OpsIcon name="branches" size={16}/><select aria-label={text('Order branch','فرع الطلب')} value={headerBranch} onChange={e=>{if(confirmDiscard()){const v=e.target.value;setBranch(v);if(v)setBranchApproval(null);}}}>{headerAllowsAllBranches(section)?<option value="">{text('All branches','جميع الفروع')}</option>:null}{branchRows.map(b=><option value={b.slug} key={b.slug}>{ar?b.nameAr:b.name}</option>)}</select></label>:<><span className="ops-branch-fixed"><OpsIcon name="branches" size={17}/>{selectedBranch?(ar?selectedBranch.nameAr:selectedBranch.name):text('Your branch','فرعك')}</span><button type="button" className="ops-quiet-button" onClick={()=>setPinForBranches(true)}>{text('View all branches','عرض جميع الفروع')}</button></>):null}
           <CashierSwitch/>
           <LangButton tone="light"/>
         </div></header>
@@ -278,8 +282,9 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
           )}
           {section === "Shifts" && (
             <ShiftsPanel
+              key={role === "branch_staff" ? branchId : shiftBranch}
               role={role}
-              branchId={role === "branch_staff" ? branchId : branch || undefined}
+              branchId={role === "branch_staff" ? branchId : shiftBranch || undefined}
             />
           )}
           {section === "Menu" && (
@@ -325,7 +330,7 @@ export function Admin({ initial, role, branchId }: { initial: MenuSnapshot; role
               onClose={() => { setPinForMenu(false); menuApproval.current?.reject(new Error('Supervisor approval cancelled')); menuApproval.current = null; }}
             />
           )}
-          {role === "admin" && <Payments active={section === "Payments"} intent={paymentIntent} />}
+          {role === "admin" && <Payments active={section === "Payments"} intent={paymentIntent} branch={branch} />}
           {section === "Users" && role === "admin" && <StaffPanel menu={menu} creating={creatingUser} onCreating={setCreatingUser} />}
           {section === "SupervisorPin" && role === "admin" && <SupervisorPinPanel />}
           {section === "Coupons" && role === "admin" && <CouponsPanel creating={creatingCoupon} onCreating={setCreatingCoupon} onOpenLinked={openCouponLinked} branches={branchRows} />}
