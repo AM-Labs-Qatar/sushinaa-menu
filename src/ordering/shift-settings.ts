@@ -24,18 +24,22 @@ function parseEmails(raw: unknown): string[] {
   }
 }
 
-export async function loadPosShiftSettings(
-  executor: Pick<typeof db, 'execute'> = db,
-): Promise<PosShiftSettings> {
-  const row = (await executor.execute({
-    sql: `SELECT variance_alert_minor, owner_emails_json FROM pos_shift_settings WHERE id=1`,
-  })).rows[0];
+export const POS_SHIFT_SETTINGS_SQL = 'SELECT variance_alert_minor, owner_emails_json FROM pos_shift_settings WHERE id=1';
+
+export function parsePosShiftSettingsRow(row: Record<string, unknown> | undefined): PosShiftSettings {
   return {
     varianceAlertMinor: row?.variance_alert_minor == null
       ? DEFAULT_VARIANCE_ALERT_MINOR
       : Number(row.variance_alert_minor),
     ownerEmails: parseEmails(row?.owner_emails_json),
   };
+}
+
+export async function loadPosShiftSettings(
+  executor: Pick<typeof db, 'execute'> = db,
+): Promise<PosShiftSettings> {
+  const row = (await executor.execute({ sql: POS_SHIFT_SETTINGS_SQL })).rows[0];
+  return parsePosShiftSettingsRow(row);
 }
 
 export async function updatePosShiftSettings(
