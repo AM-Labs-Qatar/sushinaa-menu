@@ -493,3 +493,204 @@
 
 .loyalty-app-nav button span { white-space: nowrap; }
 .loyalty-app-nav button.is-active { color: var(--color-c-8b2025); }
+
+.loyalty-staff-punch {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.loyalty-staff-punch .admin-workspace,
+.loyalty-staff-punch .admin-main {
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
+.loyalty-staff-punch .admin-sidebar {
+  padding: var(--space-12) var(--space-10) var(--space-10);
+}
+
+.loyalty-staff-punch .ops-sidebar-brand {
+  padding-bottom: var(--space-10);
+}
+
+.loyalty-staff-punch .ops-sidebar-nav {
+  gap: var(--space-8);
+}
+
+.loyalty-staff-punch .ops-nav-group {
+  gap: 0;
+}
+
+.loyalty-staff-punch .admin-workspace .admin-sidebar nav button {
+  min-height: var(--space-28);
+  padding: var(--space-4) var(--space-8);
+}
+
+.loyalty-staff-punch .ops-sidebar-label {
+  padding-bottom: var(--space-2);
+}
+
+.loyalty-staff-punch .ops-sidebar-nav {
+  overflow: hidden;
+}
+
+.loyalty-staff-punch .ops-sidebar-bottom {
+  padding-top: var(--space-8);
+}
+
+.loyalty-staff-punch .ops-topbar {
+  min-height: var(--space-56);
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-8);
+}
+
+.loyalty-staff-punch .admin-content {
+  height: calc(100dvh - var(--space-56));
+  overflow: hidden;
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.loyalty-staff-punch .admin-heading {
+  margin-bottom: var(--space-4);
+}
+
+.loyalty-staff-punch .admin-heading h1 {
+  font-size: var(--text-18);
+}
+
+.loyalty-staff-punch .staff-punch {
+  gap: var(--space-6);
+}
+
+.loyalty-staff-punch .staff-punch-catalog {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: calc(100dvh - var(--space-184));
+}
+
+.loyalty-staff-punch .staff-punch-dish {
+  display: grid;
+  grid-template-columns: var(--space-40) minmax(0, 1fr) auto;
+  min-height: var(--space-52);
+  padding: var(--space-6) var(--space-8);
+}
+
+.loyalty-staff-punch .staff-punch-dish img {
+  width: var(--space-40);
+  height: var(--space-40);
+  object-fit: cover;
+  border-radius: var(--radius-8);
+}
+
+.loyalty-staff-punch .staff-punch-dish-name {
+  line-height: 1.2;
+}
+
+.loyalty-staff-punch .staff-punch-layout {
+  grid-template-columns: minmax(0, 1.15fr) minmax(var(--space-300), 0.95fr);
+}
+
+.loyalty-staff-punch .staff-punch-cart {
+  gap: var(--space-4);
+  padding: var(--space-6);
+  max-height: calc(100dvh - var(--space-160));
+  overflow: hidden;
+}
+
+.loyalty-staff-punch .ops-sidebar-bottom button svg:last-child {
+  margin-inline-start: auto;
+}
+
+.loyalty-staff-punch .staff-punch-lines {
+  max-height: none;
+  gap: var(--space-4);
+}
+
+.loyalty-staff-punch .staff-punch-lines li {
+  align-items: center;
+  padding-bottom: var(--space-4);
+}
+
+.loyalty-staff-punch .staff-punch-lines img {
+  width: var(--space-32);
+  height: var(--space-40);
+  object-fit: cover;
+  border-radius: var(--radius-8);
+  flex: 0 0 var(--space-32);
+}
+
+.loyalty-staff-punch .staff-punch-lines .staff-punch-stepper button {
+  width: var(--space-28);
+  height: var(--space-28);
+  min-width: var(--space-28);
+  min-height: var(--space-28);
+}
+
+.loyalty-staff-punch .staff-punch-phone input,
+.loyalty-staff-punch .staff-punch-plate input {
+  height: var(--control-h);
+  min-height: var(--control-h);
+}
+
+.loyalty-staff-punch .staff-punch-place {
+  min-height: var(--control-h);
+  height: var(--control-h);
+}
+
+.loyalty-staff-guest {
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--color-gold);
+  border-radius: var(--radius-12);
+  background: var(--color-c-fff1dc);
+}
+
+.loyalty-staff-guest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.loyalty-staff-guest-name {
+  margin: 0;
+  font-size: var(--text-15);
+  font-weight: 700;
+}
+
+.loyalty-staff-guest-phone {
+  margin: 0;
+  color: var(--color-brown-soft);
+  font-size: var(--text-12);
+}
+
+.loyalty-staff-stamps {
+  margin: 0;
+  padding: var(--space-4) var(--space-8);
+}
+
+.loyalty-staff-stamps h2 {
+  font-size: var(--text-15);
+}
+
+.loyalty-staff-stamps .loyalty-stamp-row {
+  margin: var(--space-4) 0;
+}
+
+.loyalty-staff-stamps .loyalty-stamp {
+  height: var(--space-22);
+}
+
+.loyalty-staff-stamps .loyalty-reward-row img {
+  width: var(--space-28);
+  height: var(--space-28);
+}
+
+.loyalty-staff-punch .staff-punch-plate,
+.loyalty-staff-punch .staff-punch-phone {
+  gap: var(--space-2);
+}
+
+.loyalty-staff-punch .loyalty-guest-pill,
+.loyalty-staff-punch .loyalty-apply-pill {
+  min-height: var(--space-24);
+}
