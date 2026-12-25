@@ -18,3 +18,49 @@ export type OperationsData = OperationsCountsData & {
   popular:{dishId:string;name:string;nameAr:string;quantity:number}[];
   attention:{kind:'received'|'ready'|'unprinted';count:number;oldestAt:string|null}[];
 };
+export const expandViews = ['menu', 'branches', 'service', 'ledger'] as const;
+export type ExpandView = (typeof expandViews)[number];
+export type MenuPerformanceRow = {
+  dishId: string; name: string; nameAr: string;
+  categoryId: string; categoryName: string; categoryNameAr: string;
+  quantity: number; revenueMinor: number; sharePct: number;
+};
+export type MenuPerformanceData = {
+  view: 'menu'; generatedAt: string; range: { from: string; to: string };
+  categories: { id: string; name: string; nameAr: string }[];
+  rows: MenuPerformanceRow[];
+  totals: { quantity: number; revenueMinor: number };
+};
+export type BranchComparisonRow = {
+  id: BranchId;
+  paidSalesMinor: number; orders: number; paidOrders: number; averageMinor: number;
+  onlineOrders: number; staffOrders: number;
+  cashMinor: number; cardSadadMinor: number;
+  cancelledVoided: number; avgPrepMinutes: number | null;
+};
+export type BranchComparisonData = {
+  view: 'branches'; generatedAt: string; range: { from: string; to: string };
+  rows: BranchComparisonRow[];
+};
+export type ServiceBranchRow = {
+  id: BranchId; acceptMinutes: number | null; prepMinutes: number | null; collectionMinutes: number | null;
+  timedOrders: number; busiestHour: string | null; busiestHourOrders: number;
+};
+export type ServiceHourRow = { hour: string; orders: number; salesMinor: number };
+export type SlowOrderRow = {
+  orderId: string; orderNumber: number | null; branchId: BranchId; channel: 'online' | 'staff';
+  acceptMinutes: number | null; prepMinutes: number | null; collectionMinutes: number | null; totalMinutes: number;
+};
+export type ServiceExpandData = {
+  view: 'service'; generatedAt: string; range: { from: string; to: string };
+  branches: ServiceBranchRow[]; hours: ServiceHourRow[]; slowest: SlowOrderRow[];
+};
+export type LedgerRow = {
+  key: string; orders: number; grossSalesMinor: number; couponDiscountsMinor: number;
+  voidsRefundsMinor: number; netSalesMinor: number;
+};
+export type LedgerExpandData = {
+  view: 'ledger'; generatedAt: string; range: { from: string; to: string }; hourly: boolean;
+  rows: LedgerRow[];
+};
+export type OperationsExpandData = MenuPerformanceData | BranchComparisonData | ServiceExpandData | LedgerExpandData;
