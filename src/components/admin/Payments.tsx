@@ -140,10 +140,9 @@ function PaymentDetailDialog({
 }
 
 /** Admin-only ledger of online pickup payments (Sadad / mock). No refunds. */
-export function Payments({ active, intent }: { active: boolean; intent?: { orderId?: string; key?: number } }) {
+export function Payments({ active, intent, branch }: { active: boolean; intent?: { orderId?: string; key?: number }; branch: string }) {
   const router = useRouter();
   const [status, setStatus] = useState('');
-  const [branch, setBranch] = useState('');
   const [data, setData] = useState<List | null>(null);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -219,15 +218,6 @@ export function Payments({ active, intent }: { active: boolean; intent?: { order
             <option value="failed">Failed</option>
             <option value="cancelled">Cancelled</option>
             <option value="expired">Expired</option>
-          </select>
-        </label>
-        <label>
-          Branch
-          <select aria-label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
-            <option value="">All branches</option>
-            {BRANCHES.map((b) => (
-              <option key={b.slug} value={b.slug}>{b.name}</option>
-            ))}
           </select>
         </label>
         <button type="button" onClick={() => setRevision((n) => n + 1)}>Refresh</button>

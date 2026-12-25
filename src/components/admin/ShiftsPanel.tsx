@@ -352,11 +352,6 @@ export function ShiftsPanel({
   const text = (en: string, arabic: string) => (ar ? arabic : en);
   const notify = useNotify();
 
-  const initialBranch = (branchId && branches.some((b) => b.slug === branchId)
-    ? branchId
-    : branches[0].slug) as BranchId;
-
-  const [selectedBranch, setSelectedBranch] = useState<BranchId>(initialBranch);
   const [data, setData] = useState<ShiftApiResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -390,7 +385,10 @@ export function ShiftsPanel({
   const [xReport, setXReport] = useState<XReport | null>(null);
   const [selectedDay, setSelectedDay] = useState<BusinessDayClose | null>(null);
 
-  const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : selectedBranch;
+  const resolvedBranch = (branchId && branches.some((b) => b.slug === branchId)
+    ? branchId
+    : branches[0].slug) as BranchId;
+  const activeBranch = role === 'branch_staff' && branchId ? (branchId as BranchId) : resolvedBranch;
 
   async function fetchBranch(branch: BranchId, signal?: AbortSignal) {
     const res = await fetch(`/api/admin/shifts?branch=${encodeURIComponent(branch)}`, {
@@ -440,24 +438,6 @@ export function ShiftsPanel({
       });
     return () => controller.abort();
   }, [activeBranch]);
-
-  function onBranchChange(next: BranchId) {
-    setSelectedBranch(next);
-    setJustClosed(null);
-    setJustClosedDay(null);
-    setSelectedHistory(null);
-    setCountedInput('');
-    setCountedQty(quantitiesFromBreakdown(null));
-    setCountedMode('denominations');
-    setCardInput('');
-    setCloseNote('');
-    setConfirmCloseDay(false);
-    setConfirmOpenOrders(false);
-    setShowOpenOrders(false);
-    setXReport(null);
-    setSelectedDay(null);
-    setError('');
-  }
 
   async function handleOpenShift(event: FormEvent) {
     event.preventDefault();
@@ -747,23 +727,6 @@ export function ShiftsPanel({
 
   return (
     <section className="ops-shifts" dir={ar ? 'rtl' : 'ltr'} aria-busy={busy}>
-      <div className="ops-shift-toolbar">
-        {role === 'admin' && (
-          <label className="ops-shift-branch-pick">
-            <span>{text('Branch', 'الفرع')}</span>
-            <select
-              value={activeBranch}
-              disabled={busy}
-              onChange={(e) => onBranchChange(e.target.value as BranchId)}
-            >
-              {branches.map((b) => (
-                <option key={b.slug} value={b.slug}>{ar ? b.nameAr : b.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-
       {error && (
         <p role="alert" className="staff-error">
           {errorText}
