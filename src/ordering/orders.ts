@@ -17,7 +17,7 @@ import { branchClause, type BranchScope } from './scope';
 import { operationScope } from './operations-calendar';
 import { counterSettlementStatements, mockProvider, settlePayment } from './payments';
 import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
-import { counterTenderSettlementStatements, orderTenders } from './counter-tender-settle';
+import { counterTenderSettlementStatements } from './counter-tender-settle';
 import { releaseCouponStatements } from './coupons/repository';
 import { assertSupervisorApprovalOn, markSupervisorApprovalUsedOn } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS, retentionCutoffIso } from './config';
@@ -31,30 +31,35 @@ export { CMS_KITCHEN } from './visibility';
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 const nullable = (v: unknown) => typeof v === 'string' ? v : null;
 
-export async function orderEditMeta(orderId: string) {
-  const edits = (await db.execute({
-    sql: 'SELECT kind, line_id, reason_code, note FROM order_edits WHERE order_id=? ORDER BY created_at, id',
-    args: [orderId],
-  })).rows.map((row) => ({
+function mapOrderEditMeta(editRows: readonly DbRow[], adjustmentRows: readonly DbRow[]) {
+  const edits = editRows.map((row) => ({
     kind: String(row.kind),
     lineId: row.line_id == null ? null : String(row.line_id),
     reasonCode: String(row.reason_code),
     note: row.note == null ? null : String(row.note),
   }));
-  const owed = (await db.execute({
-    sql: 'SELECT COALESCE(SUM(amount_minor), 0) AS n FROM order_adjustments WHERE order_id=? AND settled_at IS NULL',
-    args: [orderId],
-  })).rows[0];
-  const adjustments = (await db.execute({
-    sql: 'SELECT id, amount_minor, settled_at, created_at FROM order_adjustments WHERE order_id=? ORDER BY created_at, id',
-    args: [orderId],
-  })).rows.map((row) => ({
+  const adjustments = adjustmentRows.map((row) => ({
     id: String(row.id),
     amountMinor: Number(row.amount_minor),
     settledAt: nullable(row.settled_at),
     createdAt: String(row.created_at),
   }));
-  return { edits, owedBackMinor: Number(owed?.n ?? 0), adjustments };
+  const owedBackMinor = adjustments.reduce((sum, item) => sum + (item.settledAt === null ? item.amountMinor : 0), 0);
+  return { edits, owedBackMinor, adjustments };
+}
+
+export async function orderEditMeta(orderId: string) {
+  const [editsRes, adjustmentsRes] = await db.batch([
+    {
+      sql: 'SELECT kind, line_id, reason_code, note FROM order_edits WHERE order_id=? ORDER BY created_at, id',
+      args: [orderId],
+    },
+    {
+      sql: 'SELECT id, amount_minor, settled_at, created_at FROM order_adjustments WHERE order_id=? ORDER BY created_at, id',
+      args: [orderId],
+    },
+  ], 'read');
+  return mapOrderEditMeta(editsRes.rows, adjustmentsRes.rows);
 }
 
 const printableSql = statusInSql(printableStatuses);
@@ -137,19 +142,19 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
       args.push(number,query.q,query.q,query.q);
     }
   }
-  // Batch the pre-row lookups: the unprinted backlog and, when a cursor is
-  // given, the row the cursor points at. Both are independent reads, and
-  // neither depends on the page rows below.
-  const preStatements: SqlStatement[] = [unprintedCountStatement(selectedScope)];
-  if (query.since) preStatements.push({
-    sql: `SELECT ${LIVE_SORT_SQL} AS sort_at, id FROM orders WHERE id=? AND ${branch.sql}`,
-    args: [query.since, ...branch.args],
-  });
-  const [backlogResult, cursorResult] = await db.batch(preStatements, 'read');
-  const backlog = Number(backlogResult.rows[0].n);
   let page = query.page;
   let followCursor = false;
+  let backlogFromPre: number | null = null;
   if (query.since) {
+    // Cursor polls resolve the cursor timestamp before assembling the page WHERE clause.
+    const [backlogResult, cursorResult] = await db.batch([
+      unprintedCountStatement(selectedScope),
+      {
+        sql: `SELECT ${LIVE_SORT_SQL} AS sort_at, id FROM orders WHERE id=? AND ${branch.sql}`,
+        args: [query.since, ...branch.args],
+      },
+    ], 'read');
+    backlogFromPre = Number(backlogResult.rows[0].n);
     const cursor = cursorResult?.rows[0];
     if (cursor) {
       followCursor = true;
@@ -164,65 +169,71 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   const predicate = where.join(' AND ');
   // Live + history both newest-first. Live uses kitchen arrival (paid/created); history uses last status change; voided uses void time.
   const orderBy = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : LIVE_SORT_SQL;
-  const rows = await db.execute({
-    sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
-    args: [...branch.args, ...args, query.limit + 1, (page - 1) * query.limit],
-  });
   const nowMs = Date.now();
   const stale = new Date(nowMs - PRINT_CLAIM_MS).toISOString();
   const cutoff = new Date(nowMs - AUTO_PRINT_WINDOW_MS).toISOString();
-  // Batch the post-row counts and auto-print lookups: all independent reads
-  // over fixed predicates, none of them depends on the page rows above.
-  // Optional statements are tracked by index so a missing one still reads
-  // as its old default of 0.
-  const postStatements: SqlStatement[] = [];
+  // Read the page rows, counts, backlog, and auto-print lookups in one read batch
+  // (one round trip without a cursor; two total when resolving a cursor).
+  const batchStatements: SqlStatement[] = [
+    {
+      sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
+      args: [...branch.args, ...args, query.limit + 1, (page - 1) * query.limit],
+    },
+  ];
+  let backlogIndex = -1;
+  if (backlogFromPre === null) {
+    backlogIndex = batchStatements.length;
+    batchStatements.push(unprintedCountStatement(selectedScope));
+  }
   let countIndex = -1;
   let arrivedIndex = -1;
   let amendedIndex = -1;
   if (followCursor) {
-    countIndex = postStatements.length;
-    postStatements.push({ sql: `SELECT COUNT(*) AS n FROM orders WHERE ${branch.sql} AND ${predicate}`, args: [...branch.args, ...args] });
+    countIndex = batchStatements.length;
+    batchStatements.push({ sql: `SELECT COUNT(*) AS n FROM orders WHERE ${branch.sql} AND ${predicate}`, args: [...branch.args, ...args] });
   }
   if (query.arrivedSince) {
-    arrivedIndex = postStatements.length;
-    postStatements.push({
+    arrivedIndex = batchStatements.length;
+    batchStatements.push({
       sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND customer_arrived_at>?`,
       args: [...branch.args, query.arrivedSince],
     });
   }
   if (query.amendedSince) {
-    amendedIndex = postStatements.length;
-    postStatements.push({
+    amendedIndex = batchStatements.length;
+    batchStatements.push({
       sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND ${statusInSql(activeStatuses)} AND amended_at>?`,
       args: [...branch.args, query.amendedSince],
     });
   }
-  const autoPrintIndex = postStatements.length;
-  postStatements.push({
+  const autoPrintIndex = batchStatements.length;
+  batchStatements.push({
     sql: `SELECT ${SUMMARY_COLUMNS}
       FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${autoClaimPredicate(printableSql)}
       ORDER BY ${LIVE_SORT_SQL}, id`,
     args: [...branch.args, stale, cutoff],
   });
-  const amendedAutoPrintIndex = postStatements.length;
-  postStatements.push({
+  const amendedAutoPrintIndex = batchStatements.length;
+  batchStatements.push({
     sql: `SELECT ${SUMMARY_COLUMNS}
       FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedAutoClaimPredicate(activePrintableSql)}
       ORDER BY amended_at, id`,
     args: [...branch.args, stale, cutoff],
   });
-  const amendedPendingIndex = postStatements.length;
-  postStatements.push({
+  const amendedPendingIndex = batchStatements.length;
+  batchStatements.push({
     sql: `SELECT COUNT(*) AS n FROM orders WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${amendedWaitingPredicate(activePrintableSql)}`,
     args: [...branch.args, cutoff],
   });
-  const post = await db.batch(postStatements, 'read');
-  const count = countIndex >= 0 ? Number(post[countIndex].rows[0].n) : 0;
-  const arrivedCount = arrivedIndex >= 0 ? Number(post[arrivedIndex].rows[0].n) : 0;
-  const amendedCount = amendedIndex >= 0 ? Number(post[amendedIndex].rows[0].n) : 0;
-  const autoPrint = post[autoPrintIndex].rows.map(row => summary(row));
-  const amendedAutoPrint = post[amendedAutoPrintIndex].rows.map(row => summary(row));
-  const amendedPendingCount = Number(post[amendedPendingIndex].rows[0].n);
+  const results = await db.batch(batchStatements, 'read');
+  const rows = results[0];
+  const backlog = backlogFromPre ?? Number(results[backlogIndex].rows[0].n);
+  const count = countIndex >= 0 ? Number(results[countIndex].rows[0].n) : 0;
+  const arrivedCount = arrivedIndex >= 0 ? Number(results[arrivedIndex].rows[0].n) : 0;
+  const amendedCount = amendedIndex >= 0 ? Number(results[amendedIndex].rows[0].n) : 0;
+  const autoPrint = results[autoPrintIndex].rows.map(row => summary(row));
+  const amendedAutoPrint = results[amendedAutoPrintIndex].rows.map(row => summary(row));
+  const amendedPendingCount = Number(results[amendedPendingIndex].rows[0].n);
   const visible = rows.rows.slice(0, query.limit);
   const edits = new Map<string, ResolvedEdit[]>();
   if (visible.length) {
@@ -245,16 +256,25 @@ export async function detailOrder(scope: BranchScope, id: string): Promise<Order
   const branch = branchClause(scope);
   const row = (await db.execute({ sql: `SELECT * FROM orders WHERE id=? AND ${branch.sql} AND ${CMS_KITCHEN}`, args: [id, ...branch.args] })).rows[0];
   if (!row) throw new OrderError('NOT_FOUND', 404);
-  const history = (await db.execute({ sql: "SELECT at,diff,label FROM audit WHERE entity_type='order' AND entity_id=? AND action='order.status' ORDER BY at DESC, id DESC", args: [id] })).rows;
+  const [historyRes, editsRes, adjustmentsRes, tendersRes] = await db.batch([
+    { sql: "SELECT at,diff,label FROM audit WHERE entity_type='order' AND entity_id=? AND action='order.status' ORDER BY at DESC, id DESC", args: [id] },
+    { sql: 'SELECT payload, kind, line_id, reason_code, note FROM order_edits WHERE order_id=? ORDER BY created_at, id', args: [id] },
+    { sql: 'SELECT id, amount_minor, settled_at, created_at FROM order_adjustments WHERE order_id=? ORDER BY created_at, id', args: [id] },
+    { sql: 'SELECT kind, amount_minor, card_last4 FROM order_tenders WHERE order_id=? ORDER BY position, created_at, id', args: [id] },
+  ], 'read');
+  const history = historyRes.rows;
   const snapshot = JSON.parse(String(row.snapshot));
   const brandId = text(snapshot.customer?.brand);
   const brand = carBrandName(brandId);
   delete snapshot.customer;
-  const { applyEdits, linesFromSnapshot } = await import('./edits');
-  const { storedEdits } = await import('./order-edits');
-  const projected = applyEdits(linesFromSnapshot(snapshot.lines ?? []), await storedEdits(id));
-  const meta = await orderEditMeta(id);
-  const rawTenders = await orderTenders(id);
+  const resolvedEdits = editsRes.rows.map((editRow) => JSON.parse(String(editRow.payload)) as ResolvedEdit);
+  const projected = applyEdits(linesFromSnapshot(snapshot.lines ?? []), resolvedEdits);
+  const meta = mapOrderEditMeta(editsRes.rows, adjustmentsRes.rows);
+  const rawTenders = tendersRes.rows.map((tenderRow) => ({
+    kind: String(tenderRow.kind) as 'cash' | 'card',
+    amountMinor: Number(tenderRow.amount_minor),
+    ...(typeof tenderRow.card_last4 === 'string' && tenderRow.card_last4 ? { cardLast4: tenderRow.card_last4 } : {}),
+  }));
   const paymentMethod = String(row.payment_method);
   const paidAt = nullable(row.paid_at);
   const tenders = effectiveOrderTenders(paymentMethod, paidAt, Number(row.total_minor), rawTenders);
