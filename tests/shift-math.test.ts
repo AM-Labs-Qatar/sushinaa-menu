@@ -416,8 +416,6 @@ test('DayClosingReport prints dash for uncounted cash/over-short and breaks out 
       closedAt: '2026-10-23T12:30:00.000Z',
       closedBy: 'cashier1',
       summary: day,
-      emailStatus: null,
-      emailDetail: null,
     },
     embedded: true,
     midShift: true,

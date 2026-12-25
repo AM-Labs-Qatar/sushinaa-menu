@@ -10,8 +10,8 @@ async function selectShiftBranch(page: import('@playwright/test').Page, branchId
 }
 
 async function confirmCloseDay(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Close day' }).click();
-  const confirm = page.getByRole('button', { name: 'Confirm close day' });
+  await page.getByRole('button', { name: 'End of day' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm end of day' });
   await confirm.waitFor();
   const tick = page.getByRole('checkbox', { name: 'Close the day with these orders still open' });
   if (await tick.count()) await tick.check();
@@ -65,7 +65,9 @@ test('admin opens a shift, closes it without closing the day, then closes the da
 
   await expect(page.getByRole('heading', { name: "Today's business day is closed" })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Close business day' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Close shift', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'End of day', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Day close settings' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Closed shifts' })).toBeVisible();
 
   await confirmCloseDay(page);
@@ -114,7 +116,7 @@ test('branch staff sees no Dashboard in nav, cannot view closed shifts history, 
   await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Cashier-Out Report');
   await expect(staffPage.locator('.ops-shift-receipt-paper .ticket-sheet')).toContainText('Pay Type');
   await expect(staffPage.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
-  await expect(staffPage.getByRole('heading', { name: 'Close business day' })).toHaveCount(0);
+  await expect(staffPage.getByRole('heading', { name: 'End of day' })).toHaveCount(0);
   await expect(staffPage.getByRole('heading', { name: 'Closed shifts' })).toHaveCount(0);
 
   await staffPage.goto('/cms/shifts/SH-00000000-0000-0000-0000-000000000000');
@@ -211,9 +213,11 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
   await selectShiftBranch(page, 'al-thumama');
 
   await expect(page.getByRole('heading', { name: 'Shift', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Business day', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Business day', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'End of day', exact: true })).toBeVisible();
   await expect(page.getByText('Closing a shift hands over the drawer. The business day stays open.')).toBeVisible();
-  await expect(page.getByText("Closing the business day locks today's sales and creates the final day closing report.")).toBeVisible();
+  await expect(page.getByText("Manager final daily close. Locks today's sales and creates the final day closing report.")).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Day close settings' })).toHaveCount(0);
 
   const panelText = await page.locator('.ops-shifts').innerText();
   expect(panelText.includes('·')).toBe(false);
@@ -221,7 +225,8 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
 
   await page.getByRole('button', { name: 'Switch to Arabic' }).click();
   await expect(page.getByRole('heading', { name: 'الوردية', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'يوم العمل', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'نهاية اليوم', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ملخص اليوم حتى الآن', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'التبديل إلى الإنجليزية' }).click();
 
   await expect(page.getByRole('heading', { name: 'Open shift', exact: true })).toBeVisible();
@@ -231,6 +236,10 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
 
   await expect(page.getByText(/orders still open, .* unpaid\. The next shift can finish them\./)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close shift', exact: true })).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Close shift', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'End of day', exact: true })).toBeVisible();
+  await expect(page.getByText('Close the open shift first. End of day stays inactive until the drawer is handed over.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'End of day' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show orders' }).click();
   await expect(page.locator('.ops-open-orders')).toContainText('Unpaid');
   await page.getByRole('button', { name: 'Switch to Arabic' }).click();
@@ -244,16 +253,16 @@ test('open orders show a non-blocking Close Shift notice and a Close Day confirm
   await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
 
-  await page.getByRole('button', { name: 'Close day' }).click();
+  await page.getByRole('button', { name: 'End of day' }).click();
   await expect(page.getByText(/orders are still open, .* unpaid/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Confirm close day' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Confirm end of day' })).toBeDisabled();
   await page.getByLabel('Close the day with these orders still open').check();
-  await expect(page.getByRole('button', { name: 'Confirm close day' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Confirm close day' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm end of day' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Confirm end of day' }).click();
   await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
 });
 
-test('admin can view and print the X-report and closed business days history', async ({ page, baseURL }) => {
+test('admin can view and print today so far and closed business days history', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
   expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
 
@@ -262,16 +271,18 @@ test('admin can view and print the X-report and closed business days history', a
   await page.getByRole('button', { name: 'Shifts', exact: true }).click();
   await selectShiftBranch(page, 'west-bay');
 
-  await expect(page.getByRole('heading', { name: 'X-report', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View X-report' }).click();
-  await expect(page.getByRole('heading', { name: 'X-report (mid-shift, not closed)' })).toBeVisible();
-  await expect(page.locator('.ops-x-report')).toContainText('Today so far. This does not close the shift or the business day.');
+  await expect(page.getByRole('heading', { name: 'Today so far', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'View live summary' }).click();
+  await expect(page.getByRole('heading', { name: 'Today so far', exact: true })).toHaveCount(2);
+  await expect(page.locator('.ops-x-report')).toContainText('This does not close the shift or the business day.');
   await expect(page.locator('.ops-x-report')).toContainText('Day totals');
-  await expect(page.locator('.ops-x-report-print .ticket-sheet').first()).toContainText('X-report (mid-shift, not closed)');
+  await expect(page.locator('.ops-x-report-print .ticket-sheet').first()).toContainText('Today So Far');
+  await expect(page.locator('.ops-shifts')).not.toContainText('X-report');
+  await expect(page.locator('.ops-shifts')).not.toContainText('تقرير س');
   await expect(page.getByRole('button', { name: 'Print', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await expect(page.getByRole('heading', { name: 'Close business day' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'End of day' })).toBeVisible();
   await confirmCloseDay(page);
   await expect(page.getByRole('heading', { name: 'Final day closing report' })).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
@@ -283,7 +294,7 @@ test('admin can view and print the X-report and closed business days history', a
   await expect(history.getByRole('link', { name: 'Print' }).first()).toHaveAttribute('href', /\/cms\/business-days\//);
 });
 
-test('X-report shows dash for uncounted card and Arabic branch name, and settings refresh', async ({ page, baseURL }) => {
+test('today so far shows dash for uncounted card and Arabic branch name', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
   expect((await page.request.post('/api/admin/session', { headers: { Origin: baseURL! }, data: admin })).status()).toBe(200);
 
@@ -297,9 +308,12 @@ test('X-report shows dash for uncounted card and Arabic branch name, and setting
   await page.getByLabel('Opening float (QAR)').fill('100.00');
   await page.getByRole('button', { name: 'Open shift' }).click();
   await expect(page.getByRole('heading', { name: 'Close shift', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Day close settings' })).toHaveCount(0);
+  await expect(page.getByLabel('Variance alert threshold (QAR)')).toHaveCount(0);
+  await expect(page.getByLabel('Owner emails')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'View X-report' }).click();
-  await expect(page.getByRole('heading', { name: 'X-report (mid-shift, not closed)' })).toBeVisible();
+  await page.getByRole('button', { name: 'View live summary' }).click();
+  await expect(page.getByRole('heading', { name: 'Today so far', exact: true })).toHaveCount(2);
   const slip = page.locator('.ops-x-report-print .ticket-sheet').first();
   await expect(slip).toContainText('Cashier-Out (Card)');
   await expect(slip.locator('.thermal-row', { hasText: 'Card Over/Short' }).locator('span').nth(1)).toHaveText('-');
@@ -309,24 +323,16 @@ test('X-report shows dash for uncounted card and Arabic branch name, and setting
   await expect(daySlip.locator('.thermal-row', { hasText: '- Over/Short' }).last().locator('span').nth(1)).toHaveText('-');
 
   await page.getByRole('button', { name: 'Switch to Arabic' }).click();
+  await expect(page.getByRole('heading', { name: 'ملخص اليوم حتى الآن', exact: true }).first()).toBeVisible();
   await expect(page.locator('.ops-x-report-meta')).toContainText('الخور');
   await page.getByRole('button', { name: 'التبديل إلى الإنجليزية' }).click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await page.getByLabel('Variance alert threshold (QAR)').fill('35.00');
-  await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByText('Shift settings saved').last()).toBeVisible();
-  await expect(page.getByLabel('Variance alert threshold (QAR)')).toHaveValue('35.00');
-
-  // Clean up open shift and reset variance setting for repeated runs.
   await page.getByRole('button', { name: 'Enter total instead' }).click();
   await page.getByLabel('Counted cash in drawer (QAR)').fill('100.00');
   await page.getByRole('button', { name: 'Close shift' }).click();
   await expect(page.getByRole('heading', { name: 'Cashier-out report' })).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByLabel('Variance alert threshold (QAR)').fill('20.00');
-  await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByText('Shift settings saved').last()).toBeVisible();
 });
 
 test('branch staff must enter supervisor PIN to record safe drop or void a cash movement', async ({ page, browser, baseURL }, testInfo) => {

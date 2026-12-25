@@ -12,8 +12,6 @@ import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import { activeStatuses, statusInSql } from './status';
 import { sadadTxnSql } from './ledger';
 import { afterChange } from './write';
-import { loadPosShiftSettings, parsePosShiftSettingsRow, POS_SHIFT_SETTINGS_SQL } from './shift-settings';
-import { sendOwnerDayCloseEmail, type DayEmailStatus } from './owner-day-email';
 import { assertSupervisorApprovalOn, markSupervisorApprovalUsedOn } from './supervisor-approval';
 import {
   computeDaySummary,
@@ -57,8 +55,6 @@ export type BusinessDayClose = {
   closedAt: string;
   closedBy: string;
   summary: DaySummary;
-  emailStatus: DayEmailStatus | null;
-  emailDetail: string | null;
 };
 
 /** Safe operational status when the business day is closed (no financial totals). */
@@ -147,10 +143,6 @@ function rowToDayClose(row: DbRow): BusinessDayClose {
     closedAt: String(row.closed_at),
     closedBy: String(row.closed_by),
     summary: normalizeDaySummary(JSON.parse(summaryRaw)),
-    emailStatus: row.email_status === 'sent' || row.email_status === 'skipped' || row.email_status === 'failed'
-      ? row.email_status
-      : null,
-    emailDetail: row.email_detail == null ? null : String(row.email_detail),
   };
 }
 
@@ -568,7 +560,6 @@ export async function closeShift(
 
     const facts = await loadWindowFacts(tx, shift.branchId, shift.openedAt, closedAt, shiftId);
     const cashMovements = facts.cashMovements;
-    const settings = await loadPosShiftSettings(tx);
     const summary = computeShiftSummary({
       openingFloatMinor: shift.openingFloatMinor,
       countedCashMinor: input.countedCashMinor,
@@ -581,7 +572,6 @@ export async function closeShift(
       crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
       cashBackRefundMinor: facts.cashBackRefundMinor,
       cashMovements,
-      varianceAlertMinor: settings.varianceAlertMinor,
     });
 
     const result = await tx.batch([
@@ -677,8 +667,6 @@ export async function closeBusinessDay(
         summary: shift.summary!,
       })),
     );
-    const settings = await loadPosShiftSettings(tx);
-    summary.varianceAlertMinor = settings.varianceAlertMinor;
     const openOrders = await listOpenOrdersForBranch(tx, branch);
     summary.openOrderCount = openOrders.openTotal;
     summary.unpaidOrderCount = openOrders.unpaidTotal;
@@ -718,38 +706,7 @@ export async function closeBusinessDay(
       closedAt,
       closedBy,
       summary,
-      emailStatus: null,
-      emailDetail: null,
     };
-  }).then(async (closed) => {
-    let status: DayEmailStatus = 'skipped';
-    let detail = 'Email is not configured';
-    try {
-      const outcome = await sendOwnerDayCloseEmail(closed);
-      status = outcome.status;
-      detail = outcome.detail;
-    } catch (error) {
-      status = 'failed';
-      detail = error instanceof Error ? error.message.slice(0, 200) : 'Send failed';
-    }
-    try {
-      await db.batch([
-        {
-          sql: `UPDATE business_day_closes SET email_status=?, email_detail=? WHERE id=?`,
-          args: [status, detail, closed.id],
-        },
-        auditInsert(ctx, {
-          action: 'business_day.email',
-          entityType: 'business_day',
-          entityId: closed.id,
-          label: closed.branchId,
-          diff: { emailStatus: status },
-        }),
-      ]);
-    } catch {
-      // Close Day already committed. Email bookkeeping must not undo it.
-    }
-    return { ...closed, emailStatus: status, emailDetail: detail };
   });
 }
 
@@ -947,14 +904,13 @@ export async function getXReport(
   const businessDate = qatarBusinessDate(now);
   const generatedAt = now.toISOString();
 
-  const [closedRes, settingsRes, openRes, priorOpenRes] = await db.batch([
+  const [closedRes, openRes, priorOpenRes] = await db.batch([
     {
       sql: `SELECT * FROM cashier_shifts
         WHERE branch_id=? AND business_date=? AND status='closed'
         ORDER BY opened_at ASC, id ASC`,
       args: [branch, businessDate],
     },
-    { sql: POS_SHIFT_SETTINGS_SQL },
     {
       sql: `SELECT * FROM cashier_shifts WHERE branch_id=? AND business_date=? AND status='open' LIMIT 1`,
       args: [branch, businessDate],
@@ -965,7 +921,6 @@ export async function getXReport(
     },
   ], 'read');
   const closedShifts = closedRes.rows.map(rowToShift);
-  const settings = parsePosShiftSettingsRow(settingsRes.rows[0]);
   const openRow = openRes.rows[0];
   const priorOpenRow = priorOpenRes.rows[0];
   const priorOpenShift = priorOpenRow ? rowToShift(priorOpenRow) : null;
@@ -986,7 +941,6 @@ export async function getXReport(
       crossShiftCashRefundMinor: facts.crossShiftCashRefundMinor,
       cashBackRefundMinor: facts.cashBackRefundMinor,
       cashMovements,
-      varianceAlertMinor: settings.varianceAlertMinor,
     });
     liveShift = { ...open, summary };
   }
@@ -1017,7 +971,6 @@ export async function getXReport(
   ];
 
   const daySummary = computeDaySummary(dayShifts.filter((shift) => shift.summary));
-  daySummary.varianceAlertMinor = settings.varianceAlertMinor;
   return {
     branchId: branch,
     businessDate,
