@@ -34,6 +34,46 @@ export function formatQatarDateTime(at: Date | string | number) {
   return `${day}-${month}-${year} ${hour}:${minute} ${dayPeriod}`;
 }
 
+export type OrderArrivalLang = 'en' | 'ar';
+export type OrderArrivalStyle = 'list' | 'detail';
+
+function qatarArrivalParts(at: Date | string | number, lang: OrderArrivalLang) {
+  const parts = new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en-GB', {
+    timeZone: ZONE,
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hourCycle: 'h12',
+    numberingSystem: 'latn',
+  }).formatToParts(new Date(at));
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  const clock = lang === 'en' ? qatarParts(at) : null;
+  return {
+    day: pick('day'),
+    month: pick('month').replace(/\.$/, ''),
+    hour: clock?.hour ?? pick('hour'),
+    minute: clock?.minute ?? pick('minute'),
+    dayPeriod: clock?.dayPeriod ?? pick('dayPeriod'),
+  };
+}
+
+/** Compact Live orders arrival stamp in Qatar. List today is clock only. */
+export function formatOrderArrival(
+  at: Date | string | number,
+  now: Date | string | number,
+  lang: OrderArrivalLang,
+  style: OrderArrivalStyle,
+) {
+  const sameDay = qatarDateTimeParts(at).date === qatarDateTimeParts(now).date;
+  const { day, month, hour, minute, dayPeriod } = qatarArrivalParts(at, lang);
+  const time = `${hour}:${minute} ${dayPeriod}`;
+  if (!sameDay) return lang === 'ar' ? `${day} ${month}، ${time}` : `${day} ${month}, ${time}`;
+  if (style === 'list') return time;
+  return lang === 'ar' ? `اليوم، ${time}` : `Today, ${time}`;
+}
+
 function pad(value: number) {
   return String(value).padStart(2, '0');
 }

@@ -14,7 +14,7 @@ import { StatusBadge } from './StatusBadge';
 import { closeLiveDetailAfterCollect, closeLiveDetailOnRefresh } from '@/ordering/live-detail-close';
 import { allowedTransitions, staffStatus, staffLabels, terminalStatuses, type OrderStatus } from '@/ordering/status';
 import { formatSplitShares, isCardLast4, isCounterPaymentMethod, parseCashReceivedMajor, parseSplitPortionMajor, sanitizeCardLast4Input, sanitizeCashMajorInput, splitCashReceivedParses, tendersForMode, type CashReceivedParse, type CounterPaymentMethod, type SplitPortionKind, type SplitPortionParse, type SplitShareLabels, type SplitTenderInput, type TenderLine } from '@/ordering/counter-tender';
-import { formatQatarDateTime } from '@/lib/datetime';
+import { formatOrderArrival, formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { nationalPhone } from '@/ordering/checkout/validation';
@@ -790,6 +790,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
             }</span>{data.tenders.length>0&&<small>{data.tenders.map(tenderLabel).join(' · ')}</small>}</dd></div>
             {data.createdBy && <div><dt>{text('Created by', 'أنشأه')}</dt><dd>{data.createdBy}</dd></div>}
             {data.orderSurface !== 'staff' && (data.customer.colour || data.customer.brand || data.customer.car) && <div className="ops-fact-vehicle"><dt>{text('Vehicle', 'السيارة')}</dt><dd><span className="ops-detail-car"><CarBrandLogo brand={findCarBrand(data.brandId??'')}/><span>{[data.customer.colour,carBrandName(data.brandId??'',lang)||data.customer.brand,data.customer.car].filter(Boolean).join(' ')}</span></span></dd></div>}
+            {now > 0 && <div><dt>{text('Arrived at', 'وصل في')}</dt><dd className="ops-order-arrival" dir={lang === 'ar' ? undefined : 'ltr'}>{formatOrderArrival(data.createdAt, now, lang, 'detail')}</dd></div>}
             {data.customer.instructions && <div className="ops-fact-wide"><dt>{text('Instructions', 'التعليمات')}</dt><dd>{data.customer.instructions}</dd></div>}
           </dl>
         </section>
