@@ -788,9 +788,9 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
                 : data.paymentMethod === 'pay_at_pickup' ? text('Pay at pickup', 'الدفع عند الاستلام')
                 : text('Unpaid', 'غير مدفوع')
             }</span>{data.tenders.length>0&&<small>{data.tenders.map(tenderLabel).join(' · ')}</small>}</dd></div>
-            {now > 0 && <div><dt>{text('Arrived at', 'وصل في')}</dt><dd className="ops-order-arrival" dir={lang === 'ar' ? undefined : 'ltr'}>{formatOrderArrival(data.createdAt, now, lang, 'detail')}</dd></div>}
             {data.createdBy && <div><dt>{text('Created by', 'أنشأه')}</dt><dd>{data.createdBy}</dd></div>}
             {data.orderSurface !== 'staff' && (data.customer.colour || data.customer.brand || data.customer.car) && <div className="ops-fact-vehicle"><dt>{text('Vehicle', 'السيارة')}</dt><dd><span className="ops-detail-car"><CarBrandLogo brand={findCarBrand(data.brandId??'')}/><span>{[data.customer.colour,carBrandName(data.brandId??'',lang)||data.customer.brand,data.customer.car].filter(Boolean).join(' ')}</span></span></dd></div>}
+            {now > 0 && <div><dt>{text('Arrived at', 'وصل في')}</dt><dd className="ops-order-arrival" dir={lang === 'ar' ? undefined : 'ltr'}>{formatOrderArrival(data.createdAt, now, lang, 'detail')}</dd></div>}
             {data.customer.instructions && <div className="ops-fact-wide"><dt>{text('Instructions', 'التعليمات')}</dt><dd>{data.customer.instructions}</dd></div>}
           </dl>
         </section>

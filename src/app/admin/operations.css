@@ -435,7 +435,7 @@
 .admin-workspace .ops-order-detail-pane h3 { font-size:var(--text-12); text-transform:none; letter-spacing:.1px; color:var(--ink); font-weight:650; margin:0 0 var(--space-8); }
 .admin-workspace .ops-order-detail-pane .kitchen-facts { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-6) var(--space-24); }
 .admin-workspace .ops-order-detail-pane .kitchen-facts>div { display:grid; grid-template-columns:4.75rem minmax(0,1fr); gap:var(--space-6) var(--space-10); align-items:center; min-width:0; padding:0; border:0; }
-.admin-workspace .ops-order-detail-pane .kitchen-facts .ops-fact-vehicle,.admin-workspace .ops-order-detail-pane .kitchen-facts .ops-fact-wide { grid-column:1 / -1; }
+.admin-workspace .ops-order-detail-pane .kitchen-facts .ops-fact-wide { grid-column:1 / -1; }
 .admin-workspace .ops-order-detail-pane .kitchen-facts .ops-fact-vehicle { grid-template-columns:4.75rem minmax(0,1fr); }
 .admin-workspace .ops-order-detail-pane .kitchen-facts .ops-fact-vehicle dt { margin:0; align-self:center; line-height:1.2; }
 .admin-workspace .ops-order-detail-pane .kitchen-facts dt { font-size:var(--text-11); color:var(--admin-c-a39785); margin:0; line-height:1.3; }
