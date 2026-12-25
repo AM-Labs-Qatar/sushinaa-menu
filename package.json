@@ -19,7 +19,7 @@
     "ci:secrets": "tsx scripts/secret-scan.ts",
     "cms:card-photos": "tsx scripts/card-photos.ts",
     "images:manifest": "tsx scripts/static-images.ts",
-    "test": "node --test-concurrency=1 --import tsx --test tests/*.test.ts",
+    "test": "node --test-concurrency=4 --import tsx --test tests/*.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {
