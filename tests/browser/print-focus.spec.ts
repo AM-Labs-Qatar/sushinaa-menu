@@ -7,6 +7,7 @@ import { adminOrdersNav, openAdminNav, punchStaffOrder } from './admin';
 test('auto-print does not take focus from the amount a cashier is typing', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-10-23T15:00:00+03:00'));
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'true');
     window.print = () => {
       window.dispatchEvent(new Event('afterprint'));
     };
@@ -14,12 +15,17 @@ test('auto-print does not take focus from the amount a cashier is typing', async
   const order = await punchStaffOrder(page, baseURL!);
 
   await openAdminNav(page);
-  const ownPrint = page.waitForResponse((r) => r.url().endsWith(`/api/staff/orders/${order.id}/print/done`));
   await adminOrdersNav(page).click();
   await page.getByRole('radio', { name: /Staff POS/ }).click();
   const card = page.locator(`[data-order-id="${order.id}"]`);
   await expect(card).toBeVisible({ timeout: 25000 });
-  await ownPrint;
+  // Staff Punch prints its own order right after placing it, so print/done may already
+  // have fired before this point. Wait on the stored state instead of the response.
+  await expect.poll(async () => {
+    const body = await (await page.request.get('/api/admin/orders?page=1&limit=50&view=active')).json();
+    const row = (body.rows as { id: string; printedAt: string | null }[]).find((r) => r.id === order.id);
+    return Boolean(row?.printedAt);
+  }, { timeout: 25000 }).toBe(true);
   await card.click();
 
   await page.getByRole('button', { name: /^Collect payment/ }).click();

@@ -268,7 +268,6 @@ test('Sadad-paid invoice already refunded voids without attestation', async () =
 
 test('branch staff cannot void: 403', async () => {
   const placed = await place('VOID7');
-  await collectCash(placed.id);
   installStaffCookie(STAFF_TOKEN);
   try {
     const response = await voidIt(placed.id, { reason: 'duplicate' });

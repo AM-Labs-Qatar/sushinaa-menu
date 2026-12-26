@@ -14,7 +14,7 @@ const next: Record<OrderStatus, readonly OrderStatus[]> = {
   accepted: ['preparing', 'cancelled'],
   // completed from preparing = collect payment before / without Mark ready (staff counter).
   preparing: ['ready', 'completed', 'cancelled'],
-  ready: ['completed', 'cancelled'], cancelled: ['refunded'], completed: [], refunded: [],
+  ready: ['completed', 'cancelled'], cancelled: ['refunded'], completed: ['refunded'], refunded: [],
 };
 export function isTransitionEdge(from: OrderStatus, to: OrderStatus) {
   return next[from].includes(to);

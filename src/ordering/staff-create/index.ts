@@ -48,7 +48,9 @@ export async function createStaffOrder(
   if (couponCode) {
     const { previewCoupon } = await import('@/ordering/coupons/repository');
     try {
-      const preview = await previewCoupon(couponCode, subtotalMinor, now);
+      const preview = await previewCoupon(couponCode, {
+        subtotalMinor, branchId: branch.slug, channel: 'pos', customerPhone: input.phone || null,
+      }, now);
       coupon = preview.snapshot;
       totalMinor = preview.totalMinor;
     } catch (error) {

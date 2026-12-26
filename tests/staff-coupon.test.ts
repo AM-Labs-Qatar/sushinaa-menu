@@ -112,10 +112,11 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function punch(plate: string, couponCode = '', key = randomUUID().replace(/-/g, '')) {
+async function punch(plate: string, couponCode = '', key = randomUUID().replace(/-/g, ''), phone = '') {
   const response = await createRoute.POST(post('http://localhost/api/admin/orders', {
     branchId: 'down-town',
     plate,
+    phone,
     instructions: '',
     couponCode,
     idempotencyKey: key,
@@ -202,4 +203,23 @@ test('same idempotency key and coupon replays the original order; a different co
   const changed = await punch('Q10007', 'IDEMP10', key);
   assert.equal(changed.response.status, 409);
   assert.equal(changed.body.code, 'CONFLICT');
+});
+
+test('staff punch accepts a multi-use POS code twice and honours one use per phone', async () => {
+  await coupons.createCoupon({
+    code: 'POSMANY', kind: 'amount', value: 100, expiresAt: '2027-12-01T00:00:00.000Z', usageMode: 'multi', channels: 'pos', onePerCustomer: true,
+  });
+  const first = await punch('Q10008', 'POSMANY', randomUUID().replace(/-/g, ''), '55551234');
+  assert.equal(first.response.status, 201, JSON.stringify(first.body));
+  const again = await punch('Q10009', 'POSMANY', randomUUID().replace(/-/g, ''), '55551234');
+  assert.equal(again.response.status, 409);
+  assert.equal(again.body.code, 'ALREADY_USED_BY_CUSTOMER');
+  const other = await punch('Q10010', 'POSMANY', randomUUID().replace(/-/g, ''), '66661234');
+  assert.equal(other.response.status, 201, JSON.stringify(other.body));
+  const online = await coupons.createCoupon({
+    code: 'WEBONLY', kind: 'amount', value: 100, expiresAt: '2027-12-01T00:00:00.000Z', usageMode: 'multi', channels: 'online',
+  });
+  const blocked = await punch('Q10011', online.code);
+  assert.equal(blocked.response.status, 409);
+  assert.equal(blocked.body.code, 'CHANNEL_NOT_ELIGIBLE');
 });

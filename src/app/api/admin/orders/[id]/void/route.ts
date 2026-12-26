@@ -7,9 +7,11 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const staff = await requireStaff(request, 'orders');
-    const ctx = auditContext(request, staff.username);
+    const ctx = auditContext(request, staff.cashier ?? staff.username);
     if (!await rateAllowed('staff', ctx.ip)) throw new OrderError('RATE_LIMIT',429);
-    await voidOrder(staff.branchScope, orderId.parse((await params).id), voidOrderBody.parse(await jsonBody(request)), ctx, staff.role);
+    const raw = await jsonBody(request) as Record<string, unknown>;
+    const { approvalToken, ...rest } = raw;
+    await voidOrder(staff.branchScope, orderId.parse((await params).id), voidOrderBody.parse(rest), ctx, staff.role, typeof approvalToken === 'string' ? approvalToken : undefined, staff.username);
     return reply({ ok: true });
   } catch (error) { return failure(error); }
 }

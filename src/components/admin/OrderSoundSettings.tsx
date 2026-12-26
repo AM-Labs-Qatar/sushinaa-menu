@@ -85,7 +85,7 @@ export function OrderSoundSettings({ settings, muted, onChange, onPreview }: Pro
 
   const percent = new Intl.NumberFormat(lang, { style: 'percent' }).format(settings.volume / 100);
   return <span className="ops-sound-settings">
-    <button ref={buttonRef} type="button" className="ops-quiet-button" aria-expanded={open} aria-controls={PANEL}
+    <button ref={buttonRef} type="button" className="ops-quiet-button ops-icon-btn" aria-expanded={open} aria-controls={PANEL}
       aria-label={text('Sound settings', 'إعدادات الصوت')} title={text('Sound settings', 'إعدادات الصوت')} onClick={() => setOpen((v) => !v)}>
       <OpsIcon name="settings" size={16}/>
     </button>

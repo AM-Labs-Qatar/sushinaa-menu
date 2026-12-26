@@ -17,6 +17,7 @@ import {
   applyEdits, cancelReasonFor, discountFrom, editableStatuses, linesFromSnapshot, parseEditBody,
   type EditBody, type ResolvedEdit, type WorkingLine,
 } from './edits';
+import { couponFromSnapshot, type CouponOffer } from './coupons/discount';
 import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
 
 const editableSql = statusInSql(editableStatuses);
@@ -73,17 +74,21 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   if (!row) throw new OrderError('NOT_FOUND', 404);
   const status = String(row.status);
   if (!editableStatuses.includes(status as typeof editableStatuses[number])) throw new OrderError('NOT_EDITABLE', 409);
-  const snapshot = JSON.parse(String(row.snapshot)) as { lines?: Parameters<typeof linesFromSnapshot>[0] };
+  const snapshot = JSON.parse(String(row.snapshot)) as {
+    lines?: Parameters<typeof linesFromSnapshot>[0];
+    coupon?: { code?: unknown; kind?: unknown; value?: unknown; discountMinor?: unknown; maxDiscountMinor?: unknown };
+  };
+  const coupon = await couponOfferForEdit(snapshot.coupon);
   const base = linesFromSnapshot(snapshot.lines ?? []);
   const prior = await storedEdits(id);
-  const current = applyEdits(base, prior);
+  const current = applyEdits(base, prior, coupon);
   // Project first so additive edits that only expand free/waived value can be
   // gated by comparing totals. Nothing is written until approval passes.
   let resolved: ResolvedEdit;
   let projected: ReturnType<typeof applyEdits>;
   try {
     resolved = await resolveEdit(body, current.lines);
-    projected = applyEdits(base, [...prior, resolved]);
+    projected = applyEdits(base, [...prior, resolved], coupon);
   } catch (error) {
     if (error instanceof OrderError) throw error;
     if (error instanceof Error && (error.message === 'BELOW_ZERO' || error.message === 'UNKNOWN_LINE')) throw new OrderError(error.message, 409);
@@ -121,12 +126,25 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
   const editId = randomUUID();
   const note = body.note ? body.note : null;
   const adjustment = row.paid_at && before > after ? before - after : 0;
+  const undiscounted = applyEdits(base, [...prior, resolved]).totalMinor;
+  const nextSnapshot = coupon && snapshot.coupon
+    ? {
+      ...snapshot,
+      coupon: {
+        ...snapshot.coupon,
+        kind: coupon.kind,
+        value: coupon.value,
+        discountMinor: Math.max(0, undiscounted - after),
+        ...(coupon.maxDiscountMinor != null ? { maxDiscountMinor: coupon.maxDiscountMinor } : {}),
+      },
+    }
+    : snapshot;
   const result = await db.batch([
     {
-      sql: `UPDATE orders SET total_minor=?, amended_at=?, updated_at=?
+      sql: `UPDATE orders SET total_minor=?, snapshot=?, amended_at=?, updated_at=?
         WHERE id=? AND ${branch.sql} AND ${editableSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED}
         AND total_minor=? AND (paid_at IS NULL OR ?<=total_minor)`,
-      args: [after, at, at, id, ...branch.args, before, after],
+      args: [after, JSON.stringify(nextSnapshot), at, at, id, ...branch.args, before, after],
     },
     {
       sql: `INSERT INTO order_edits (id,order_id,kind,line_id,payload,reason_code,note,actor,before_total_minor,after_total_minor,created_at)
@@ -141,6 +159,12 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
       sql: `INSERT INTO order_adjustments (id,order_id,edit_id,amount_minor,created_at,settled_at)
         SELECT ?,?,?,?,?,NULL WHERE changes()=1 AND ?>0`,
       args: [randomUUID(), id, editId, adjustment, at, adjustment],
+    },
+    {
+      sql: `UPDATE coupon_redemptions SET discount_minor=?, order_total_minor=?, updated_at=?
+        WHERE order_id=? AND state IN ('held','redeemed')
+          AND EXISTS (SELECT 1 FROM order_edits WHERE id=?)`,
+      args: [Math.max(0, undiscounted - after), after, at, id, editId],
     },
   ], 'write');
   if (result[0].rowsAffected !== 1) {
@@ -162,6 +186,23 @@ export async function applyOrderEdit(scope: BranchScope, id: string, raw: unknow
     await transitionOrder(scope, id, { expected: status as OrderStatus, to: 'cancelled', reason: cancelReasonFor[body.reasonCode] }, ctx, now, 'admin');
   }
   return { totalMinor: after, lines: projected.lines, discounts: projected.discounts, cancelled };
+}
+
+async function couponOfferForEdit(raw: { code?: unknown; kind?: unknown; value?: unknown } | undefined): Promise<CouponOffer | null> {
+  const fromSnap = couponFromSnapshot(raw);
+  if (fromSnap) return fromSnap;
+  // Legacy snapshots written before kind/value were captured still carry code only.
+  if (typeof raw?.code !== 'string' || raw.kind != null || raw.value != null) return null;
+  const row = (await db.execute({
+    sql: 'SELECT kind, value, max_discount_minor FROM coupons WHERE code=?',
+    args: [raw.code],
+  })).rows[0];
+  if (!row) return null;
+  return couponFromSnapshot({
+    kind: row.kind,
+    value: Number(row.value),
+    maxDiscountMinor: row.max_discount_minor == null ? null : Number(row.max_discount_minor),
+  });
 }
 
 /** Mark a cash-back adjustment settled (waiter returned cash). */

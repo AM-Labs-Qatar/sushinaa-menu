@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { disableCoupon, releaseHeldCoupon } from '@/ordering/coupons/repository';
+import { couponRuleFields, couponRules } from '@/ordering/coupons/input';
+import { disableCoupon, editCoupon, releaseHeldCoupon, setCouponPaused } from '@/ordering/coupons/repository';
 import { CouponError } from '@/ordering/coupons/types';
 import { OrderError, failure, jsonBody, reply, requireStaff } from '@/ordering/http';
 
@@ -7,7 +8,9 @@ export const dynamic = 'force-dynamic';
 
 const disableBody = z.object({}).strict();
 const releaseBody = z.object({ action: z.literal('release') }).strict();
-const postBody = z.union([releaseBody, disableBody]);
+const pauseBody = z.object({ action: z.enum(['pause', 'resume']) }).strict();
+const editBody = z.object({ action: z.literal('edit'), ...couponRuleFields }).strict();
+const postBody = z.union([releaseBody, pauseBody, editBody, disableBody]);
 
 function asHttp(error: unknown) {
   if (error instanceof CouponError) {
@@ -22,7 +25,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await requireStaff(request, 'users');
     const body = postBody.parse(await jsonBody(request));
     const id = (await params).id;
-    if ('action' in body) return reply(await releaseHeldCoupon(id));
-    return reply(await disableCoupon(id));
+    if (!('action' in body)) return reply(await disableCoupon(id));
+    if (body.action === 'release') return reply(await releaseHeldCoupon(id));
+    if (body.action === 'edit') return reply(await editCoupon(id, couponRules(body)));
+    return reply(await setCouponPaused(id, body.action === 'pause'));
   } catch (error) { return asHttp(error); }
 }

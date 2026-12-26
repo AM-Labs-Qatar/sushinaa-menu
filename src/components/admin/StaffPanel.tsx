@@ -31,6 +31,8 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
   const [editBranches, setEditBranches] = useState<BranchId[]>([defaultBranch]);
   const [resetting, setResetting] = useState<string | null>(null);
   const [nextPassword, setNextPassword] = useState('');
+  const [pinning, setPinning] = useState<string | null>(null);
+  const [nextPin, setNextPin] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function load() {
@@ -141,6 +143,7 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
           : text('Could not update staff.', 'تعذّر تحديث الموظفين.');
   const editingRow = rows.find((row) => row.id === editing) ?? null;
   const resettingRow = rows.find((row) => row.id === resetting) ?? null;
+  const pinningRow = rows.find((row) => row.id === pinning) ?? null;
 
   const closeLabel = text('Close', 'إغلاق');
   const branchFieldset = (selected: BranchId[], onToggle: (slug: BranchId, on: boolean) => void) => (
@@ -196,6 +199,9 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
                 <button type="button" disabled={busy} onClick={() => { setError(''); setEditing(null); setResetting(row.id); setNextPassword(''); }}>
                   {text('Reset password', 'إعادة تعيين كلمة المرور')}
                 </button>
+                <button type="button" disabled={busy} onClick={() => { setError(''); setEditing(null); setResetting(null); setPinning(row.id); setNextPin(''); }}>
+                  {text('Set cashier PIN', 'تعيين رمز أمين الصندوق')}
+                </button>
               </td>
             </tr>
           ))}
@@ -243,6 +249,25 @@ export function StaffPanel({ menu, creating, onCreating }: { menu: MenuData; cre
           void change(resettingRow.id, { password: passwordValue }).then((ok) => { if (!ok) return; setResetting(null); setNextPassword(''); });
         }}>
           <label>{text('New password', 'كلمة المرور الجديدة')}<input name="password" type="password" aria-label={text('New password', 'كلمة المرور الجديدة')} minLength={8} autoComplete="new-password" value={nextPassword} onChange={(event) => setNextPassword(event.target.value)} required /></label>
+        </UserDialog>
+      )}
+      {pinningRow && (
+        <UserDialog title={text('Set cashier PIN', 'تعيين رمز أمين الصندوق')} closeLabel={closeLabel} busy={busy} submitLabel={text('Save', 'حفظ')} error={error ? message : ''} onClose={() => { setError(''); setPinning(null); setNextPin(''); }} onSubmit={(event) => {
+          event.preventDefault();
+          if (!/^[0-9]{4}$/.test(nextPin) || busy) return;
+          setBusy(true);
+          void fetch(`/api/admin/staff/${pinningRow.id}/pin`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: nextPin }),
+          }).then(async (response) => {
+            if (!response.ok) { setError('save'); return; }
+            notify({ tone: 'ok', text: text('Cashier PIN saved', 'تم حفظ رمز أمين الصندوق') });
+            setPinning(null);
+            setNextPin('');
+          }).catch(() => setError('save')).finally(() => setBusy(false));
+        }}>
+          <label>{text('4-digit cashier PIN', 'رمز أمين الصندوق من ٤ أرقام')}<input name="pin" type="password" inputMode="numeric" aria-label={text('4-digit cashier PIN', 'رمز أمين الصندوق من ٤ أرقام')} maxLength={4} autoComplete="off" value={nextPin} onChange={(event) => setNextPin(event.target.value.replace(/\D/g, '').slice(0, 4))} required /></label>
         </UserDialog>
       )}
     </section>

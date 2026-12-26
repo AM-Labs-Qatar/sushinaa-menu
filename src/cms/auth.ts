@@ -19,6 +19,7 @@ export type StaffPrincipal = {
   role: Role;
   branchScope: BranchScope;
   allowedBranches: readonly BranchId[];
+  cashier?: string;
 };
 export type LoginResult = {
   needsBranch: boolean;
@@ -98,7 +99,7 @@ export async function staffFromToken(token: string | undefined): Promise<StaffPr
   await initDb();
   const row = (
     await db.execute({
-      sql: `SELECT u.id, u.username, u.role, s.active_branch_id
+      sql: `SELECT u.id, u.username, u.role, s.active_branch_id, s.active_cashier
         FROM staff_sessions s
         JOIN staff_users u ON u.id = s.user_id AND u.auth_version = s.auth_version
         WHERE s.token_hash=? AND s.expires>? AND u.disabled_at IS NULL`,
@@ -116,6 +117,7 @@ export async function staffFromToken(token: string | undefined): Promise<StaffPr
     role,
     allowedBranches: allowed,
     branchScope: scopeFromActive(role, active, allowed),
+    cashier: typeof row.active_cashier === 'string' && row.active_cashier ? row.active_cashier : String(row.username),
   };
 }
 

@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { currentStaff } from '@/cms/auth';
 import { generateCode } from '@/ordering/coupons/code';
 import { createCoupon, listCoupons } from '@/ordering/coupons/repository';
-import { CouponError, type CouponKind } from '@/ordering/coupons/types';
+import { couponRuleFields, couponRules, storedValue, when } from '@/ordering/coupons/input';
+import { CouponError } from '@/ordering/coupons/types';
 import { OrderError, failure, jsonBody, reply, requireStaff, writeAccess } from '@/ordering/http';
 import { checkSupervisorApproval, consumeSupervisorApproval } from '@/ordering/supervisor-approval';
 
@@ -13,21 +14,11 @@ const createBody = z.object({
   code: z.string().trim().min(1).max(32),
   kind: z.enum(['percent', 'amount']),
   value: z.string().trim().min(1).max(12),
-  expiresAt: z.string().trim().min(1).max(40),
+  usageMode: z.enum(['single', 'multi']).optional(),
+  startsAt: when.nullable().optional(),
+  ...couponRuleFields,
 }).strict();
 const postBody = z.union([generateBody, createBody]);
-
-function storedValue(kind: CouponKind, raw: string): number {
-  if (kind === 'percent') {
-    if (!/^\d{1,2}$/.test(raw)) throw new CouponError('INVALID_VALUE');
-    return Number(raw);
-  }
-  const match = /^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(raw);
-  if (!match) throw new CouponError('INVALID_VALUE');
-  const minor = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-  if (!Number.isSafeInteger(minor) || minor < 1) throw new CouponError('INVALID_VALUE');
-  return minor;
-}
 
 function asHttp(error: unknown) {
   if (error instanceof CouponError) {
@@ -50,12 +41,15 @@ export async function POST(request: Request) {
     const body = postBody.parse(await jsonBody(request));
     const generating = 'generate' in body;
     await couponAuthor(request, generating);
-    if (generating) return reply({ code: generateCode() });
+    if ('generate' in body) return reply({ code: generateCode() });
     return reply(await createCoupon({
-      code: (body as { code: string }).code,
-      kind: (body as { kind: CouponKind }).kind,
-      value: storedValue((body as { kind: CouponKind }).kind, (body as { value: string }).value),
-      expiresAt: (body as { expiresAt: string }).expiresAt,
+      code: body.code,
+      kind: body.kind,
+      value: storedValue(body.kind, body.value),
+      usageMode: body.usageMode,
+      startsAt: body.startsAt ?? null,
+      ...couponRules(body),
+      expiresAt: body.expiresAt ?? null,
     }), 201);
   } catch (error) { return asHttp(error); }
 }

@@ -9,11 +9,14 @@ import { branchStatus,qatarClock } from '@/branches/hours';
 import { formatMinor } from '@/lib/money';
 import type { Role } from '@/cms/permissions';
 import { OpsIcon,useAdminClock,useOperations } from './OperationsUI';
+import { DashboardExpand } from './DashboardExpand';
+import type { ExpandView } from '@/ordering/operations-contracts';
 
 export type OrderIntent={status?:string;unprinted?:boolean;orderId?:string;view?:'active'|'history'|'voided'};
 export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{menu:MenuData;onEdit:(dish:CmsDish)=>void;onMenu:()=>void;onOrders:(intent?:OrderIntent,branch?:string)=>void;onBranches:()=>void;branch:string;role:Role}){
   const {lang}=useLocale();const ar=lang==='ar';const text=(en:string,arabic:string)=>ar?arabic:en;
   const [period,setPeriod]=useState('7d'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[chart,setChart]=useState<'orders'|'sales'>('orders');
+  const [expand,setExpand]=useState<ExpandView|null>(null);
   const {data,failed,valid,refresh}=useOperations(branch,period,from,to);const now=useAdminClock();
   const branches=configuredBranches(menu.branches).filter(b=>!branch||b.slug===branch);
   const num=(v:number)=>new Intl.NumberFormat(lang).format(v);const money=(v:number)=>formatMinor(v,lang);
@@ -49,7 +52,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
           {label:text('Average order','متوسط الطلب'),value:metrics?money(metrics.averageMinor):'—',icon:'menu' as const,note:text('Paid','مدفوعة')}].map(metric=><article className="ops-metric" key={metric.label}><div><span>{metric.label}</span><OpsIcon name={metric.icon}/></div><strong>{metric.value}</strong><small>{metric.note}</small></article>)}
       </div>
       <div className="ops-insight-grid ops-performance-grid">
-        <section className="ops-panel ops-trend-panel"><header><div><h2>{text('Orders over time','الطلبات مع الوقت')}</h2><small>{data?`${data.range.from} to ${data.range.to}`:text('Loading…','جارٍ التحميل…')}</small></div><div className="ops-segment" aria-label={text('Chart measure','مقياس الرسم')}><button type="button" aria-pressed={chart==='orders'} aria-label={text('Chart: order count','عدد في الرسم')} onClick={()=>setChart('orders')}>{text('Orders','الطلبات')}</button><button type="button" aria-pressed={chart==='sales'} aria-label={text('Chart: sales','المبيعات في الرسم')} onClick={()=>setChart('sales')}>{text('Sales','المبيعات')}</button></div></header>
+        <section className="ops-panel ops-trend-panel"><header><div><h2>{text('Orders over time','الطلبات مع الوقت')}</h2><small>{data?`${data.range.from} ${text('to','إلى')} ${data.range.to}`:text('Loading…','جارٍ التحميل…')}</small></div><div className="ops-expand-head-actions"><button type="button" className="ops-link" onClick={()=>setExpand('ledger')}>{text('Expand','توسيع')}</button><div className="ops-segment" aria-label={text('Chart measure','مقياس الرسم')}><button type="button" aria-pressed={chart==='orders'} aria-label={text('Chart: order count','عدد في الرسم')} onClick={()=>setChart('orders')}>{text('Orders','الطلبات')}</button><button type="button" aria-pressed={chart==='sales'} aria-label={text('Chart: sales','المبيعات في الرسم')} onClick={()=>setChart('sales')}>{text('Sales','المبيعات')}</button></div></div></header>
           <div className="ops-chart" role="group" aria-label={text('Orders over time','الطلبات مع مرور الوقت')}>
             {(data?.series??Array.from({length:12},(_,i)=>({key:String(i),orders:0,salesMinor:0}))).map((point,i)=>{
               const value=chart==='orders'?point.orders:point.salesMinor;const label=!data?'':data.hourly?`${point.key}:00`:new Date(`${point.key}T12:00:00+03:00`).toLocaleDateString(lang,{day:'numeric',month:'short',timeZone:'Asia/Qatar'});
@@ -59,7 +62,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
           </div>
           {metrics?.orders===0&&<p className="ops-chart-empty">{text('No orders in this period.','لا توجد طلبات في هذه الفترة.')}</p>}
         </section>
-        <section className="ops-panel ops-branch-sales-panel"><header><h2>{text('Sales by branch','المبيعات حسب الفرع')}</h2></header>
+        <section className="ops-panel ops-branch-sales-panel"><header><h2>{text('Sales by branch','المبيعات حسب الفرع')}</h2><button type="button" className="ops-link" onClick={()=>setExpand('branches')}>{text('View all','عرض الكل')}</button></header>
           {(()=>{
             const rows=branches.map(b=>({slug:b.slug,name:ar?b.nameAr:b.name,sales:data?.branches.find(row=>row.id===b.slug)?.salesMinor??0,orders:data?.branches.find(row=>row.id===b.slug)?.orders??0}));
             const peak=Math.max(1,...rows.map(r=>r.sales));
@@ -70,7 +73,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
     </section>
 
     <section className="ops-layer" aria-labelledby="ops-layer-service">
-      <div className="ops-section-heading"><h2 id="ops-layer-service">{text('Service times','أوقات الخدمة')}</h2>{metrics!=null&&<small className="ops-layer-note">{num(metrics.cancelled)} {text('cancelled','ملغاة')}</small>}</div>
+      <div className="ops-section-heading"><h2 id="ops-layer-service">{text('Service times','أوقات الخدمة')}</h2><div className="ops-expand-head-actions">{metrics!=null&&<small className="ops-layer-note">{num(metrics.cancelled)} {text('cancelled','ملغاة')}</small>}<button type="button" className="ops-link" onClick={()=>setExpand('service')}>{text('Expand','توسيع')}</button></div></div>
       <div className="ops-metrics ops-sla-metrics">
         {[{label:text('Accept','القبول'),value:mins(metrics?.acceptMinutes),tone:'received',note:text('Placed → accepted','من الطلب إلى القبول')},
           {label:text('Prep','التحضير'),value:mins(metrics?.prepMinutes),tone:'preparing',note:text('Accepted → ready','من القبول إلى الجاهزية')},
@@ -85,12 +88,13 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
             <span className={`ops-branch-marker${state.open?' is-open':''}`}><OpsIcon name="branches"/></span><span className="ops-branch-name"><strong>{ar?b.nameAr:b.name}</strong><small><span className={state.open?'ops-open-dot':'ops-closed-dot'}/>{state.label}</small></span><span className="ops-branch-numbers"><strong>{num(figures?.active??0)} <small>{text('active','نشط')}</small></strong><span>{data?money(figures?.salesMinor??0):'—'}</span></span><OpsIcon name="arrow" size={16}/>
           </button>;})}</div>
         </section>
-        <section className="ops-panel ops-popular-panel"><header><h2>{text('Top items','الأصناف الأكثر طلباً')}</h2></header>
+        <section className="ops-panel ops-popular-panel"><header><h2>{text('Top items','الأصناف الأكثر طلباً')}</h2><button type="button" className="ops-link" onClick={()=>setExpand('menu')}>{text('View all','عرض الكل')}</button></header>
           {data?.popular.length?data.popular.map((item,i)=>{const dish=menu.dishes.find(d=>d.id===item.dishId);return <div className="ops-popular-row" key={item.dishId}><span className="ops-rank">{i+1}</span>{dish?.image&&<Image src={dish.image} alt="" width={40} height={40} className="ops-food-thumb" unoptimized/>}<div><strong>{ar?item.nameAr||item.name:item.name}</strong><span className="ops-popular-track"><span style={{width:`${item.quantity/data.popular[0].quantity*100}%`}}/></span></div><strong>{num(item.quantity)}</strong></div>}):<div className="ops-empty-panel"><OpsIcon name="menu" size={24}/><p>{text('Top items will appear here.','ستظهر الأصناف الأكثر طلباً هنا.')}</p></div>}
         </section>
       </div>
     </section>
 
     {role==='admin'&&<section className="ops-panel ops-menu-health" aria-label={text('Menu','القائمة')}><div><h2>{num(activeItems.length)} <span>{text('items available','صنف متاح')}</span></h2><p>{unavailable.length?`${num(unavailable.length)} ${text('unavailable.','غير متوفرة.')}`:text('All visible items are available.','كل الأصناف الظاهرة متوفرة.')}</p></div><div className="ops-menu-health-actions">{unavailable.slice(0,2).map(d=><button key={d.id} onClick={()=>onEdit(d)}>{ar?d.nameAr||d.name:d.name}<OpsIcon name="arrow" size={15}/></button>)}<button className="primary" onClick={onMenu}>{text('Manage menu','إدارة القائمة')}<OpsIcon name="arrow" size={16}/></button></div></section>}
+    {expand&&<DashboardExpand view={expand} menu={menu} branch={branch} period={period} from={from} to={to} onClose={()=>setExpand(null)}/>}
   </div>;
 }

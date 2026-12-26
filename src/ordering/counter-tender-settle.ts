@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/cms/db";
 import type { DbRow, SqlStatement } from "@/cms/sql";
 import { markAttemptPaidStatement } from "./payment-attempt";
-import { redeemHeldCouponStatement } from "./coupons/repository";
+import { redeemHeldCouponStatements } from "./coupons/repository";
 import {
   COUNTER_PENDING,
   isStoredTenderKind,
@@ -30,7 +30,7 @@ export function counterTenderSettlementStatements(
     { sql: "INSERT OR IGNORE INTO order_outbox (id,order_id,event,created_at) SELECT ?,?,'order.paid',? WHERE changes()=1", args: [randomUUID(), orderId, at] },
     { sql: "INSERT OR IGNORE INTO order_events (id,order_id,provider_event,type,created_at) SELECT ?,?,?,?,? WHERE changes()=1", args: [randomUUID(), orderId, `counter:${orderId}`, "counter.paid", at] },
     markAttemptPaidStatement(orderId, at),
-    redeemHeldCouponStatement(orderId, at),
+    ...redeemHeldCouponStatements(orderId, at),
   ];
 }
 

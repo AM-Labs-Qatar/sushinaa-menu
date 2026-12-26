@@ -48,7 +48,7 @@ async function savePdf(page: Page, name: string) {
   execFileSync('pdftoppm', ['-png', '-r', '144', '-singlefile', file, `${shots}/${name}`]);
 }
 
-test('auto-print is on by default and calls window.print twice per order (kitchen + packing)', async ({ page, baseURL }) => {
+test('auto-print is off on a fresh browser and, once turned on, calls window.print twice per order (kitchen + packing)', async ({ page, baseURL }) => {
   await page.context().addInitScript(() => {
     window.print = () => {
       const root = window.top as Window & { __prints?: number; __printed?: string[] };
@@ -65,9 +65,14 @@ test('auto-print is on by default and calls window.print twice per order (kitche
   await page.goto('/admin');
   await openAdminNav(page);
   await adminOrdersNav(page).click();
-  await expect(page.getByRole('button', { name: 'Auto-print on this device' })).toHaveAttribute('aria-pressed', 'true');
+  const toggle = page.getByRole('button', { name: 'Auto-print on this device' });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   const card = page.locator(`[data-order-id="${id}"]`);
   await expect(card).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => (window as Window & { __prints?: number }).__prints ?? 0)).toBe(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Order branch').selectOption('down-town');
   await expect(card).toBeVisible();
   const times = () => page.evaluate((orderId) => {
@@ -83,7 +88,7 @@ test('auto-print is on by default and calls window.print twice per order (kitche
   }, id);
   expect(htmls.some((html) => html.includes('Copy 1') && html.includes('Kitchen'))).toBeTruthy();
   expect(htmls.some((html) => html.includes('Copy 2') && html.includes('Packing'))).toBeTruthy();
-  await page.screenshot({ path: `${shots}/orders-auto-print-default-on.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/orders-auto-print-turned-on.png`, fullPage: true });
 });
 
 test('staff screen and branch orders in Arabic', async ({ page, baseURL }) => {
@@ -122,8 +127,9 @@ async function openTicket(context: BrowserContext, baseURL: string, id: string) 
   return page;
 }
 
-test('Order history does not auto-print even when the device preference is on', async ({ page, baseURL }) => {
+test('guest tickets auto-print while staff are on Order history', async ({ page, baseURL }) => {
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'true');
     window.print = () => {
       const root = window.top as Window & { __printed?: string[] };
       root.__printed = root.__printed ?? [];
@@ -135,24 +141,24 @@ test('Order history does not auto-print even when the device preference is on', 
     dishId: 'shrimp-kunafa', selection: {}, quantity: 1, note: '', expectedUnitMinor: 3500,
   }]);
   await signIn(page, baseURL!);
-  // Admin lands on Dashboard with Orders mounted but inactive — must not claim/print there.
   await page.goto('/admin');
   await openAdminNav(page);
   await page.getByRole('button', { name: 'Order history', exact: true }).click();
-  await page.getByRole('radio', { name: /^Collected/ }).click();
-  await page.getByLabel('Search orders').fill('0000');
-  await page.getByRole('button', { name: 'Next' }).click({ timeout: 2000 }).catch(() => undefined);
+  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-print on this device' })).toHaveCount(0);
   const times = () => page.evaluate((orderId) => {
     const root = window as Window & { __printed?: string[] };
     return (root.__printed ?? []).filter((value) => value.includes(orderId)).length;
   }, id);
-  await expect.poll(times, { timeout: 8000 }).toBe(0);
+  await expect.poll(times, { timeout: 20000 }).toBe(2);
+  await page.waitForTimeout(1000);
+  expect(await times()).toBe(2);
 });
 
 test('auto-print retries an order whose claim request failed on the network', async ({ page, baseURL }) => {
   let failed = false;
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'true');
     window.print = () => {
       const root = window.top as Window & { __printed?: string[] };
       root.__printed = root.__printed ?? [];
@@ -185,6 +191,7 @@ test('auto-print retries an order whose claim request failed on the network', as
 
 test('auto-print queue continues when afterprint never fires', async ({ page, baseURL }) => {
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'true');
     window.print = () => {
       const root = window.top as Window & { __printed?: string[] };
       root.__printed = root.__printed ?? [];
@@ -277,6 +284,7 @@ test('admin can change a user\'s role and branch and reset a password from Setti
 
 test('reopening the orders screen does not auto-print orders paid more than 2 hours ago', async ({ page, baseURL }) => {
   await page.context().addInitScript(() => {
+    localStorage.setItem('sushinaa-auto-print', 'true');
     window.print = () => {
       const root = window.top as Window & { __printed?: string[] };
       root.__printed = root.__printed ?? [];

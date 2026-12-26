@@ -38,7 +38,7 @@ async function countAudit(id:string) {return Number((await db.execute({sql:"SELE
 const rejected = async (promise:Promise<unknown>, code:string) => assert.rejects(promise, (e:unknown) => e instanceof Error && e.message === code);
 
 test('every allowed and forbidden status transition', () => {
-  const permitted = new Set(['placed:accepted','placed:cancelled','paid:accepted','paid:cancelled','accepted:preparing','accepted:cancelled','preparing:ready','preparing:completed','preparing:cancelled','ready:completed','ready:cancelled','cancelled:refunded']);
+  const permitted = new Set(['placed:accepted','placed:cancelled','paid:accepted','paid:cancelled','accepted:preparing','accepted:cancelled','preparing:ready','preparing:completed','preparing:cancelled','ready:completed','ready:cancelled','cancelled:refunded','completed:refunded']);
   for(const from of statuses) for(const to of statuses) {
     assert.equal(canTransition(from,to,'paid'),permitted.has(`${from}:${to}`),`${from}:${to}`);
     assert.equal(canTransition(from,to,null),permitted.has(`${from}:${to}`) && to !== 'refunded');
