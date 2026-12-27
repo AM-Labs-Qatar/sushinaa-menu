@@ -38,7 +38,7 @@ The process must be alive, the menu JSON present, and the SHA the one you mean t
 - Use a plain viewport (`{ width: 390, height: 844 }`), not Playwright's `devices["iPhone …"]`. Touch emulation makes `.slide-hit` clicks time out.
 
 ## Evidence
-Each step gets a PNG plus an ARIA snapshot in the evidence folder. Prove the real user path: the action, the resulting state, and a second read-only view for mutations (reload, `/api/menu`, or the admin list). For money flows, also show the ledger rows and payment log events from the scratch DB. Do not call internal setters or insert DB rows directly. A PR description is not proof of wiring: drive the path. Static checks: `npm run lint`, `npx tsc --noEmit`, `npm run ci:secrets`, `npm run db:check-migrations`, `npm test`.
+Each step gets a PNG plus an ARIA snapshot in the evidence folder. Prove the real user path: the action, the resulting state, and a second read-only view for mutations (reload, `/api/menu`, or the admin list). For money flows, also show the ledger rows and payment log events from the scratch DB. Do not call internal setters or insert DB rows directly. A PR description is not proof of wiring: drive the path. Static checks: `npm run lint`, `npm run typecheck`, `npm run fmt:check`, `npm run ci:secrets`, `npm run db:check-migrations`, `npm test`. Lint, typecheck, and format need Bun 1.5+.
 
 ## Release gate
 The release head must be green on attempt 1. Check with `gh run view <id> --attempt 1`. A red attempt or an empty "rerun CI" commit needs a root-caused note before the merge. A green rerun alone is never proof. For specs that touch changed files, run `npx playwright test <spec> --repeat-each=5`. Live POS collect and settlement print are covered only by e2e.

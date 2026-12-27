@@ -44,6 +44,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
       - run: npm ci
       # Next.js incremental build cache. restore-keys keeps it warm across
       # source changes; entries are content-addressed, so stale ones are unused.
@@ -54,8 +57,10 @@ jobs:
           key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx') }}
           restore-keys: |
             ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}-
-      - run: npm run lint
-      - run: npx tsc --noEmit
+      - run: bun lint --no-script
+      - run: npx tsx scripts/design-tokens-lint.ts
+      - run: bun check --no-script
+      - run: bun fmt --check --no-script
       - run: npm test
       - run: npm run cms:seed
       - run: npm run build
