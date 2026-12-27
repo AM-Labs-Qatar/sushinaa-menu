@@ -16,7 +16,9 @@ test("staff and pickup surfaces are CMS kitchen only", () => {
 test("CMS board shows paid or pay-at-pickup pickup tickets and all staff tickets, nothing else", async () => {
   const { createClient } = await import("@libsql/client");
   const client = createClient({ url: ":memory:" });
-  await client.execute("CREATE TABLE orders (id TEXT, order_surface TEXT, payment_method TEXT, paid_at TEXT)");
+  await client.execute(
+    "CREATE TABLE orders (id TEXT, order_surface TEXT, payment_method TEXT, paid_at TEXT)",
+  );
   const rows: [string, string | null, string, string | null][] = [
     ["legacy-null-paid", null, "sadad", "2026-01-01"],
     ["legacy-null-unpaid", null, "sadad", null],
@@ -25,8 +27,17 @@ test("CMS board shows paid or pay-at-pickup pickup tickets and all staff tickets
     ["staff-counter", "staff", "counter", null],
     ["old-restaurant", "restaurant", "pay_at_pickup", "2026-01-01"],
   ];
-  for (const args of rows) await client.execute({ sql: "INSERT INTO orders VALUES (?,?,?,?)", args });
-  const shown = (await client.execute(`SELECT id FROM orders WHERE ${CMS_KITCHEN} ORDER BY id`)).rows.map((row) => String(row.id));
-  assert.deepEqual(shown, ["legacy-null-paid", "pickup-at-pickup", "staff-counter"]);
+  for (const args of rows)
+    await client.execute({ sql: "INSERT INTO orders VALUES (?,?,?,?)", args });
+  const shown = (
+    await client.execute(
+      `SELECT id FROM orders WHERE ${CMS_KITCHEN} ORDER BY id`,
+    )
+  ).rows.map((row) => String(row.id));
+  assert.deepEqual(shown, [
+    "legacy-null-paid",
+    "pickup-at-pickup",
+    "staff-counter",
+  ]);
   client.close();
 });

@@ -1,10 +1,18 @@
 import type { MenuData } from "@/cms/schema";
 import type { AuditContext } from "@/cms/audit";
 import type { BranchScope } from "@/ordering/scope";
-import { quoteCatalogLines, couponCheckoutError, type OrderSnapshot } from "@/ordering/checkout/quote";
+import {
+  quoteCatalogLines,
+  couponCheckoutError,
+  type OrderSnapshot,
+} from "@/ordering/checkout/quote";
 import { CouponError } from "@/ordering/coupons/types";
 import { assertStaffCreateAllowed } from "./policy";
-import { findStaffReplay, persistStaffOrder, staffRequestHash } from "./persist";
+import {
+  findStaffReplay,
+  persistStaffOrder,
+  staffRequestHash,
+} from "./persist";
 import type { StaffCreateInput } from "./input";
 
 export { staffCreateBody, type StaffCreateInput } from "./input";
@@ -43,14 +51,21 @@ export async function createStaffOrder(
   // the snapshot, and hold the code in the same write as the order. The coupon
   // table loads only when a code is present (see quoteOrder): a static import
   // would capture CMS_DATABASE_URL before tests point it at a temporary file.
-  let coupon: OrderSnapshot['coupon'];
+  let coupon: OrderSnapshot["coupon"];
   let totalMinor = subtotalMinor;
   if (couponCode) {
-    const { previewCoupon } = await import('@/ordering/coupons/repository');
+    const { previewCoupon } = await import("@/ordering/coupons/repository");
     try {
-      const preview = await previewCoupon(couponCode, {
-        subtotalMinor, branchId: branch.slug, channel: 'pos', customerPhone: input.phone || null,
-      }, now);
+      const preview = await previewCoupon(
+        couponCode,
+        {
+          subtotalMinor,
+          branchId: branch.slug,
+          channel: "pos",
+          customerPhone: input.phone || null,
+        },
+        now,
+      );
       coupon = preview.snapshot;
       totalMinor = preview.totalMinor;
     } catch (error) {
@@ -94,7 +109,9 @@ export async function createStaffOrder(
     // A code held by another order between preview and persist is unavailable
     // to this punch (not an idempotency conflict, which the UI words differently).
     if (error instanceof CouponError) {
-      throw couponCheckoutError(error.code === 'CONFLICT' ? new CouponError('UNAVAILABLE') : error);
+      throw couponCheckoutError(
+        error.code === "CONFLICT" ? new CouponError("UNAVAILABLE") : error,
+      );
     }
     throw error;
   }

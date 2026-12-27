@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 
 /**
@@ -33,12 +38,23 @@ function post(url: string, body: string) {
       },
       (res) => {
         res.resume();
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, elapsed: Date.now() - started }));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            elapsed: Date.now() - started,
+          }),
+        );
       },
     );
     req.setTimeout(TEST_BUDGET_MS, () => {
       req.destroy();
-      reject(new Error("no response within " + TEST_BUDGET_MS + "ms (handler hung past the route deadline)"));
+      reject(
+        new Error(
+          "no response within " +
+            TEST_BUDGET_MS +
+            "ms (handler hung past the route deadline)",
+        ),
+      );
     });
     req.on("error", reject);
     req.end(body);
@@ -66,7 +82,8 @@ test("POST /monitoring reaches our route and times out in 5s when Sentry hangs",
   process.env.APP_ENV = "prod";
   process.env.SENTRY_DSN = "http://public@127.0.0.1:" + ingestPort + "/1";
   delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-  const { initServerObservability } = await import("../src/observability/init-server");
+  const { initServerObservability } =
+    await import("../src/observability/init-server");
   initServerObservability();
   const { POST } = await import("../src/app/sentry-tunnel/route");
 
@@ -91,9 +108,18 @@ test("POST /monitoring reaches our route and times out in 5s when Sentry hangs",
 
   try {
     const envelope =
-      '{"dsn":"http://public@127.0.0.1:' + ingestPort + '/1"}\n{"type":"event"}\n{}\n';
-    const result = await post("http://127.0.0.1:" + appPort + "/monitoring", envelope);
-    assert.equal(appSawRequest, true, "Sentry answered /monitoring before the app saw it");
+      '{"dsn":"http://public@127.0.0.1:' +
+      ingestPort +
+      '/1"}\n{"type":"event"}\n{}\n';
+    const result = await post(
+      "http://127.0.0.1:" + appPort + "/monitoring",
+      envelope,
+    );
+    assert.equal(
+      appSawRequest,
+      true,
+      "Sentry answered /monitoring before the app saw it",
+    );
     assert.equal(result.status, 504);
     assert.ok(result.elapsed < 7_000, "elapsed " + result.elapsed);
   } finally {

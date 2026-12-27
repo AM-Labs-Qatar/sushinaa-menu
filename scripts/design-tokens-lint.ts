@@ -42,27 +42,37 @@ for (const file of sourceFiles()) {
     failures.push(`${rel}:${lineOf(text, hit.start)} raw colour ${hit.raw}`);
   }
   for (const hit of casingHits(text, rel)) {
-    failures.push(`${rel}:${lineOf(text, hit.index)} all-caps UI text ${hit.raw}; write it in sentence case`);
+    failures.push(
+      `${rel}:${lineOf(text, hit.index)} all-caps UI text ${hit.raw}; write it in sentence case`,
+    );
   }
   for (const match of text.matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)px\b/g)) {
     if (match.index == null) continue;
     const abs = match[1].replace("-", "");
     if (abs === "0") continue;
-    if (hexAllowed(rel, text, match.index) || inMediaHeader(text, match.index)) continue;
-    if (!allowedPx.has(abs)) failures.push(`${rel}:${lineOf(text, match.index)} off-scale ${match[0]}`);
+    if (hexAllowed(rel, text, match.index) || inMediaHeader(text, match.index))
+      continue;
+    if (!allowedPx.has(abs))
+      failures.push(
+        `${rel}:${lineOf(text, match.index)} off-scale ${match[0]}`,
+      );
   }
   for (const match of text.matchAll(/(?<![\w.-])(\d+)ms\b|(?<![\d.])\.2s\b/g)) {
     if (match.index == null) continue;
     if (hexAllowed(rel, text, match.index)) continue;
     const ms = match[1];
     if (ms && !snapped.has(ms)) continue;
-    failures.push(`${rel}:${lineOf(text, match.index)} use var(--duration-ui) or var(--duration-sheet) instead of ${match[0]}`);
+    failures.push(
+      `${rel}:${lineOf(text, match.index)} use var(--duration-ui) or var(--duration-sheet) instead of ${match[0]}`,
+    );
   }
 }
 
 if (failures.length) {
   console.error(failures.join("\n"));
-  console.error(`${failures.length} design-token violation${failures.length === 1 ? "" : "s"}`);
+  console.error(
+    `${failures.length} design-token violation${failures.length === 1 ? "" : "s"}`,
+  );
   process.exit(1);
 }
 

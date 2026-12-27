@@ -17,7 +17,8 @@ type Row = Record<string, Value>;
 type Field = {
   key: string;
   label: string;
-  type?: "number" | "check" | "image" | "prices" | "list" | "group" | "price-pair";
+  type?:
+    "number" | "check" | "image" | "prices" | "list" | "group" | "price-pair";
   /** Sale key when type is price-pair. */
   saleKey?: string;
   fields?: Field[];
@@ -196,7 +197,11 @@ function kindFields(type: string): Field[] {
           fields: [
             { key: "id", label: "Choice type" },
             ...named.filter((f) => f.key !== "id"),
-            { key: "multiple", label: "Allow multiple selections", type: "check" },
+            {
+              key: "multiple",
+              label: "Allow multiple selections",
+              type: "check",
+            },
             list("options", "Choices", groupChoiceFields),
           ],
           create: () => ({
@@ -312,9 +317,7 @@ function ObjectFields({
                   type="number"
                   path={at(f.key)}
                   value={(val ?? "") as string | number}
-                  onChange={(s) =>
-                    set(f.key, s === "" ? undefined : Number(s))
-                  }
+                  onChange={(s) => set(f.key, s === "" ? undefined : Number(s))}
                 />
                 <TextField
                   label="Sale price (QAR)"
@@ -366,7 +369,11 @@ function ObjectFields({
                       path={`${at(f.key)}.${n}`}
                       value={prices[n] ?? ""}
                       onChange={(s) =>
-                        setPortion(n, s, sales[n] != null ? String(sales[n]) : "")
+                        setPortion(
+                          n,
+                          s,
+                          sales[n] != null ? String(sales[n]) : "",
+                        )
                       }
                     />
                     <TextField
@@ -499,7 +506,9 @@ function ObjectFields({
             label={f.label}
             type={f.type === "number" ? "number" : "text"}
             lang={f.key.endsWith("Ar") ? "ar" : undefined}
-            limit={f.key.startsWith("name") ? limitOf("option", f.key) : undefined}
+            limit={
+              f.key.startsWith("name") ? limitOf("option", f.key) : undefined
+            }
             path={at(f.key)}
             value={(val ?? "") as string | number}
             onChange={(s) =>

@@ -1,20 +1,20 @@
 /** Domain payment statuses shared by checkout receipts and the CMS ledger. */
 export type PaymentStatus =
-  | 'awaiting_payment'
-  | 'processing'
-  | 'pending'
-  | 'paid'
-  | 'failed'
-  | 'cancelled'
-  | 'expired';
+  | "awaiting_payment"
+  | "processing"
+  | "pending"
+  | "paid"
+  | "failed"
+  | "cancelled"
+  | "expired";
 
 /** What we need to start a hosted checkout. No vendor field names. */
 export type CheckoutIntent = {
   orderId: string;
   amountMinor: number;
-  currency: 'QAR';
+  currency: "QAR";
   mobileDigits: string;
-  language: 'en' | 'ar';
+  language: "en" | "ar";
   line: { reference: string; amountMinor: number; quantity: number };
   txnAt: Date;
 };
@@ -22,11 +22,11 @@ export type CheckoutIntent = {
 /** Opaque form the browser posts to the hosted gateway. */
 export type CheckoutLaunch = {
   action: string;
-  method: 'POST';
+  method: "POST";
   fields: Record<string, string>;
 };
 
-export type PaymentOutcome = 'paid' | 'failed' | 'cancelled';
+export type PaymentOutcome = "paid" | "failed" | "cancelled";
 
 /** Normalized fact after cryptographic verify — never vendor wire vocabulary. */
 export type VerifiedPaymentFact = {
@@ -35,6 +35,6 @@ export type VerifiedPaymentFact = {
   reference: string;
   amountMinor: number;
   outcome: PaymentOutcome;
-  eventKind: 'callback' | 'webhook';
+  eventKind: "callback" | "webhook";
   ourStatus: PaymentStatus;
 };

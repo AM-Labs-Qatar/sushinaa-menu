@@ -2,7 +2,7 @@
  * Structured payment observability for Vercel runtime logs.
  * One JSON object per line. Never log secrets, signatures, or full PII.
  */
-export type PaymentLogLevel = 'info' | 'warn' | 'error';
+export type PaymentLogLevel = "info" | "warn" | "error";
 
 export type PaymentLogFields = {
   event: string;
@@ -21,7 +21,7 @@ export type PaymentLogFields = {
   settled?: boolean;
   alreadyPaid?: boolean;
   latePaid?: boolean;
-  returnKind?: 'paid' | 'failed' | 'received';
+  returnKind?: "paid" | "failed" | "received";
   /** Presence only — never the hash value. */
   hasChecksum?: boolean;
   /** Gateway response code (callback RESPCODE or webhook message). */
@@ -39,7 +39,10 @@ export type PaymentLogFields = {
 
 function clip(value: string | undefined, max: number) {
   if (!value) return undefined;
-  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!cleaned) return undefined;
   return cleaned.length <= max ? cleaned : cleaned.slice(0, max);
 }
@@ -50,8 +53,14 @@ export function loggedModeValue(value: string | undefined) {
 
 /** Safe Sadad browser-callback fields for payment logs. */
 export function sadadCallbackFields(body: Record<string, string | undefined>) {
-  const websiteRefNo = clip(body.ORDERID ?? body.website_ref_no ?? body.websiteRefNo, 80);
-  const invoiceNumber = clip(body.invoiceNumber ?? body.invoicenumber ?? body.invoice_number, 80);
+  const websiteRefNo = clip(
+    body.ORDERID ?? body.website_ref_no ?? body.websiteRefNo,
+    80,
+  );
+  const invoiceNumber = clip(
+    body.invoiceNumber ?? body.invoicenumber ?? body.invoice_number,
+    80,
+  );
   return {
     respCode: clip(body.RESPCODE, 32),
     gatewayStatus: clip(body.STATUS ?? body.transaction_status, 32),
@@ -63,8 +72,14 @@ export function sadadCallbackFields(body: Record<string, string | undefined>) {
 
 /** Safe Sadad webhook fields for payment logs. */
 export function sadadWebhookFields(body: Record<string, string | undefined>) {
-  const websiteRefNo = clip(body.websiteRefNo ?? body.website_ref_no ?? body.ORDERID, 80);
-  const invoiceNumber = clip(body.invoiceNumber ?? body.invoicenumber ?? body.invoice_number, 80);
+  const websiteRefNo = clip(
+    body.websiteRefNo ?? body.website_ref_no ?? body.ORDERID,
+    80,
+  );
+  const invoiceNumber = clip(
+    body.invoiceNumber ?? body.invoicenumber ?? body.invoice_number,
+    80,
+  );
   return {
     gatewayStatus: clip(body.transactionStatus, 32),
     respMsg: clip(body.message, 80),
@@ -77,11 +92,11 @@ export function paymentLog(level: PaymentLogLevel, fields: PaymentLogFields) {
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,
-    channel: 'payment',
+    channel: "payment",
     ...fields,
   });
   // eslint allows warn/error only; JSON `level` still carries info|warn|error.
-  if (level === 'error') console.error(line);
+  if (level === "error") console.error(line);
   else console.warn(line);
 }
 
@@ -89,6 +104,6 @@ export function callbackHost(url: string) {
   try {
     return new URL(url).host;
   } catch {
-    return 'invalid';
+    return "invalid";
   }
 }

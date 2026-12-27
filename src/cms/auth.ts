@@ -1,5 +1,10 @@
 import { cookies } from "next/headers";
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { db, initDb } from "./db";
 import type { SqlStatement } from "./sql";
 import { auditInsert, type AuditContext } from "./audit";
@@ -10,7 +15,8 @@ import { assignedBranches } from "@/cms/staff-branches";
 import type { BranchId } from "@/branches/branches";
 import { OrderError } from "@/ordering/errors";
 const COOKIE = "sushinaa-admin";
-export const tokenHash = (s: string) => createHash("sha256").update(s).digest("hex");
+export const tokenHash = (s: string) =>
+  createHash("sha256").update(s).digest("hex");
 const digest = tokenHash;
 
 export type StaffPrincipal = {
@@ -26,14 +32,19 @@ export type LoginResult = {
   branches: BranchId[];
 };
 
-function scopeFromActive(role: Role, activeBranchId: string | null, allowed: readonly BranchId[]): BranchScope {
+function scopeFromActive(
+  role: Role,
+  activeBranchId: string | null,
+  allowed: readonly BranchId[],
+): BranchScope {
   if (role === "admin") return { kind: "all" };
   if (activeBranchId && allowed.includes(activeBranchId as BranchId)) {
     return scopeFor(role, activeBranchId);
   }
   // Single assigned branch: treat as the working branch even if the session
   // row never set active_branch_id (legacy sessions / auto-select path).
-  if (!activeBranchId && allowed.length === 1) return scopeFor(role, allowed[0]);
+  if (!activeBranchId && allowed.length === 1)
+    return scopeFor(role, allowed[0]);
   return { kind: "none" };
 }
 
@@ -58,7 +69,10 @@ async function upsertEnvAdmin() {
   const password = process.env.CMS_ADMIN_PASSWORD;
   if (!username || !password) return;
   const existing = (
-    await db.execute({ sql: "SELECT id, disabled_at FROM staff_users WHERE username=?", args: [username] })
+    await db.execute({
+      sql: "SELECT id, disabled_at FROM staff_users WHERE username=?",
+      args: [username],
+    })
   ).rows[0];
   // A disabled env admin stays disabled. Sign-in must not silently
   // re-enable it or reset its password; another admin re-enables it.
@@ -94,7 +108,9 @@ export async function staffPasswordMatches(username: string, password: string) {
   return verifyPassword(password, String(row.password_hash));
 }
 
-export async function staffFromToken(token: string | undefined): Promise<StaffPrincipal | null> {
+export async function staffFromToken(
+  token: string | undefined,
+): Promise<StaffPrincipal | null> {
   if (!token) return null;
   await initDb();
   const row = (
@@ -108,16 +124,21 @@ export async function staffFromToken(token: string | undefined): Promise<StaffPr
   ).rows[0];
   if (!row) return null;
   const role: Role = row.role === "admin" ? "admin" : "branch_staff";
-  const allowed = role === "admin" ? [] : await assignedBranches(String(row.id));
+  const allowed =
+    role === "admin" ? [] : await assignedBranches(String(row.id));
   if (role === "branch_staff" && allowed.length === 0) return null;
-  const active = row.active_branch_id == null ? null : String(row.active_branch_id);
+  const active =
+    row.active_branch_id == null ? null : String(row.active_branch_id);
   return {
     userId: String(row.id),
     username: String(row.username),
     role,
     allowedBranches: allowed,
     branchScope: scopeFromActive(role, active, allowed),
-    cashier: typeof row.active_cashier === 'string' && row.active_cashier ? row.active_cashier : String(row.username),
+    cashier:
+      typeof row.active_cashier === "string" && row.active_cashier
+        ? row.active_cashier
+        : String(row.username),
   };
 }
 
@@ -132,11 +153,19 @@ export async function authenticated() {
 }
 
 export function needsBranchSelection(staff: StaffPrincipal) {
-  return staff.role === "branch_staff" && staff.branchScope.kind !== "branch" && staff.allowedBranches.length > 0;
+  return (
+    staff.role === "branch_staff" &&
+    staff.branchScope.kind !== "branch" &&
+    staff.allowedBranches.length > 0
+  );
 }
 
 /** Starts a fresh session; any session this browser already had is ended. */
-export async function login(audit: AuditContext, also: SqlStatement[] = [], username?: string): Promise<LoginResult> {
+export async function login(
+  audit: AuditContext,
+  also: SqlStatement[] = [],
+  username?: string,
+): Promise<LoginResult> {
   await initDb();
   const name = username ?? adminName();
   if (!name) throw new Error("Sign-in is not configured");
@@ -149,10 +178,13 @@ export async function login(audit: AuditContext, also: SqlStatement[] = [], user
   ).rows[0];
   if (!user || user.disabled_at) throw new Error("Sign-in failed");
   const role: Role = user.role === "admin" ? "admin" : "branch_staff";
-  const branches = role === "admin" ? [] : await assignedBranches(String(user.id));
-  if (role === "branch_staff" && branches.length === 0) throw new Error("Sign-in failed");
+  const branches =
+    role === "admin" ? [] : await assignedBranches(String(user.id));
+  if (role === "branch_staff" && branches.length === 0)
+    throw new Error("Sign-in failed");
   const needsBranch = role === "branch_staff" && branches.length > 1;
-  const activeBranchId = role === "branch_staff" && branches.length === 1 ? branches[0] : null;
+  const activeBranchId =
+    role === "branch_staff" && branches.length === 1 ? branches[0] : null;
   const jar = await cookies();
   const previous = jar.get(COOKIE)?.value;
   const token = randomBytes(32).toString("hex");
@@ -163,11 +195,23 @@ export async function login(audit: AuditContext, also: SqlStatement[] = [], user
       ...also,
       { sql: "DELETE FROM staff_sessions WHERE expires<=?", args: [now] },
       ...(previous
-        ? [{ sql: "DELETE FROM staff_sessions WHERE token_hash=?", args: [digest(previous)] }]
+        ? [
+            {
+              sql: "DELETE FROM staff_sessions WHERE token_hash=?",
+              args: [digest(previous)],
+            },
+          ]
         : []),
       {
         sql: "INSERT INTO staff_sessions (token_hash,user_id,auth_version,expires,created_at,active_branch_id) VALUES (?,?,?,?,?,?)",
-        args: [digest(token), String(user.id), Number(user.auth_version), now + maxAge * 1000, new Date(now).toISOString(), activeBranchId],
+        args: [
+          digest(token),
+          String(user.id),
+          Number(user.auth_version),
+          now + maxAge * 1000,
+          new Date(now).toISOString(),
+          activeBranchId,
+        ],
       },
       auditInsert(audit, { action: "session.sign_in", entityType: "session" }),
     ],
@@ -192,13 +236,15 @@ export async function setSessionBranch(
   const token = jar.get(COOKIE)?.value;
   if (!token) throw new OrderError("UNAUTHENTICATED", 401);
   await initDb();
-  const principal = options?.principal ?? await staffFromToken(token);
+  const principal = options?.principal ?? (await staffFromToken(token));
   if (!principal) throw new OrderError("UNAUTHENTICATED", 401);
   if (principal.role !== "branch_staff") throw new OrderError("FORBIDDEN", 403);
-  if (!principal.allowedBranches.includes(branchId)) throw new OrderError("INVALID", 400);
+  if (!principal.allowedBranches.includes(branchId))
+    throw new OrderError("INVALID", 400);
   if (principal.branchScope.kind === "branch") {
     // Already locked (auto-selected or previously chosen).
-    if (principal.branchScope.branchId === branchId) return { ok: true as const };
+    if (principal.branchScope.branchId === branchId)
+      return { ok: true as const };
     throw new OrderError("CONFLICT", 409);
   }
   const updated = await db.execute({
@@ -208,10 +254,17 @@ export async function setSessionBranch(
   });
   if (updated.rowsAffected !== 1) throw new OrderError("CONFLICT", 409);
   if (options?.audit) {
-    await db.execute(auditInsert(
-      { ...options.audit, actor: principal.username },
-      { action: "session.branch_selected", entityType: "session", label: branchId, diff: { branchId } },
-    ));
+    await db.execute(
+      auditInsert(
+        { ...options.audit, actor: principal.username },
+        {
+          action: "session.branch_selected",
+          entityType: "session",
+          label: branchId,
+          diff: { branchId },
+        },
+      ),
+    );
   }
   return { ok: true as const };
 }
@@ -228,9 +281,17 @@ export async function logout(audit: AuditContext | null) {
       await initDb();
       await db.batch(
         [
-          { sql: "DELETE FROM staff_sessions WHERE token_hash=?", args: [digest(token)] },
+          {
+            sql: "DELETE FROM staff_sessions WHERE token_hash=?",
+            args: [digest(token)],
+          },
           ...(audit
-            ? [auditInsert(audit, { action: "session.sign_out", entityType: "session" })]
+            ? [
+                auditInsert(audit, {
+                  action: "session.sign_out",
+                  entityType: "session",
+                }),
+              ]
             : []),
         ],
         "write",

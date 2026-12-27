@@ -6,7 +6,9 @@ function isOnVercel(env: Record<string, string | undefined> = process.env) {
   return Boolean(env.VERCEL && env.VERCEL !== "0" && env.VERCEL !== "false");
 }
 
-function parsedAppEnv(env: Record<string, string | undefined> = process.env): AppEnv | "missing" | "invalid" {
+function parsedAppEnv(
+  env: Record<string, string | undefined> = process.env,
+): AppEnv | "missing" | "invalid" {
   const raw = env.APP_ENV?.trim() ?? "";
   if (!raw) return "missing";
   return APP_ENVS.find((value) => value === raw) ?? "invalid";
@@ -25,7 +27,8 @@ export function resolveAppEnv(
     }
     return "local";
   }
-  if (parsed === "invalid") throw new Error("APP_ENV must be prod, dev, or local.");
+  if (parsed === "invalid")
+    throw new Error("APP_ENV must be prod, dev, or local.");
   if (parsed === "local" && (onVercel || !databaseUrl.startsWith("file:"))) {
     throw new Error("APP_ENV=local requires a non-Vercel file: database.");
   }
@@ -41,7 +44,8 @@ export function appEnv(): AppEnv {
     if (!isOnVercel()) return "local";
     throw new Error("APP_ENV is required on Vercel.");
   }
-  if (parsed === "invalid") throw new Error("APP_ENV must be prod, dev, or local.");
+  if (parsed === "invalid")
+    throw new Error("APP_ENV must be prod, dev, or local.");
   return parsed;
 }
 

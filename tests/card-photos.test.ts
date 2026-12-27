@@ -17,7 +17,10 @@ function unswapped(menu: MenuData): MenuData {
     if (dish.kind.type === "roll")
       photos.push(...dish.kind.proteins, ...(dish.kind.style?.options ?? []));
     for (const p of photos)
-      if (p.optionsImage && table.cards[p.optionsImage as keyof typeof table.cards]) {
+      if (
+        p.optionsImage &&
+        table.cards[p.optionsImage as keyof typeof table.cards]
+      ) {
         p.image = p.optionsImage;
         delete p.optionsImage;
       }
@@ -34,7 +37,10 @@ test("the seed is the original menu with card photos applied, and applying again
   assert.deepEqual(withCardPhotos(seed).changed, []);
   assert.ok(menuSchema.safeParse(seed).success);
   const dishes = seed.dishes;
-  assert.equal(dishes.filter((d) => d.image.startsWith("/dishes/portrait/")).length, 74);
+  assert.equal(
+    dishes.filter((d) => d.image.startsWith("/dishes/portrait/")).length,
+    74,
+  );
   assert.equal(dishes.filter((d) => d.imageFocus).length, 0);
   // Approved portraits show the full composition without a focal-point crop.
   for (const d of dishes)
@@ -42,8 +48,8 @@ test("the seed is the original menu with card photos applied, and applying again
 });
 test("photos an admin has changed are left alone", () => {
   const before = unswapped(seed);
-  const [cropped, extend] = ["gyoza-chicken", "sushinaa-burger"].map(
-    (id) => before.dishes.find((d) => d.id === id)!,
+  const [cropped, extend] = ["gyoza-chicken", "sushinaa-burger"].map((id) =>
+    before.dishes.find((d) => d.id === id)!,
   );
   cropped.optionsImage = "/api/media/wide.webp";
   extend.imageFocus = { x: 10, y: 20 };
@@ -56,7 +62,11 @@ test("photos an admin has changed are left alone", () => {
   assert.deepEqual(get("sushinaa-burger").imageFocus, { x: 10, y: 20 });
   assert.equal(get("crab-rangoon").image, "/api/media/new.webp");
   assert.equal(get("crab-rangoon").optionsImage, undefined);
-  assert.equal(before.dishes.find((d) => d.id === "tiger-roll")!.optionsImage, undefined, "input untouched");
+  assert.equal(
+    before.dishes.find((d) => d.id === "tiger-roll")!.optionsImage,
+    undefined,
+    "input untouched",
+  );
 });
 test("every card photo and original ships, and the image list matches public/", () => {
   assert.deepEqual(shipped, staticImages(), "Run npm run images:manifest");
@@ -70,8 +80,11 @@ test("existing seeded crops upgrade to portraits without changing full originals
   const legacy = structuredClone(seed);
   for (const dish of legacy.dishes) {
     const photos: { image?: string; optionsImage?: string }[] = [dish];
-    if (dish.kind.type === "roll") photos.push(...dish.kind.proteins, ...(dish.kind.style?.options ?? []));
-    for (const photo of photos) if (photo.image) photo.image = photo.image.replace("/portrait/", "/card/");
+    if (dish.kind.type === "roll")
+      photos.push(...dish.kind.proteins, ...(dish.kind.style?.options ?? []));
+    for (const photo of photos)
+      if (photo.image)
+        photo.image = photo.image.replace("/portrait/", "/card/");
   }
   const before = structuredClone(legacy);
   const upgraded = withCardPhotos(legacy);
@@ -83,9 +96,9 @@ test("existing seeded crops upgrade to portraits without changing full originals
 
 test("custom photos paired with seeded originals are not replaced by portraits", () => {
   const custom = structuredClone(seed);
-  const dish = custom.dishes.find(d => d.id === "sushinaa-burger")!;
+  const dish = custom.dishes.find((d) => d.id === "sushinaa-burger")!;
   dish.image = "/api/media/custom-card.webp";
-  const roll = custom.dishes.find(d => d.id === "mario-roll")!;
+  const roll = custom.dishes.find((d) => d.id === "mario-roll")!;
   if (roll.kind.type !== "roll") throw new Error("Expected roll");
   roll.kind.proteins[0].image = "/api/media/custom-protein.webp";
   const original = structuredClone(custom);

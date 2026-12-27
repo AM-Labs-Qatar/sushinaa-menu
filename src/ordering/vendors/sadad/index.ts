@@ -1,2 +1,2 @@
-export { createSadadGateway } from './adapter';
-export { sadadConfigComplete } from './config';
+export { createSadadGateway } from "./adapter";
+export { sadadConfigComplete } from "./config";

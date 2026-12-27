@@ -8,9 +8,7 @@
       "description": "Sushi burger with shrimp, crab stick, avocado, cucumber and spicy mayo, finished with furikake and sweet soy sauce.",
       "descriptionAr": "برجر سوشي مع الروبيان، أصابع السلطعون، الأفوكادو، الخيار والمايونيز الحار، مزين بالفوريكاكي وصلصة الصويا الحلوة.",
       "image": "/dishes/sushinaa-burger.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 53,
@@ -56,9 +54,7 @@
       "description": "Crispy calamari rings seasoned with garlic and paprika, served with spicy mayo and lemon garlic mayo.",
       "descriptionAr": "حلقات كاليماري مقرمشة متبلة بالثوم والبابريكا، تقدم مع المايونيز الحار ومايونيز الثوم والليمون.",
       "image": "/dishes/crispy-calamari.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 46,
@@ -204,9 +200,7 @@
       "description": "Shrimp-filled gyoza with spring onion, seasoned with soy sauce and black pepper for a light, savory flavor. Served with your choice of 2 sauces.",
       "descriptionAr": "جيوزا محشوة بالروبيان والبصل الأخضر، متبلة بصلصة الصويا والفلفل الأسود لنكهة خفيفة ولذيذة، تقدم مع اختيارك من صوصين.",
       "image": "/dishes/gyoza-shrimp.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 44,
@@ -265,9 +259,7 @@
       "description": "Seafood-filled gyoza with fresh shrimp, crab stick, spring onion and red onion, blended with egg, ginger and garlic for a rich seafood flavor. Served with your choice of 2 sauces.",
       "descriptionAr": "جيوزا محشوة بالروبيان الطازج، أصابع السلطعون، البصل الأخضر والبصل الأحمر، مع البيض والزنجبيل والثوم لنكهة بحرية غنية، تقدم مع اختيارك من صوصين.",
       "image": "/dishes/gyoza-seafood.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 44,
@@ -326,9 +318,7 @@
       "description": "Five pieces, served with sweet chili sauce.",
       "descriptionAr": "خمس حبات يقدم مع صوص السويت تشيلي",
       "image": "/dishes/shrimp-kunafa.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "simple",
         "priceQar": 35
@@ -342,9 +332,7 @@
       "description": "Five pieces, with a sauce of your choice.",
       "descriptionAr": "خمس حبات مع صوص من اختيارك",
       "image": "/dishes/shrimp-tempura.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "simple",
         "priceQar": 35
@@ -403,9 +391,7 @@
       "description": "Crispy shrimp with the sauce of your choice. Price follows the sauce.",
       "descriptionAr": "قطع روبيان مع صوص من اختيارك",
       "image": "/dishes/shrimp.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "sauce-price",
         "sauces": [
@@ -475,9 +461,7 @@
       "description": "Six pieces. Crab, mayonnaise, caviar, breadcrumbs.",
       "descriptionAr": "ست حبات. سلطعون، مايونيز، كفيار",
       "image": "/dishes/crispy-rice-crab.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "spicy-toggle",
         "mildQar": 30,
@@ -492,9 +476,7 @@
       "description": "Five pieces. Crab, cream cheese, spring onion.",
       "descriptionAr": "خمس حبات. سلطعون، جبنة، بصل أخضر",
       "image": "/dishes/crab-rangoon.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "spicy-toggle",
         "mildQar": 25,
@@ -554,9 +536,7 @@
       "description": "Boiled edamame with rock salt.",
       "descriptionAr": "فول الصويا يقدم مع الملح الصخري",
       "image": "/dishes/salt-edamame.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "simple",
         "priceQar": 30
@@ -570,10 +550,7 @@
       "description": "Edamame with spicy sauce, garlic, and soy.",
       "descriptionAr": "يحتوي على صوص حار، ثوم، صويا",
       "image": "/dishes/spicy-edamame.jpg",
-      "tags": [
-        "veg",
-        "spicy"
-      ],
+      "tags": ["veg", "spicy"],
       "kind": {
         "type": "simple",
         "priceQar": 40
@@ -612,9 +589,7 @@
       "section": "Fried rice",
       "description": "Shrimp, rice, soy sauce, yellow pepper, green pepper, red pepper, mushroom, carrot, black pepper.",
       "image": "/dishes/shrimp-fried-rice.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "simple",
         "priceQar": 52
@@ -627,9 +602,7 @@
       "section": "Fried rice",
       "description": "Rice, soy sauce, yellow pepper, green pepper, red pepper, mushroom, carrot, black pepper.",
       "image": "/dishes/vegi-fried-rice.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "simple",
         "priceQar": 40
@@ -642,9 +615,7 @@
       "section": "Poke bowls",
       "description": "Rice, cucumber, edamame, avocado, mango, white cabbage, red cabbage, breadcrumbs, nori. Crispy potato on the side.",
       "image": "/dishes/vegi-poke-bowl.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "simple",
         "priceQar": 35
@@ -670,9 +641,7 @@
       "section": "Poke bowls",
       "description": "Crispy shrimp with sauce, rice, cucumber, edamame, avocado, crab, mayonnaise, caviar, corn, nori. Crispy potato on the side.",
       "image": "/dishes/shrimp-poke-bowl.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "simple",
         "priceQar": 55
@@ -686,9 +655,7 @@
       "description": "One starter and one sushi type (6 pieces). Shrimp only.",
       "descriptionAr": "مقبلات ونوع سوشي (٦ حبات). روبيان فقط.",
       "image": "/dishes/shrimp-deal-box.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "deal-box",
         "priceQar": 55,
@@ -786,9 +753,7 @@
       "description": "One starter and one sushi type (6 pieces). Seafood only.",
       "descriptionAr": "مقبلات ونوع سوشي (٦ حبات). بحري فقط.",
       "image": "/dishes/seafood-deal-box.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "deal-box",
         "priceQar": 55,
@@ -831,9 +796,7 @@
       "description": "One starter and one sushi type (6 pieces). Vegetarian only.",
       "descriptionAr": "مقبلات ونوع سوشي (٦ حبات). خضار فقط.",
       "image": "/dishes/vegi-deal-box.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "deal-box",
         "priceQar": 55,
@@ -879,10 +842,7 @@
       "section": "Salads",
       "description": "Crab sticks, mango, cucumber, lettuce, black sesame, crispy wonton, spicy sauce.",
       "image": "/dishes/spicy-mango-salad.jpg",
-      "tags": [
-        "seafood",
-        "spicy"
-      ],
+      "tags": ["seafood", "spicy"],
       "kind": {
         "type": "simple",
         "priceQar": 36
@@ -895,9 +855,7 @@
       "section": "Salads",
       "description": "Crab, lettuce, caviar, nori, breadcrumbs, mayonnaise, cucumber.",
       "image": "/dishes/crunchy-crab-salad.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 39,
@@ -952,9 +910,7 @@
       "section": "Mains",
       "description": "Honey salmon, rice, avocado, sesame, spring onion.",
       "image": "/dishes/glazed-honey-salmon.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "simple",
         "priceQar": 48
@@ -1043,9 +999,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, crab, lettuce, two sauces, crisps.",
       "image": "/dishes/cereal-killer-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1146,9 +1100,7 @@
       "section": "Sushina rolls",
       "description": "Smoked salmon, cheese, cucumber.",
       "image": "/dishes/philadelphia-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1174,10 +1126,7 @@
       "section": "Sushina rolls",
       "description": "Flaming hot chips powder, mayonnaise, crab sticks, rice, nori, soy sauce.",
       "image": "/dishes/fusion-roll.jpg",
-      "tags": [
-        "seafood",
-        "spicy"
-      ],
+      "tags": ["seafood", "spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1203,10 +1152,7 @@
       "section": "Sushina rolls",
       "description": "Salmon cooked in spicy sauce, caviar.",
       "image": "/dishes/crazy-salmon-roll.jpg",
-      "tags": [
-        "seafood",
-        "spicy"
-      ],
+      "tags": ["seafood", "spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1233,9 +1179,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, cucumber, flakes.",
       "image": "/dishes/volcanic-shrimp-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1261,9 +1205,7 @@
       "section": "Sushina rolls",
       "description": "Chicken, cheese, cucumber, spicy sauce.",
       "image": "/dishes/chips-oman-roll.jpg",
-      "tags": [
-        "spicy"
-      ],
+      "tags": ["spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1289,9 +1231,7 @@
       "section": "Sushina rolls",
       "description": "Crab, lettuce, caviar, breadcrumbs, mayonnaise, cucumber.",
       "image": "/dishes/salad-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1317,10 +1257,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, dynamite sauce.",
       "image": "/dishes/shrimp-dynamite-roll.jpg",
-      "tags": [
-        "seafood",
-        "spicy"
-      ],
+      "tags": ["seafood", "spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1347,9 +1284,7 @@
       "section": "Sushina rolls",
       "description": "Tempura, cucumber, avocado, mayonnaise. Choose sesame, orange caviar, or none.",
       "image": "/dishes/tempura-california-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1396,9 +1331,7 @@
       "section": "Sushina rolls",
       "description": "Crab, cucumber, avocado, mayonnaise. Choose sesame, orange caviar, or none.",
       "image": "/dishes/crab-california-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1445,9 +1378,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, mayo, spring onion, soy sauce.",
       "image": "/dishes/shrimp-mayo-mixture.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1473,9 +1404,7 @@
       "section": "Sushina rolls",
       "description": "Chicken, dynamite sauce.",
       "image": "/dishes/hba-chicken-roll.jpg",
-      "tags": [
-        "spicy"
-      ],
+      "tags": ["spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1501,9 +1430,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, crab, three sauces.",
       "image": "/dishes/crustacean-crispy-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1529,9 +1456,7 @@
       "section": "Sushina rolls",
       "description": "Crab, shrimp, caviar, Sushinaa sauce.",
       "image": "/dishes/blue.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1557,9 +1482,7 @@
       "section": "Sushina rolls",
       "description": "Crab, shrimp, caviar, mayo.",
       "image": "/dishes/csc-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1585,9 +1508,7 @@
       "section": "Sushina rolls",
       "description": "Fried protein, cheese, Cheetos (hot). Shrimp costs more than chicken.",
       "image": "/dishes/flamin-roll-chicken.jpg",
-      "tags": [
-        "spicy"
-      ],
+      "tags": ["spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1630,9 +1551,7 @@
       "section": "Sushina rolls",
       "description": "Avocado, carrot, lettuce, mayo. Add chicken and the price steps up.",
       "image": "/dishes/lettuce-roll.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1673,9 +1592,7 @@
       "section": "Sushina rolls",
       "description": "Sweet n spicy sauce, avocado. Shrimp is a little more than chicken.",
       "image": "/dishes/october-roll-chicken.jpg",
-      "tags": [
-        "spicy"
-      ],
+      "tags": ["spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1718,10 +1635,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, spicy sauce, spring onion, sesame, mayonnaise, crispy.",
       "image": "/dishes/fire-crush-roll.jpg",
-      "tags": [
-        "seafood",
-        "spicy"
-      ],
+      "tags": ["seafood", "spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1789,9 +1703,7 @@
       "section": "Sushina rolls",
       "description": "Crab, tempura shrimp, three sauces, flakes, spring onion.",
       "image": "/dishes/crunchy-crab-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1817,9 +1729,7 @@
       "section": "Sushina rolls",
       "description": "Rice, nori, crispy shrimp, cheddar, cucumber, avocado, nacho chips.",
       "image": "/dishes/guac-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1845,10 +1755,7 @@
       "section": "Sushina rolls",
       "description": "Shrimp, spicy sauce, mayonnaise, crispy.",
       "image": "/dishes/fried-shrimp-roll.jpg",
-      "tags": [
-        "seafood",
-        "spicy"
-      ],
+      "tags": ["seafood", "spicy"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1874,9 +1781,7 @@
       "section": "Sushi burrito",
       "description": "Crab, caviar, shrimp tempura, lettuce, sesame, chips, two sauces.",
       "image": "/dishes/agr-sushi-burrito.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 55,
@@ -1914,9 +1819,7 @@
       "section": "Sushinaa maki",
       "description": "Shrimp tempura. Choose cheese, mayo, or spicy mayo.",
       "image": "/dishes/tempura-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -1964,9 +1867,7 @@
       "section": "Sushinaa maki",
       "description": "Cheese. Vegetarian.",
       "image": "/dishes/cheese-maki.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -2009,9 +1910,7 @@
       "section": "Sushinaa maki",
       "description": "Carrot. Vegetarian. Choose cheese, mayo, or spicy mayo.",
       "image": "/dishes/carrot-maki.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -2059,9 +1958,7 @@
       "section": "Sushinaa maki",
       "description": "Avocado. Vegetarian. Choose cheese, mayo, or spicy mayo.",
       "image": "/dishes/avocado-roll.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -2109,9 +2006,7 @@
       "section": "Sushinaa maki",
       "description": "Cucumber. Vegetarian. Choose cheese, mayo, or spicy mayo.",
       "image": "/dishes/cucumber-maki.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -2159,9 +2054,7 @@
       "section": "Sushinaa maki",
       "description": "Crab sticks and mayo. Regular, spicy, or crispy.",
       "image": "/dishes/crabsticks-roll.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -2209,9 +2102,7 @@
       "section": "Sushinaa maki",
       "description": "Bell pepper, carrot, lettuce, avocado, cucumber, rice, nori. Regular, or choose crispy.",
       "image": "/dishes/vegi-roll.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "roll",
         "proteins": [
@@ -2309,9 +2200,7 @@
       "section": "Noodles",
       "description": "Shrimp, bell pepper, carrot, red cabbage, onion, garlic, sauce. Spicy optional.",
       "image": "/dishes/shrimp-noodles.jpg",
-      "tags": [
-        "seafood"
-      ],
+      "tags": ["seafood"],
       "kind": {
         "type": "addons",
         "priceQar": 52,
@@ -2427,9 +2316,7 @@
       "section": "Noodles",
       "description": "Bell pepper, carrot, red cabbage, onion, garlic, sauce. Spicy optional.",
       "image": "/dishes/vegi-noodles.jpg",
-      "tags": [
-        "veg"
-      ],
+      "tags": ["veg"],
       "kind": {
         "type": "addons",
         "priceQar": 45,

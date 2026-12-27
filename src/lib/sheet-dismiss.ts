@@ -36,7 +36,9 @@ export function useSheetDismiss(active: boolean, onClose: () => void) {
   });
   const closing = useRef(false);
   const closeRef = useRef(onClose);
-  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
 
   useLayoutEffect(() => {
     closing.current = false;
@@ -49,7 +51,8 @@ export function useSheetDismiss(active: boolean, onClose: () => void) {
     const onTouchMove = (e: TouchEvent) => {
       const d = drag.current;
       if (!d.tracking || closing.current) return;
-      if (e.touches[0] && e.touches[0].clientY - d.start > 0 && e.cancelable) e.preventDefault();
+      if (e.touches[0] && e.touches[0].clientY - d.start > 0 && e.cancelable)
+        e.preventDefault();
     };
     sheet.addEventListener("touchmove", onTouchMove, { passive: false });
     return () => sheet.removeEventListener("touchmove", onTouchMove);
@@ -58,7 +61,9 @@ export function useSheetDismiss(active: boolean, onClose: () => void) {
   const requestClose = useCallback(() => {
     if (closing.current) return;
     const sheet = sheetRef.current;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     if (!sheet || reduce) {
       closing.current = true;
       closeRef.current();
@@ -131,7 +136,8 @@ export function useSheetDismiss(active: boolean, onClose: () => void) {
         sheet.style.animation = "none";
         sheet.style.willChange = "transform";
         sheet.style.transition = "none";
-        if (!sheet.hasPointerCapture(e.pointerId)) sheet.setPointerCapture(e.pointerId);
+        if (!sheet.hasPointerCapture(e.pointerId))
+          sheet.setPointerCapture(e.pointerId);
       }
     }
     const y = Math.max(0, dy);
@@ -141,30 +147,41 @@ export function useSheetDismiss(active: boolean, onClose: () => void) {
     sheet.style.transform = `translate3d(0, ${y}px, 0)`;
   }, []);
 
-  const endPointer = useCallback((e: PointerEvent) => {
-    const d = drag.current;
-    if (!d.tracking || e.pointerId !== d.pointer) return;
-    d.tracking = false;
-    const sheet = sheetRef.current;
-    if (sheet?.hasPointerCapture(e.pointerId)) sheet.releasePointerCapture(e.pointerId);
-    if (!d.active || closing.current) return;
-    d.active = false;
-    if (d.dy > 88 || d.velocity > 0.55) {
-      requestClose();
-      return;
-    }
-    if (!sheet) return;
-    const from = Math.max(0, readY(sheet));
-    d.dy = 0;
-    sheet.style.transition = "none";
-    sheet.style.transform = `translate3d(0, ${from}px, 0)`;
-    sheet.getBoundingClientRect();
-    sheet.style.transition = `transform 260ms ${EASE}`;
-    sheet.style.transform = "translate3d(0, 0, 0)";
-    window.setTimeout(() => {
-      if (!closing.current && sheet) sheet.style.willChange = "";
-    }, 280);
-  }, [requestClose]);
+  const endPointer = useCallback(
+    (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d.tracking || e.pointerId !== d.pointer) return;
+      d.tracking = false;
+      const sheet = sheetRef.current;
+      if (sheet?.hasPointerCapture(e.pointerId))
+        sheet.releasePointerCapture(e.pointerId);
+      if (!d.active || closing.current) return;
+      d.active = false;
+      if (d.dy > 88 || d.velocity > 0.55) {
+        requestClose();
+        return;
+      }
+      if (!sheet) return;
+      const from = Math.max(0, readY(sheet));
+      d.dy = 0;
+      sheet.style.transition = "none";
+      sheet.style.transform = `translate3d(0, ${from}px, 0)`;
+      sheet.getBoundingClientRect();
+      sheet.style.transition = `transform 260ms ${EASE}`;
+      sheet.style.transform = "translate3d(0, 0, 0)";
+      window.setTimeout(() => {
+        if (!closing.current && sheet) sheet.style.willChange = "";
+      }, 280);
+    },
+    [requestClose],
+  );
 
-  return { sheetRef, backdropRef, trackPointer, movePointer, endPointer, requestClose };
+  return {
+    sheetRef,
+    backdropRef,
+    trackPointer,
+    movePointer,
+    endPointer,
+    requestClose,
+  };
 }

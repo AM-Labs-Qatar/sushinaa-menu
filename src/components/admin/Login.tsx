@@ -18,8 +18,10 @@ export function Login() {
               body: JSON.stringify(Object.fromEntries(data)),
             });
             if (!r.ok) throw new Error((await r.json()).error);
-            const body = await r.json() as { needsBranch?: boolean };
-            window.location.assign(body.needsBranch ? "/admin/select-branch" : "/admin");
+            const body = (await r.json()) as { needsBranch?: boolean };
+            window.location.assign(
+              body.needsBranch ? "/admin/select-branch" : "/admin",
+            );
           } catch (e) {
             notify({
               tone: "error",

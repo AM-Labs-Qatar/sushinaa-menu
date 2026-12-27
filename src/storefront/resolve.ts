@@ -5,11 +5,7 @@ export type StorefrontMode = MenuChannel; // "menu" | "pickup"
 export type Storefront = { channel: MenuChannel; mode: StorefrontMode };
 
 function hostName(hostHeader: string | null | undefined): string {
-  return (hostHeader ?? "")
-    .split(",")[0]
-    .trim()
-    .toLowerCase()
-    .split(":")[0];
+  return (hostHeader ?? "").split(",")[0].trim().toLowerCase().split(":")[0];
 }
 
 function parseMode(raw: string | undefined): StorefrontMode | undefined {
@@ -28,7 +24,9 @@ function parseMode(raw: string | undefined): StorefrontMode | undefined {
  * Host `order.*` → pickup. Anything else → menu.
  * Env override: STOREFRONT_MODE=pickup|menu (legacy aliases: order|browse).
  */
-export function storefrontFromHost(hostHeader: string | null | undefined): Storefront {
+export function storefrontFromHost(
+  hostHeader: string | null | undefined,
+): Storefront {
   const forced = parseMode(process.env.STOREFRONT_MODE);
   if (forced) return { channel: forced, mode: forced };
   const host = hostName(hostHeader);

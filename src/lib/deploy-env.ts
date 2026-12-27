@@ -12,9 +12,10 @@ function stripTrailingDots(host: string) {
 export function databaseHost(url: string | undefined): string | null {
   if (!url || url.startsWith("file:")) return null;
   try {
-    return stripTrailingDots(
-      new URL(url.replace(/^libsql:/i, "https:")).hostname,
-    ) || null;
+    return (
+      stripTrailingDots(new URL(url.replace(/^libsql:/i, "https:")).hostname) ||
+      null
+    );
   } catch {
     return null;
   }

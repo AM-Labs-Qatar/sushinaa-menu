@@ -17,7 +17,9 @@ const port = Number(process.env.CMS_TEST_PORT ?? 3006);
 // Browse-mode specs (the menu.* host) need a second server with STOREFRONT_MODE=menu.
 // Set CMS_TEST_MENU_URL with CMS_TEST_URL to point them at your own; otherwise they skip.
 const menuPort = Number(process.env.CMS_TEST_MENU_PORT ?? port + 1);
-process.env.CMS_TEST_MENU_URL ||= external ? "" : `http://localhost:${menuPort}`;
+process.env.CMS_TEST_MENU_URL ||= external
+  ? ""
+  : `http://localhost:${menuPort}`;
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -31,29 +33,32 @@ export default defineConfig({
   // Serves the last `npm run build`.
   webServer: external
     ? undefined
-    : [{
-        // Local re-runs: wipe stale fake-clock orders. CI seeds a fresh DB each job —
-        // skip wipe there so node:sqlite never touches the same file as @libsql.
-        command: `${process.env.CI ? "" : "node ./tests/browser/wipe-e2e-db.cjs && "}node --require ./tests/browser/server-clock.cjs node_modules/next/dist/bin/next start -p ${port}`,
-        url: `http://localhost:${port}`,
-        reuseExistingServer: false,
-        env: {
-          CMS_ADMIN_USERNAME: process.env.CMS_ADMIN_USERNAME,
-          CMS_ADMIN_PASSWORD: process.env.CMS_ADMIN_PASSWORD,
-          // E2E places pickup orders on localhost (no order. host).
-          STOREFRONT_MODE: "pickup",
-          CMS_DATABASE_URL: process.env.CMS_DATABASE_URL!,
-          CMS_DATABASE_AUTH_TOKEN: "",
+    : [
+        {
+          // Local re-runs: wipe stale fake-clock orders. CI seeds a fresh DB each job —
+          // skip wipe there so node:sqlite never touches the same file as @libsql.
+          command: `${process.env.CI ? "" : "node ./tests/browser/wipe-e2e-db.cjs && "}node --require ./tests/browser/server-clock.cjs node_modules/next/dist/bin/next start -p ${port}`,
+          url: `http://localhost:${port}`,
+          reuseExistingServer: false,
+          env: {
+            CMS_ADMIN_USERNAME: process.env.CMS_ADMIN_USERNAME,
+            CMS_ADMIN_PASSWORD: process.env.CMS_ADMIN_PASSWORD,
+            // E2E places pickup orders on localhost (no order. host).
+            STOREFRONT_MODE: "pickup",
+            CMS_DATABASE_URL: process.env.CMS_DATABASE_URL!,
+            CMS_DATABASE_AUTH_TOKEN: "",
+          },
         },
-      }, {
-        // Starts after the pickup server above, so the DB is already prepared. It only reads the menu.
-        command: `node node_modules/next/dist/bin/next start -p ${menuPort}`,
-        url: process.env.CMS_TEST_MENU_URL,
-        reuseExistingServer: false,
-        env: {
-          STOREFRONT_MODE: "menu",
-          CMS_DATABASE_URL: process.env.CMS_DATABASE_URL!,
-          CMS_DATABASE_AUTH_TOKEN: "",
+        {
+          // Starts after the pickup server above, so the DB is already prepared. It only reads the menu.
+          command: `node node_modules/next/dist/bin/next start -p ${menuPort}`,
+          url: process.env.CMS_TEST_MENU_URL,
+          reuseExistingServer: false,
+          env: {
+            STOREFRONT_MODE: "menu",
+            CMS_DATABASE_URL: process.env.CMS_DATABASE_URL!,
+            CMS_DATABASE_AUTH_TOKEN: "",
+          },
         },
-      }],
+      ],
 });

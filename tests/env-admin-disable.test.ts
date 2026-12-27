@@ -1,44 +1,46 @@
-import { describe, test, before, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { prepareTestDb } from './helpers/test-db';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-import { testPassword } from './helpers/credentials';
+import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { prepareTestDb } from "./helpers/test-db";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { testPassword } from "./helpers/credentials";
 
 const nodeRequire = createRequire(import.meta.url);
 const ENV_PASSWORD = testPassword();
 
-let auth: typeof import('../src/cms/auth');
-let passwords: typeof import('../src/cms/passwords');
-let db: (typeof import('../src/cms/db'))['db'];
+let auth: typeof import("../src/cms/auth");
+let passwords: typeof import("../src/cms/passwords");
+let db: (typeof import("../src/cms/db"))["db"];
 let dir: string;
-const ctx = { actor: 'test-staff', ip: null, userAgent: null };
+const ctx = { actor: "test-staff", ip: null, userAgent: null };
 const cookieJar: unknown[][] = [];
 
 function installCookies() {
-  const headers = nodeRequire('next/headers') as { cookies: unknown };
+  const headers = nodeRequire("next/headers") as { cookies: unknown };
   headers.cookies = async () => ({
     get: () => undefined,
-    set: (...args: unknown[]) => { cookieJar.push(args); },
+    set: (...args: unknown[]) => {
+      cookieJar.push(args);
+    },
   });
 }
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'sn-env-admin-'));
-  process.env.CMS_DATABASE_URL = `file:${join(dir, 'test.db')}`;
-  process.env.CMS_DATABASE_AUTH_TOKEN = '';
-  process.env.VERCEL = '';
-  process.env.VERCEL_ENV = 'preview';
+  dir = mkdtempSync(join(tmpdir(), "sn-env-admin-"));
+  process.env.CMS_DATABASE_URL = `file:${join(dir, "test.db")}`;
+  process.env.CMS_DATABASE_AUTH_TOKEN = "";
+  process.env.VERCEL = "";
+  process.env.VERCEL_ENV = "preview";
   process.env.CMS_ADMIN_PASSWORD = ENV_PASSWORD;
   delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
   await prepareTestDb(process.env.CMS_DATABASE_URL);
   installCookies();
-  auth = await import('../src/cms/auth');
-  passwords = await import('../src/cms/passwords');
-  const cmsDb = await import('../src/cms/db');
+  auth = await import("../src/cms/auth");
+  passwords = await import("../src/cms/passwords");
+  const cmsDb = await import("../src/cms/db");
   db = cmsDb.db;
   await cmsDb.initDb();
 });
@@ -51,10 +53,22 @@ after(() => {
 
 const uniq = () => randomUUID().slice(0, 8);
 async function adminRow(id: string) {
-  return (await db.execute({ sql: 'SELECT disabled_at,password_hash,auth_version,updated_at FROM staff_users WHERE id=?', args: [id] })).rows[0];
+  return (
+    await db.execute({
+      sql: "SELECT disabled_at,password_hash,auth_version,updated_at FROM staff_users WHERE id=?",
+      args: [id],
+    })
+  ).rows[0];
 }
 async function sessionCount(id: string) {
-  return Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM staff_sessions WHERE user_id=?', args: [id] })).rows[0].n);
+  return Number(
+    (
+      await db.execute({
+        sql: "SELECT COUNT(*) AS n FROM staff_sessions WHERE user_id=?",
+        args: [id],
+      })
+    ).rows[0].n,
+  );
 }
 async function seedEnvAdmin(username: string, disabled: boolean) {
   const staleHash = await passwords.hashPassword(testPassword());
@@ -68,8 +82,8 @@ async function seedEnvAdmin(username: string, disabled: boolean) {
   return { id, staleHash, now };
 }
 
-describe('env admin disable', { concurrency: false }, () => {
-  test('a disabled env admin stays disabled on sign-in', async () => {
+describe("env admin disable", { concurrency: false }, () => {
+  test("a disabled env admin stays disabled on sign-in", async () => {
     const username = `env-off-${uniq()}`;
     process.env.CMS_ADMIN_USERNAME = username;
     const { id, staleHash, now } = await seedEnvAdmin(username, true);
@@ -84,7 +98,7 @@ describe('env admin disable', { concurrency: false }, () => {
     assert.equal(cookieJar.length, cookiesBefore);
   });
 
-  test('an enabled env admin still gets its password kept in sync', async () => {
+  test("an enabled env admin still gets its password kept in sync", async () => {
     const username = `env-on-${uniq()}`;
     process.env.CMS_ADMIN_USERNAME = username;
     const { id, staleHash } = await seedEnvAdmin(username, false);
@@ -93,9 +107,12 @@ describe('env admin disable', { concurrency: false }, () => {
     const row = await adminRow(id);
     assert.equal(row.disabled_at, null);
     assert.notEqual(row.password_hash, staleHash);
-    assert.equal(await passwords.verifyPassword(ENV_PASSWORD, String(row.password_hash)), true);
+    assert.equal(
+      await passwords.verifyPassword(ENV_PASSWORD, String(row.password_hash)),
+      true,
+    );
     assert.equal(await sessionCount(id), 1);
     assert.equal(cookieJar.length, cookiesBefore + 1);
-    assert.equal(cookieJar[cookieJar.length - 1][0], 'sushinaa-admin');
+    assert.equal(cookieJar[cookieJar.length - 1][0], "sushinaa-admin");
   });
 });

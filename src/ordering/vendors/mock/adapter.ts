@@ -1,5 +1,8 @@
-import type { HostedPaymentGateway } from '@/ordering/payment-gateway/port';
-import type { CheckoutIntent, CheckoutLaunch } from '@/ordering/payment-gateway/types';
+import type { HostedPaymentGateway } from "@/ordering/payment-gateway/port";
+import type {
+  CheckoutIntent,
+  CheckoutLaunch,
+} from "@/ordering/payment-gateway/types";
 
 /**
  * Mock gateway never talks to Sadad. begin returns a local marker; settlement
@@ -7,20 +10,20 @@ import type { CheckoutIntent, CheckoutLaunch } from '@/ordering/payment-gateway/
  */
 export function createMockGateway(): HostedPaymentGateway {
   return {
-    name: 'mock',
-    webhookAck: { status: 'success' },
+    name: "mock",
+    webhookAck: { status: "success" },
     begin(intent: CheckoutIntent): Promise<CheckoutLaunch> {
       return Promise.resolve({
         action: `/api/orders/${intent.orderId}/mock-pay`,
-        method: 'POST',
-        fields: { mode: 'mock' },
+        method: "POST",
+        fields: { mode: "mock" },
       });
     },
     verifyCallback() {
-      return Promise.reject(new Error('MOCK_NO_CALLBACK'));
+      return Promise.reject(new Error("MOCK_NO_CALLBACK"));
     },
     verifyWebhook() {
-      return Promise.reject(new Error('MOCK_NO_WEBHOOK'));
+      return Promise.reject(new Error("MOCK_NO_WEBHOOK"));
     },
   };
 }

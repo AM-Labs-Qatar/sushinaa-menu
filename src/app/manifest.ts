@@ -16,9 +16,21 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const host = h.get("x-forwarded-host") ?? h.get("host");
 
   if (isAdminHost(host)) {
-    return buildPwaManifest({ surface: "admin", lang, brand, startUrl: "/", scope: "/" });
+    return buildPwaManifest({
+      surface: "admin",
+      lang,
+      brand,
+      startUrl: "/",
+      scope: "/",
+    });
   }
 
   const storefront = await currentStorefront();
-  return buildPwaManifest({ surface: storefront.mode, lang, brand, startUrl: "/", scope: "/" });
+  return buildPwaManifest({
+    surface: storefront.mode,
+    lang,
+    brand,
+    startUrl: "/",
+    scope: "/",
+  });
 }

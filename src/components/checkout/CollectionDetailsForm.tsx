@@ -1,9 +1,13 @@
-'use client';
+"use client";
 
-import { useRef, useState } from 'react';
-import { customerSchema, digits, type Customer } from '@/ordering/checkout/validation';
-import { CarBrandPicker } from './CarBrandPicker';
-import type { Lang } from '@/i18n/localize';
+import { useRef, useState } from "react";
+import {
+  customerSchema,
+  digits,
+  type Customer,
+} from "@/ordering/checkout/validation";
+import { CarBrandPicker } from "./CarBrandPicker";
+import type { Lang } from "@/i18n/localize";
 
 type Text = (en: string, ar: string) => string;
 
@@ -52,35 +56,43 @@ export function CollectionDetailsForm({
   return (
     <form id="collection-details" onSubmit={validate} noValidate>
       <div className="checkout-fields">
-        {(['name', 'phone', 'brand', 'plate'] as const).map((key) => {
-          if (key === 'brand') {
+        {(["name", "phone", "brand", "plate"] as const).map((key) => {
+          if (key === "brand") {
             return (
               <CarBrandPicker
                 key={key}
                 value={customer.brand}
                 lang={lang}
-                invalid={errors.includes('brand')}
+                invalid={errors.includes("brand")}
                 onChange={(brand) => {
                   commit((current) => ({ ...current, brand }));
-                  setErrors((current) => current.filter((field) => field !== 'brand'));
+                  setErrors((current) =>
+                    current.filter((field) => field !== "brand"),
+                  );
                 }}
               />
             );
           }
           const label = {
-            name: text('Your name', 'اسمك'),
-            phone: text('Mobile number', 'رقم الجوال'),
-            plate: text('Qatar plate number', 'رقم اللوحة القطرية'),
+            name: text("Your name", "اسمك"),
+            phone: text("Mobile number", "رقم الجوال"),
+            plate: text("Qatar plate number", "رقم اللوحة القطرية"),
           }[key];
           const invalid = errors.includes(key);
-          if (key === 'plate') {
+          if (key === "plate") {
             return (
               <div key={key} className="checkout-field field-plate">
                 <label htmlFor="collection-plate">{label}</label>
                 <div className="plate-entry" dir="ltr">
                   <span className="plate-country">
-                    <span className="plate-flag" aria-hidden="true">🇶🇦</span>
-                    <span>Qatar<br /><span lang="ar">قطر</span></span>
+                    <span className="plate-flag" aria-hidden="true">
+                      🇶🇦
+                    </span>
+                    <span>
+                      Qatar
+                      <br />
+                      <span lang="ar">قطر</span>
+                    </span>
                   </span>
                   <input
                     id="collection-plate"
@@ -93,27 +105,48 @@ export function CollectionDetailsForm({
                     pattern="[0-9]{3,6}"
                     placeholder="000000"
                     value={customer.plate.slice(1)}
-                    aria-label={text('Plate number, 3 to 6 digits', 'رقم اللوحة، من ٣ إلى ٦ أرقام')}
+                    aria-label={text(
+                      "Plate number, 3 to 6 digits",
+                      "رقم اللوحة، من ٣ إلى ٦ أرقام",
+                    )}
                     aria-invalid={invalid}
-                    aria-describedby={invalid ? 'hint-plate' : undefined}
+                    aria-describedby={invalid ? "hint-plate" : undefined}
                     onChange={(e) => {
-                      const number = digits(e.target.value).replace(/\D/g, '').slice(0, 6);
-                      commit((current) => ({ ...current, plate: `${current.plate[0] || 'Q'}${number}` }));
-                      setErrors((current) => current.filter((x) => x !== 'plate'));
+                      const number = digits(e.target.value)
+                        .replace(/\D/g, "")
+                        .slice(0, 6);
+                      commit((current) => ({
+                        ...current,
+                        plate: `${current.plate[0] || "Q"}${number}`,
+                      }));
+                      setErrors((current) =>
+                        current.filter((x) => x !== "plate"),
+                      );
                     }}
                   />
-                  <strong className="plate-current-series" aria-hidden="true">{customer.plate[0] || 'Q'}</strong>
+                  <strong className="plate-current-series" aria-hidden="true">
+                    {customer.plate[0] || "Q"}
+                  </strong>
                 </div>
-                <div className="plate-series" role="group" aria-label={text('Plate letter', 'حرف اللوحة')}>
-                  {(['Q', 'T', 'R'] as const).map((series) => (
+                <div
+                  className="plate-series"
+                  role="group"
+                  aria-label={text("Plate letter", "حرف اللوحة")}
+                >
+                  {(["Q", "T", "R"] as const).map((series) => (
                     <button
                       key={series}
                       type="button"
-                      className={customer.plate[0] === series ? 'selected' : ''}
+                      className={customer.plate[0] === series ? "selected" : ""}
                       aria-pressed={customer.plate[0] === series}
                       onClick={() => {
-                        commit((current) => ({ ...current, plate: `${series}${current.plate.slice(1)}` }));
-                        setErrors((current) => current.filter((x) => x !== 'plate'));
+                        commit((current) => ({
+                          ...current,
+                          plate: `${series}${current.plate.slice(1)}`,
+                        }));
+                        setErrors((current) =>
+                          current.filter((x) => x !== "plate"),
+                        );
                       }}
                     >
                       {series}
@@ -122,19 +155,29 @@ export function CollectionDetailsForm({
                 </div>
                 {invalid && (
                   <small id="hint-plate" className="field-error">
-                    {text('Enter 3–6 digits and choose Q, T or R.', 'أدخل من ٣ إلى ٦ أرقام واختر Q أو T أو R.')}
+                    {text(
+                      "Enter 3–6 digits and choose Q, T or R.",
+                      "أدخل من ٣ إلى ٦ أرقام واختر Q أو T أو R.",
+                    )}
                   </small>
                 )}
               </div>
             );
           }
           return (
-            <label key={key} className={`checkout-field field-${key}`} htmlFor={`collection-${key}`}>
+            <label
+              key={key}
+              className={`checkout-field field-${key}`}
+              htmlFor={`collection-${key}`}
+            >
               <span>{label}</span>
-              {key === 'phone' ? (
+              {key === "phone" ? (
                 <div className="qatar-phone-field" dir="ltr">
                   <span className="qatar-phone-prefix">
-                    <span role="img" aria-label={text('Qatar flag', 'علم قطر')}>🇶🇦</span> +974
+                    <span role="img" aria-label={text("Qatar flag", "علم قطر")}>
+                      🇶🇦
+                    </span>{" "}
+                    +974
                   </span>
                   <input
                     id="collection-phone"
@@ -144,13 +187,20 @@ export function CollectionDetailsForm({
                     pattern="[0-9]*"
                     required
                     maxLength={8}
-                    value={customer.phone.replace(/^974/, '')}
+                    value={customer.phone.replace(/^974/, "")}
                     aria-invalid={invalid}
-                    aria-describedby={invalid ? 'hint-phone' : undefined}
+                    aria-describedby={invalid ? "hint-phone" : undefined}
                     onChange={(e) => {
-                      const national = digits(e.target.value).replace(/\D/g, '').slice(0, 8);
-                      commit((current) => ({ ...current, phone: national ? `974${national}` : '' }));
-                      setErrors((current) => current.filter((x) => x !== 'phone'));
+                      const national = digits(e.target.value)
+                        .replace(/\D/g, "")
+                        .slice(0, 8);
+                      commit((current) => ({
+                        ...current,
+                        phone: national ? `974${national}` : "",
+                      }));
+                      setErrors((current) =>
+                        current.filter((x) => x !== "phone"),
+                      );
                     }}
                   />
                 </div>
@@ -158,7 +208,7 @@ export function CollectionDetailsForm({
                 <input
                   id={`collection-${key}`}
                   type="text"
-                  autoComplete={key === 'name' ? 'name' : 'off'}
+                  autoComplete={key === "name" ? "name" : "off"}
                   required
                   maxLength={100}
                   value={customer[key]}
@@ -173,9 +223,12 @@ export function CollectionDetailsForm({
               )}
               {invalid && (
                 <small id={`hint-${key}`} className="field-error">
-                  {key === 'phone'
-                    ? text('Enter a valid Qatar mobile number.', 'أدخل رقم جوال قطرياً صالحاً.')
-                    : text('Please enter your name.', 'يرجى إدخال اسمك.')}
+                  {key === "phone"
+                    ? text(
+                        "Enter a valid Qatar mobile number.",
+                        "أدخل رقم جوال قطرياً صالحاً.",
+                      )
+                    : text("Please enter your name.", "يرجى إدخال اسمك.")}
                 </small>
               )}
             </label>
@@ -183,17 +236,26 @@ export function CollectionDetailsForm({
         })}
       </div>
       <details className="optional-vehicle">
-        <summary>{text('Add vehicle details', 'أضف تفاصيل السيارة')}</summary>
+        <summary>{text("Add vehicle details", "أضف تفاصيل السيارة")}</summary>
         <div className="checkout-fields">
-          {(['colour', 'instructions'] as const).map((key) => (
-            <label key={key} className={`checkout-field field-${key}`} htmlFor={`collection-${key}`}>
+          {(["colour", "instructions"] as const).map((key) => (
+            <label
+              key={key}
+              className={`checkout-field field-${key}`}
+              htmlFor={`collection-${key}`}
+            >
               <span>
-                {{
-                  colour: text('Car colour', 'لون السيارة'),
-                  instructions: text('Collection instructions', 'تعليمات الاستلام'),
-                }[key]}
+                {
+                  {
+                    colour: text("Car colour", "لون السيارة"),
+                    instructions: text(
+                      "Collection instructions",
+                      "تعليمات الاستلام",
+                    ),
+                  }[key]
+                }
               </span>
-              {key === 'instructions' ? (
+              {key === "instructions" ? (
                 <textarea
                   id={`collection-${key}`}
                   value={customer[key]}

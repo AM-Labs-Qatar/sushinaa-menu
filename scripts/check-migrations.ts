@@ -13,7 +13,8 @@ const SRC_EXT = /\.(?:ts|tsx|js|mjs|cjs)$/;
 export function migrationViolations(sql: string): string[] {
   return sql.split(/\r?\n/).flatMap((line, index) => {
     if (!FORBIDDEN.test(line)) return [];
-    if (ALLOWED_DROP_INDEX.test(line) || ALLOWED_DROP_COLUMN.test(line)) return [];
+    if (ALLOWED_DROP_INDEX.test(line) || ALLOWED_DROP_COLUMN.test(line))
+      return [];
     return [`line ${index + 1}: ${line.trim()}`];
   });
 }
@@ -31,9 +32,11 @@ export function checkMigrationDir(dir: string) {
 }
 
 export function srcDdlViolations(file: string, content: string): string[] {
-  return content.split(/\r?\n/).flatMap((line, index) =>
-    SRC_DDL.test(line) ? [`${file}:${index + 1}: ${line.trim()}`] : [],
-  );
+  return content
+    .split(/\r?\n/)
+    .flatMap((line, index) =>
+      SRC_DDL.test(line) ? [`${file}:${index + 1}: ${line.trim()}`] : [],
+    );
 }
 
 function walkSourceFiles(dir: string, out: string[] = []): string[] {
@@ -48,14 +51,18 @@ function walkSourceFiles(dir: string, out: string[] = []): string[] {
 export function checkSrcNoDdl(srcDir: string) {
   const failures: string[] = [];
   for (const file of walkSourceFiles(srcDir)) {
-    const rel = file.startsWith(`${srcDir}/`) ? `src/${file.slice(srcDir.length + 1)}` : file;
+    const rel = file.startsWith(`${srcDir}/`)
+      ? `src/${file.slice(srcDir.length + 1)}`
+      : file;
     const hits = srcDdlViolations(rel, readFileSync(file, "utf8"));
     for (const hit of hits) failures.push(hit);
   }
   return failures;
 }
 
-const invoked = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
+const invoked =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
 if (invoked) {
   const failures = [
     ...checkMigrationDir(join(process.cwd(), "db/migrations")),

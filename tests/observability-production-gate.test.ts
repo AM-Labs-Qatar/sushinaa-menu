@@ -83,7 +83,10 @@ test("withObservabilityConfig bridges non-production flag as 0 and keeps other f
   process.env.VERCEL_ENV = "production";
   process.env.APP_ENV = "dev";
   try {
-    const input: { poweredByHeader: boolean; env: Record<string, string | undefined> } = {
+    const input: {
+      poweredByHeader: boolean;
+      env: Record<string, string | undefined>;
+    } = {
       poweredByHeader: false,
       env: { EXISTING: "yes" },
     };

@@ -1,3 +1,6 @@
 [test]
 root = "tests"
 pathIgnorePatterns = ["tests/browser/**"]
+
+[fmt]
+ignorePatterns = ["src/app/admin/operations.css"]

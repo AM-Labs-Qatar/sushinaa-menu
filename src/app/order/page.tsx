@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation';
+import { redirect } from "next/navigation";
 
 export default function OrderPage() {
-  redirect('/down-town');
+  redirect("/down-town");
 }

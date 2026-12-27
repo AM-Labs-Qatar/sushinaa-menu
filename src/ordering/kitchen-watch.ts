@@ -1,8 +1,8 @@
-import { db } from '@/cms/db';
-import { branchClause, type BranchScope } from './scope';
-import { activeStatuses, statusInSql } from './status';
-import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
-import { initOrders } from './checkout/repository';
+import { db } from "@/cms/db";
+import { branchClause, type BranchScope } from "./scope";
+import { activeStatuses, statusInSql } from "./status";
+import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
+import { initOrders } from "./checkout/repository";
 
 const activeSql = statusInSql(activeStatuses);
 
@@ -11,11 +11,18 @@ const activeSql = statusInSql(activeStatuses);
  * every orders write, so an unchanged value means every board query would return
  * what it returned last time. One primary-key read.
  */
-export async function orderActivityVersion(scope: BranchScope): Promise<string> {
-  if (scope.kind === 'none') return 'none';
+export async function orderActivityVersion(
+  scope: BranchScope,
+): Promise<string> {
+  if (scope.kind === "none") return "none";
   await initOrders();
-  const key = scope.kind === 'branch' ? scope.branchId : '*';
-  const row = (await db.execute({ sql: 'SELECT version FROM order_activity WHERE scope=?', args: [key] })).rows[0];
+  const key = scope.kind === "branch" ? scope.branchId : "*";
+  const row = (
+    await db.execute({
+      sql: "SELECT version FROM order_activity WHERE scope=?",
+      args: [key],
+    })
+  ).rows[0];
   return `${key}:${Number(row?.version ?? 0)}`;
 }
 
@@ -24,26 +31,30 @@ export async function orderActivityVersion(scope: BranchScope): Promise<string> 
  * SSE watchers read it only after orderActivityVersion moves, and push when it changes, so tablets wake within about two seconds
  * without Redis or cross-isolate pub/sub.
  */
-export async function kitchenActivitySignal(scope: BranchScope): Promise<string> {
+export async function kitchenActivitySignal(
+  scope: BranchScope,
+): Promise<string> {
   await initOrders();
   const branch = branchClause(scope);
-  const row = (await db.execute({
-    sql: `SELECT COUNT(*) AS n,
+  const row = (
+    await db.execute({
+      sql: `SELECT COUNT(*) AS n,
         COALESCE(MAX(updated_at), '') AS updated_at,
         COALESCE(MAX(amended_at), '') AS amended_at,
         COALESCE(MAX(customer_arrived_at), '') AS arrived_at,
         COALESCE(MAX(COALESCE(paid_at, created_at)), '') AS sort_at
       FROM orders
       WHERE ${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED} AND ${activeSql}`,
-    args: branch.args,
-  })).rows[0];
+      args: branch.args,
+    })
+  ).rows[0];
   return [
     String(row?.n ?? 0),
-    String(row?.updated_at ?? ''),
-    String(row?.amended_at ?? ''),
-    String(row?.arrived_at ?? ''),
-    String(row?.sort_at ?? ''),
-  ].join('|');
+    String(row?.updated_at ?? ""),
+    String(row?.amended_at ?? ""),
+    String(row?.arrived_at ?? ""),
+    String(row?.sort_at ?? ""),
+  ].join("|");
 }
 
 /** SSE watch tick. An idle tick reads one order_activity row. */

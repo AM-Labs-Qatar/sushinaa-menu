@@ -52,7 +52,9 @@ export function ItemEditor({
         dishes.map((d) => d.id),
       );
     return dishSchema
-      .superRefine((d, ctx) => dishLimitIssues(d, item).forEach((i) => ctx.addIssue(i)))
+      .superRefine((d, ctx) =>
+        dishLimitIssues(d, item).forEach((i) => ctx.addIssue(i)),
+      )
       .safeParse(ready);
   };
   const errors = checked ? errorsOf(validate()) : {};

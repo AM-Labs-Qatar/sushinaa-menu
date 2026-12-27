@@ -6,18 +6,18 @@
  * Note: no repo file named production-payments-checklist; this is the regression
  * for the confirmed payment verify-failure lockout path.
  */
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { prepareTestSadadDb } from './helpers/test-db';
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { prepareTestSadadDb } from "./helpers/test-db";
 
-test('unsigned callback and webhook verify failures do not raise failedPaymentCount', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sn-verify-fail-'));
-  const dbPath = join(dir, 'orders.db');
-  const testSecret = 'test-secret-key-not-real';
+test("unsigned callback and webhook verify failures do not raise failedPaymentCount", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sn-verify-fail-"));
+  const dbPath = join(dir, "orders.db");
+  const testSecret = "test-secret-key-not-real";
   await prepareTestSadadDb(`file:${dbPath}`, testSecret);
   const code = `
     import assert from 'node:assert/strict';
@@ -97,16 +97,24 @@ test('unsigned callback and webhook verify failures do not raise failedPaymentCo
 
     db.close();
   `;
-  const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], {
-    encoding: 'utf8',
-    timeout: 30000,
-    cwd: process.cwd(),
-    env: {
-      ...process.env,
-      CMS_DATABASE_AUTH_TOKEN: '',
-      CMS_PUBLIC_MENU_SOURCE_URL: '',
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "-e", code],
+    {
+      encoding: "utf8",
+      timeout: 30000,
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        CMS_DATABASE_AUTH_TOKEN: "",
+        CMS_PUBLIC_MENU_SOURCE_URL: "",
+      },
     },
-  });
+  );
   rmSync(dir, { recursive: true, force: true });
-  assert.equal(result.status, 0, result.stderr || result.stdout || String(result.error));
+  assert.equal(
+    result.status,
+    0,
+    result.stderr || result.stdout || String(result.error),
+  );
 });

@@ -3,7 +3,14 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import Image from "next/image";
 import type { DietFilter, Dish } from "@/catalog/menu";
-import type { Choice, ChoiceGroup as CatalogChoiceGroup, ChoiceValue, Extra, PieceCount, Selection } from "@/catalog/types";
+import type {
+  Choice,
+  ChoiceGroup as CatalogChoiceGroup,
+  ChoiceValue,
+  Extra,
+  PieceCount,
+  Selection,
+} from "@/catalog/types";
 import {
   cloneSelection,
   isOptionSelectedInValue,
@@ -47,39 +54,76 @@ type Props = {
   onSave?: (entries: { sel: Selection; note: string }[]) => void;
 };
 
-export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false, initialEntries, onSave }: Props) {
+export function DishDetailSheet({
+  dish,
+  diet = "all",
+  onClose,
+  ordering = false,
+  initialEntries,
+  onSave,
+}: Props) {
   const { add } = useCart();
   const { lang, t } = useLocale();
   const menu = useMenu();
   const formatQar = (n: number, l: Lang) => money(n, l, menu.settings);
-  const sectionName = (id: string, l: Lang) => categoryName(id, l, menu.categories);
-  const [units, setUnits] = useState<Selection[]>(() => initialEntries?.map(e => e.sel) ?? [selectionForDiet(dish, diet)]);
+  const sectionName = (id: string, l: Lang) =>
+    categoryName(id, l, menu.categories);
+  const [units, setUnits] = useState<Selection[]>(
+    () => initialEntries?.map((e) => e.sel) ?? [selectionForDiet(dish, diet)],
+  );
   const [activeUnit, setActiveUnit] = useState(0);
-  const [notes, setNotes] = useState<string[]>(() => initialEntries?.map(e => e.note) ?? [""]);
+  const [notes, setNotes] = useState<string[]>(
+    () => initialEntries?.map((e) => e.note) ?? [""],
+  );
   const [justAdded, setJustAdded] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   // The photo the full-screen viewer grows from, while it is open.
   const [viewFrom, setViewFrom] = useState<HTMLElement | null>(null);
   const addedTimer = useRef(0);
-  const { sheetRef, backdropRef, trackPointer, movePointer, endPointer, requestClose } =
-    useSheetDismiss(true, onClose);
+  const {
+    sheetRef,
+    backdropRef,
+    trackPointer,
+    movePointer,
+    endPointer,
+    requestClose,
+  } = useSheetDismiss(true, onClose);
 
   useEffect(() => {
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const trigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     closeRef.current?.focus();
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") requestClose();
-      if (ordering && e.key === "Tab" && sheetRef.current?.contains(document.activeElement)) {
-        const controls = Array.from(sheetRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex="0"]')).filter(node => node.getClientRects().length > 0);
-        const first = controls[0], last = controls[controls.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
-        if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+      if (
+        ordering &&
+        e.key === "Tab" &&
+        sheetRef.current?.contains(document.activeElement)
+      ) {
+        const controls = Array.from(
+          sheetRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+          ),
+        ).filter((node) => node.getClientRects().length > 0);
+        const first = controls[0],
+          last = controls[controls.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        }
+        if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
       }
     }
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      if (ordering && trigger?.isConnected) trigger.focus({ preventScroll: true });
+      if (ordering && trigger?.isConnected)
+        trigger.focus({ preventScroll: true });
     };
   }, [requestClose, ordering, sheetRef]);
 
@@ -91,10 +135,14 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
   const ready = units.every((item) => isSelectionComplete(current, item));
   const photo = sheetImageFor(current, shown);
   const patterned = photo.startsWith("/brand/");
-  const featured = menu.categories.find((c) => c.id === current.section)?.featured;
+  const featured = menu.categories.find(
+    (c) => c.id === current.section,
+  )?.featured;
 
   function setShown(next: Selection) {
-    setUnits((prev) => prev.map((item, index) => (index === activeUnit ? next : item)));
+    setUnits((prev) =>
+      prev.map((item, index) => (index === activeUnit ? next : item)),
+    );
   }
 
   function changeQty(next: number) {
@@ -103,17 +151,25 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
       if (count === prev.length) return prev;
       if (count < prev.length) return prev.slice(0, count);
       const seed = prev[prev.length - 1] ?? {};
-      const extra = Array.from({ length: count - prev.length }, () => cloneSelection(seed));
+      const extra = Array.from({ length: count - prev.length }, () =>
+        cloneSelection(seed),
+      );
       return [...prev, ...extra];
     });
-    setNotes((prev) => Array.from({ length: count }, (_, index) => prev[index] ?? ""));
+    setNotes((prev) =>
+      Array.from({ length: count }, (_, index) => prev[index] ?? ""),
+    );
     setActiveUnit((index) => Math.min(index, count - 1));
   }
 
   function onAdd() {
     if (!ready || justAdded) return;
-    if (onSave) onSave(units.map((sel, index) => ({ sel, note: notes[index] ?? "" })));
-    else units.forEach((item, index) => add(current.id, item, 1, notes[index] ?? ""));
+    if (onSave)
+      onSave(units.map((sel, index) => ({ sel, note: notes[index] ?? "" })));
+    else
+      units.forEach((item, index) =>
+        add(current.id, item, 1, notes[index] ?? ""),
+      );
     setJustAdded(true);
     window.clearTimeout(addedTimer.current);
     addedTimer.current = window.setTimeout(() => requestClose(), 280);
@@ -124,7 +180,9 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
     if (!sheet) return;
     const target = e.target as HTMLElement;
     const onGrab = Boolean(target.closest(".sheet-grab, .detail-photo-wrap"));
-    const onControl = Boolean(target.closest("button, a, input, textarea, label"));
+    const onControl = Boolean(
+      target.closest("button, a, input, textarea, label"),
+    );
     if (onControl && !onGrab) return;
     if (!onGrab && sheet.scrollTop > 2) return;
     trackPointer(e);
@@ -161,7 +219,10 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
           ) : (
             <Image
               src={photo}
-              alt={(lang==="ar"?current.imageAltAr:current.imageAlt)||`${pickName(current, lang)}. ${dishDescription(current, lang)}`}
+              alt={
+                (lang === "ar" ? current.imageAltAr : current.imageAlt) ||
+                `${pickName(current, lang)}. ${dishDescription(current, lang)}`
+              }
               fill
               sizes="(max-width: 430px) 100vw, 430px"
               unoptimized
@@ -196,7 +257,12 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
           >
             {featured ? t.newOnMenu : sectionName(current.section, lang)}
           </p>
-          <button ref={closeRef} type="button" className="ticket-close" onClick={requestClose}>
+          <button
+            ref={closeRef}
+            type="button"
+            className="ticket-close"
+            onClick={requestClose}
+          >
             {t.close}
           </button>
         </header>
@@ -241,9 +307,24 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
         <Configurator dish={current} sel={shown} setSel={setShown} />
 
         <label className="order-comment">
-          <span>{units.length > 1 ? `${t.comment} · ${t.itemNumber(activeUnit + 1)}` : t.comment}</span>
-          <textarea value={notes[activeUnit] ?? ""} maxLength={400} rows={3} placeholder={t.commentPlaceholder}
-            onChange={(e) => setNotes((prev) => prev.map((note, index) => index === activeUnit ? e.target.value : note))} />
+          <span>
+            {units.length > 1
+              ? `${t.comment} · ${t.itemNumber(activeUnit + 1)}`
+              : t.comment}
+          </span>
+          <textarea
+            value={notes[activeUnit] ?? ""}
+            maxLength={400}
+            rows={3}
+            placeholder={t.commentPlaceholder}
+            onChange={(e) =>
+              setNotes((prev) =>
+                prev.map((note, index) =>
+                  index === activeUnit ? e.target.value : note,
+                ),
+              )
+            }
+          />
         </label>
         <div className="detail-foot">
           <div className="line-qty">
@@ -275,7 +356,13 @@ export function DishDetailSheet({ dish, diet = "all", onClose, ordering = false,
             onClick={onAdd}
             disabled={!ready}
           >
-            {justAdded ? (onSave ? (lang === "ar" ? "تم الحفظ" : "Saved") : t.added) : `${onSave ? (lang === "ar" ? "حفظ التغييرات" : "Save changes") : t.addToOrder} · ${formatQar(total, lang)}`}
+            {justAdded
+              ? onSave
+                ? lang === "ar"
+                  ? "تم الحفظ"
+                  : "Saved"
+                : t.added
+              : `${onSave ? (lang === "ar" ? "حفظ التغييرات" : "Save changes") : t.addToOrder} · ${formatQar(total, lang)}`}
           </Button>
         </div>
       </div>
@@ -297,7 +384,9 @@ function Configurator({
   const fieldLabel = (s: string, l: Lang) => getFieldLabel(s, l, menu.fields);
   const kind = dish.kind;
   const label = (name: string) => fieldLabel(name, lang);
-  const named = <T extends { id: string; name: string; nameAr?: string; spicy?: boolean }>(
+  const named = <
+    T extends { id: string; name: string; nameAr?: string; spicy?: boolean },
+  >(
     items: T[],
   ) => items.map((item) => ({ ...item, name: pickName(item, lang) }));
   const extras = kind.type === "addons" ? kind.extras : dish.extras;
@@ -371,21 +460,26 @@ function Configurator({
           ) : null}
           <ChoiceRow
             label={label("Pieces")}
-            options={pieceOptions(kind.proteins.find((p) => p.id === sel.protein) ?? kind.proteins[0]).map(
-              (n) => {
-                const protein = kind.proteins.find((p) => p.id === sel.protein) ?? kind.proteins[0];
-                return {
-                  id: String(n),
-                  name: `${n}`,
-                  price: shownLeaf(
-                    protein.prices[n] ?? 0,
-                    protein.saleQar?.[String(n)],
-                  ),
-                };
-              },
-            )}
+            options={pieceOptions(
+              kind.proteins.find((p) => p.id === sel.protein) ??
+                kind.proteins[0],
+            ).map((n) => {
+              const protein =
+                kind.proteins.find((p) => p.id === sel.protein) ??
+                kind.proteins[0];
+              return {
+                id: String(n),
+                name: `${n}`,
+                price: shownLeaf(
+                  protein.prices[n] ?? 0,
+                  protein.saleQar?.[String(n)],
+                ),
+              };
+            })}
             value={sel.pieces != null ? String(sel.pieces) : undefined}
-            onChange={(id) => setSel({ ...sel, pieces: Number(id) as PieceCount })}
+            onChange={(id) =>
+              setSel({ ...sel, pieces: Number(id) as PieceCount })
+            }
           />
           {kind.topping ? (
             <ChoiceGroupControl
@@ -504,7 +598,9 @@ function Configurator({
             const cur = sel.extras ?? [];
             setSel({
               ...sel,
-              extras: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+              extras: cur.includes(id)
+                ? cur.filter((x) => x !== id)
+                : [...cur, id],
             });
           }}
         />
@@ -568,8 +664,12 @@ function ChoiceGroupControl({
   );
 }
 
-function pieceOptions(protein: { prices: Partial<Record<PieceCount, number>> }): PieceCount[] {
-  return ([4, 6, 8, 12, 24] as PieceCount[]).filter((n) => protein.prices[n] != null);
+function pieceOptions(protein: {
+  prices: Partial<Record<PieceCount, number>>;
+}): PieceCount[] {
+  return ([4, 6, 8, 12, 24] as PieceCount[]).filter(
+    (n) => protein.prices[n] != null,
+  );
 }
 
 function ChoiceRow({
@@ -636,7 +736,11 @@ function PartyStarters({
     return (
       <ChoiceRow
         label={fieldLabel("Starter", lang)}
-        options={options.map((opt) => ({ id: opt.id, name: show(opt), spicy: opt.spicy }))}
+        options={options.map((opt) => ({
+          id: opt.id,
+          name: show(opt),
+          spicy: opt.spicy,
+        }))}
         value={selected[0]}
         onChange={(id) => onChange([id])}
       />
@@ -785,7 +889,11 @@ function ExtraList({
           const on = selected.includes(ex.id);
           return (
             <label key={ex.id} className={`extra ${on ? "extra-on" : ""}`}>
-              <input type="checkbox" checked={on} onChange={() => onToggle(ex.id)} />
+              <input
+                type="checkbox"
+                checked={on}
+                onChange={() => onToggle(ex.id)}
+              />
               <span>{pickName(ex, lang)}</span>
               <em>
                 <PriceShown price={shownLeaf(ex.priceQar, ex.saleQar)} plus />

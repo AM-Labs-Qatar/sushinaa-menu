@@ -10,14 +10,27 @@ const MIGRATION_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at TEXT NOT NULL
 )`;
 
-const BASELINE_IDS = Array.from({ length: 23 }, (_, i) => String(i + 1).padStart(4, "0"));
+const BASELINE_IDS = Array.from({ length: 23 }, (_, i) =>
+  String(i + 1).padStart(4, "0"),
+);
 
 const REQUIRED_COLUMNS: Record<string, readonly string[]> = {
   menu: ["id", "revision", "content"],
   sessions: ["token", "expires"],
   media: ["id", "content", "type"],
   login_attempts: ["key", "failures", "started"],
-  audit: ["id", "at", "actor", "action", "entity_type", "entity_id", "label", "diff", "ip", "user_agent"],
+  audit: [
+    "id",
+    "at",
+    "actor",
+    "action",
+    "entity_type",
+    "entity_id",
+    "label",
+    "diff",
+    "ip",
+    "user_agent",
+  ],
   orders: [
     "id",
     "branch_id",
@@ -57,7 +70,15 @@ const REQUIRED_COLUMNS: Record<string, readonly string[]> = {
     "closed_at",
     "payment_attention",
   ],
-  payment_attempts: ["id", "order_id", "provider", "reference", "status", "created_at", "updated_at"],
+  payment_attempts: [
+    "id",
+    "order_id",
+    "provider",
+    "reference",
+    "status",
+    "created_at",
+    "updated_at",
+  ],
   order_events: ["id", "order_id", "provider_event", "type", "created_at"],
   order_outbox: ["id", "order_id", "event", "created_at", "delivered_at"],
   staff_users: [
@@ -71,7 +92,13 @@ const REQUIRED_COLUMNS: Record<string, readonly string[]> = {
     "created_at",
     "updated_at",
   ],
-  staff_sessions: ["token_hash", "user_id", "auth_version", "expires", "created_at"],
+  staff_sessions: [
+    "token_hash",
+    "user_id",
+    "auth_version",
+    "expires",
+    "created_at",
+  ],
   order_edits: [
     "id",
     "order_id",
@@ -85,7 +112,14 @@ const REQUIRED_COLUMNS: Record<string, readonly string[]> = {
     "after_total_minor",
     "created_at",
   ],
-  order_adjustments: ["id", "order_id", "edit_id", "amount_minor", "created_at", "settled_at"],
+  order_adjustments: [
+    "id",
+    "order_id",
+    "edit_id",
+    "amount_minor",
+    "created_at",
+    "settled_at",
+  ],
   payment_events: [
     "id",
     "order_id",
@@ -114,7 +148,15 @@ const REQUIRED_COLUMNS: Record<string, readonly string[]> = {
     "created_at",
     "updated_at",
   ],
-  order_tenders: ["id", "order_id", "kind", "amount_minor", "created_at", "card_last4", "position"],
+  order_tenders: [
+    "id",
+    "order_id",
+    "kind",
+    "amount_minor",
+    "created_at",
+    "card_last4",
+    "position",
+  ],
   supervisor_pins: ["branch_id", "pin_hash", "set_by", "set_at", "updated_at"],
   supervisor_approvals: [
     "id",
@@ -175,7 +217,10 @@ const REQUIRED_TRIGGERS = [
 
 export class BaselineRefused extends Error {}
 
-function resolveTargetAppEnv(url: string, rawAppEnv: string | undefined): "prod" | "dev" | "local" {
+function resolveTargetAppEnv(
+  url: string,
+  rawAppEnv: string | undefined,
+): "prod" | "dev" | "local" {
   const trimmed = rawAppEnv?.trim().toLowerCase() ?? "";
   if (!trimmed) {
     if (url.startsWith("file:")) return "local";
@@ -192,7 +237,9 @@ function resolveTargetAppEnv(url: string, rawAppEnv: string | undefined): "prod"
 
 async function readMarkerEnvironment(client: Client): Promise<string | null> {
   try {
-    const result = await client.execute("SELECT environment FROM env_marker WHERE id = 1");
+    const result = await client.execute(
+      "SELECT environment FROM env_marker WHERE id = 1",
+    );
     const value = result.rows[0]?.environment;
     return typeof value === "string" ? value : null;
   } catch (error) {
@@ -211,7 +258,9 @@ async function verifySchemaViaPragma(client: Client) {
     const present = new Set(info.rows.map((row) => String(row.name)));
     for (const column of columns) {
       if (!present.has(column)) {
-        throw new BaselineRefused(`Baseline refused: missing column ${table}.${column}.`);
+        throw new BaselineRefused(
+          `Baseline refused: missing column ${table}.${column}.`,
+        );
       }
     }
   }
@@ -221,18 +270,24 @@ async function verifySchemaViaPragma(client: Client) {
     const present = new Set(list.rows.map((row) => String(row.name)));
     for (const index of indexes) {
       if (!present.has(index)) {
-        throw new BaselineRefused(`Baseline refused: missing index ${table}.${index}.`);
+        throw new BaselineRefused(
+          `Baseline refused: missing index ${table}.${index}.`,
+        );
       }
     }
   }
 
   const triggerRows = (
-    await client.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+    await client.execute(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger'",
+    )
   ).rows;
   const triggers = new Set(triggerRows.map((row) => String(row.name)));
   for (const trigger of REQUIRED_TRIGGERS) {
     if (!triggers.has(trigger)) {
-      throw new BaselineRefused(`Baseline refused: missing trigger ${trigger}.`);
+      throw new BaselineRefused(
+        `Baseline refused: missing trigger ${trigger}.`,
+      );
     }
   }
 }
@@ -242,8 +297,12 @@ export async function baseline(
   authToken?: string,
   options: { migrationsDir?: string; appEnv?: string } = {},
 ) {
-  const appEnv = resolveTargetAppEnv(url, options.appEnv ?? process.env.APP_ENV);
-  const migrationsDir = options.migrationsDir ?? join(process.cwd(), "db/migrations");
+  const appEnv = resolveTargetAppEnv(
+    url,
+    options.appEnv ?? process.env.APP_ENV,
+  );
+  const migrationsDir =
+    options.migrationsDir ?? join(process.cwd(), "db/migrations");
   const files = readdirSync(migrationsDir)
     .filter((name) => name.endsWith(".sql"))
     .sort();
@@ -259,7 +318,9 @@ export async function baseline(
   }
   for (const id of BASELINE_IDS) {
     if (!byId.has(id)) {
-      throw new BaselineRefused(`Missing migration file for baseline id ${id}.`);
+      throw new BaselineRefused(
+        `Missing migration file for baseline id ${id}.`,
+      );
     }
   }
 
@@ -267,21 +328,31 @@ export async function baseline(
   try {
     const marker = await readMarkerEnvironment(client);
     if (appEnv === "prod" && marker !== null && marker !== "production") {
-      throw new BaselineRefused("Refusing baseline: env_marker is not production for APP_ENV=prod.");
+      throw new BaselineRefused(
+        "Refusing baseline: env_marker is not production for APP_ENV=prod.",
+      );
     }
     if (appEnv === "dev" && marker !== null && marker !== "development") {
-      throw new BaselineRefused("Refusing baseline: env_marker is not development for APP_ENV=dev.");
+      throw new BaselineRefused(
+        "Refusing baseline: env_marker is not development for APP_ENV=dev.",
+      );
     }
     if (appEnv === "local" && marker === "production") {
-      throw new BaselineRefused("Refusing baseline: local cannot baseline a production marker database.");
+      throw new BaselineRefused(
+        "Refusing baseline: local cannot baseline a production marker database.",
+      );
     }
 
     await verifySchemaViaPragma(client);
 
     let existing = new Map<string, string>();
     try {
-      const rows = (await client.execute("SELECT id, checksum FROM schema_migrations")).rows;
-      existing = new Map(rows.map((row) => [String(row.id), String(row.checksum)]));
+      const rows = (
+        await client.execute("SELECT id, checksum FROM schema_migrations")
+      ).rows;
+      existing = new Map(
+        rows.map((row) => [String(row.id), String(row.checksum)]),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!/no such table/i.test(message)) throw error;
@@ -293,7 +364,9 @@ export async function baseline(
       const recorded = existing.get(id);
       if (recorded !== undefined) {
         if (recorded !== entry.checksum) {
-          throw new BaselineRefused(`Migration ${entry.name} checksum mismatch in schema_migrations.`);
+          throw new BaselineRefused(
+            `Migration ${entry.name} checksum mismatch in schema_migrations.`,
+          );
         }
         continue;
       }
@@ -321,14 +394,20 @@ async function main() {
   const url = process.env.CMS_DATABASE_URL || "file:./data/menu.db";
   const recorded = await baseline(url, process.env.CMS_DATABASE_AUTH_TOKEN);
   process.stdout.write(
-    recorded ? `Baselined ${recorded} migration(s).\n` : "All baseline migrations already recorded.\n",
+    recorded
+      ? `Baselined ${recorded} migration(s).\n`
+      : "All baseline migrations already recorded.\n",
   );
 }
 
-const invoked = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
+const invoked =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
 if (invoked) {
   main().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "Baseline failed."}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : "Baseline failed."}\n`,
+    );
     process.exitCode = 1;
   });
 }

@@ -1,4 +1,9 @@
-import type { ChoiceGroup, ChoiceValue, Dish, Selection } from "@/catalog/types";
+import type {
+  ChoiceGroup,
+  ChoiceValue,
+  Dish,
+  Selection,
+} from "@/catalog/types";
 import { pickName, type Lang } from "@/i18n/localize";
 
 /** Extract selected option IDs in canonical list order (empty when unset). */
@@ -12,14 +17,19 @@ export function selectedChoiceIds(value: ChoiceValue | undefined): string[] {
  * undefined when empty, scalar string for 1 pick (preserving existing serialized keys),
  * sorted unique string[] for 2+ picks (deterministic order-independent equality).
  */
-export function normalizeChoiceValue(ids: readonly string[]): ChoiceValue | undefined {
+export function normalizeChoiceValue(
+  ids: readonly string[],
+): ChoiceValue | undefined {
   const unique = [...new Set(ids)].filter(Boolean).sort();
   if (unique.length === 0) return undefined;
   return unique.length === 1 ? unique[0] : unique;
 }
 
 /** Membership check that handles scalar string, string[], or undefined safely. */
-export function isOptionSelectedInValue(value: ChoiceValue | undefined, optionId: string): boolean {
+export function isOptionSelectedInValue(
+  value: ChoiceValue | undefined,
+  optionId: string,
+): boolean {
   if (value === undefined) return false;
   return Array.isArray(value) ? value.includes(optionId) : value === optionId;
 }
@@ -41,11 +51,19 @@ export function toggleChoiceGroup(
   if (!group.multiple) return optionId;
   if (target.exclusive) return optionId;
 
-  const exclusiveIds = new Set(group.options.filter((option) => option.exclusive).map((option) => option.id));
-  const currentNonExclusive = selectedChoiceIds(current).filter((id) => !exclusiveIds.has(id));
+  const exclusiveIds = new Set(
+    group.options
+      .filter((option) => option.exclusive)
+      .map((option) => option.id),
+  );
+  const currentNonExclusive = selectedChoiceIds(current).filter(
+    (id) => !exclusiveIds.has(id),
+  );
   if (currentNonExclusive.includes(optionId)) {
     const remaining = currentNonExclusive.filter((id) => id !== optionId);
-    return remaining.length >= 1 ? normalizeChoiceValue(remaining) : normalizeChoiceValue(currentNonExclusive);
+    return remaining.length >= 1
+      ? normalizeChoiceValue(remaining)
+      : normalizeChoiceValue(currentNonExclusive);
   }
   return normalizeChoiceValue([...currentNonExclusive, optionId]);
 }
@@ -90,7 +108,10 @@ export function formatChoiceGroupSelection(
 }
 
 /** Map a selection key to the catalog ChoiceGroup it belongs to on a dish, if any. */
-export function choiceGroupForKey(dish: Pick<Dish, "kind">, key: string): ChoiceGroup | undefined {
+export function choiceGroupForKey(
+  dish: Pick<Dish, "kind">,
+  key: string,
+): ChoiceGroup | undefined {
   const kind = dish.kind;
   if (kind.type === "roll") {
     if (key === "topping") return kind.topping;

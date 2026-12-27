@@ -42,14 +42,21 @@ export function readOnlySource(client: Client): Client {
   const read = async (sql: string) => {
     const text = sql.trim();
     if (text !== MENU_SQL && text !== MEDIA_SQL && text !== MARKER_SQL) {
-      throw new CopyRefused("The source database is read-only. Only menu and media may be read.");
+      throw new CopyRefused(
+        "The source database is read-only. Only menu and media may be read.",
+      );
     }
     return client.execute(text);
   };
   return new Proxy(client, {
     get(target, prop, receiver) {
       if (prop === "execute") return (sql: string) => read(String(sql));
-      if (prop === "batch" || prop === "transaction" || prop === "executeMultiple" || prop === "migrate") {
+      if (
+        prop === "batch" ||
+        prop === "transaction" ||
+        prop === "executeMultiple" ||
+        prop === "migrate"
+      ) {
         return async () => {
           throw new CopyRefused("The source database is read-only.");
         };
@@ -89,26 +96,44 @@ export async function copyMenuAndMedia(endpoints: CopyEndpoints) {
     endpoints.allowFileFixture &&
     endpoints.sourceUrl.startsWith("file:") &&
     endpoints.targetUrl.startsWith("file:");
-  if (!fileFixture && (endpoints.sourceUrl.startsWith("file:") || endpoints.targetUrl.startsWith("file:"))) {
-    throw new CopyRefused("Remote URLs are required unless allowFileFixture is enabled.");
+  if (
+    !fileFixture &&
+    (endpoints.sourceUrl.startsWith("file:") ||
+      endpoints.targetUrl.startsWith("file:"))
+  ) {
+    throw new CopyRefused(
+      "Remote URLs are required unless allowFileFixture is enabled.",
+    );
   }
 
   const source = readOnlySource(
-    createClient({ url: endpoints.sourceUrl, authToken: endpoints.sourceToken }),
+    createClient({
+      url: endpoints.sourceUrl,
+      authToken: endpoints.sourceToken,
+    }),
   );
-  const target = createClient({ url: endpoints.targetUrl, authToken: endpoints.targetToken });
+  const target = createClient({
+    url: endpoints.targetUrl,
+    authToken: endpoints.targetToken,
+  });
   try {
     const sourceMarker = await marker(source);
     if (sourceMarker !== "production") {
-      throw new CopyRefused("Refusing to read. The source marker is not production.");
+      throw new CopyRefused(
+        "Refusing to read. The source marker is not production.",
+      );
     }
     const current = await marker(target);
     if (current !== null && current !== "development") {
-      throw new CopyRefused("Refusing to write. The target marker is not development.");
+      throw new CopyRefused(
+        "Refusing to write. The target marker is not development.",
+      );
     }
     await target.batch(TARGET_SCHEMA, "write");
     if (current === null) {
-      await target.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'development')");
+      await target.execute(
+        "INSERT INTO env_marker (id, environment) VALUES (1, 'development')",
+      );
     }
 
     const menu = await source.execute(MENU_SQL);
@@ -170,10 +195,14 @@ async function main() {
   );
 }
 
-const invoked = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
+const invoked =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
 if (invoked) {
   main().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "Copy failed."}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : "Copy failed."}\n`,
+    );
     process.exitCode = 1;
   });
 }

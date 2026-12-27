@@ -27,7 +27,9 @@ async function main() {
       : "remote database";
     const { menu, revision } = await readMenu();
     const { menu: next, changed } = withCardPhotos(menu);
-    console.log(`${where}, revision ${revision}: ${changed.length} dishes to update.`);
+    console.log(
+      `${where}, revision ${revision}: ${changed.length} dishes to update.`,
+    );
     if (changed.length) console.log(changed.join("\n"));
     if (!changed.length || mode !== "--write") return;
     const saved = await saveMenu(next, revision, {

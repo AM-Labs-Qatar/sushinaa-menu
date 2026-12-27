@@ -36,7 +36,9 @@ export function voidOrderStatements(
   return [
     {
       sql: `UPDATE orders SET voided_at=?, void_reason=?, void_note=?, closed_at=COALESCE(closed_at, ?) WHERE id=? AND ${branchSql} AND ${CMS_KITCHEN} AND ${NOT_VOIDED} AND status<>'cancelled'`,
-      args: [at, reason, note || null, at, orderId, ...branchArgs] as (string | number | null)[],
+      args: [at, reason, note || null, at, orderId, ...branchArgs] as (
+        string | number | null
+      )[],
     },
     afterChange(
       auditInsert(ctx, {
@@ -44,7 +46,13 @@ export function voidOrderStatements(
         entityType: "order",
         entityId: orderId,
         label: reason,
-        diff: { void: { reason, note, ...(refundHandled ? { refundHandled: true } : {}) } },
+        diff: {
+          void: {
+            reason,
+            note,
+            ...(refundHandled ? { refundHandled: true } : {}),
+          },
+        },
       }),
     ),
     ...releaseCouponStatements(orderId, at),
@@ -70,7 +78,8 @@ export async function voidOrder(
   approvalActor?: string,
 ): Promise<void> {
   const reason = input.reason;
-  if (!(voidReasonCodes as readonly string[]).includes(reason)) throw new OrderError("INVALID", 400);
+  if (!(voidReasonCodes as readonly string[]).includes(reason))
+    throw new OrderError("INVALID", 400);
   const note = (input.note ?? "").trim();
   if (reason === "other" && !note) throw new OrderError("INVALID", 400);
   if (note.length > 200) throw new OrderError("INVALID", 400);
@@ -83,12 +92,22 @@ export async function voidOrder(
     })
   ).rows[0];
   if (!current) throw new OrderError("NOT_FOUND", 404);
-  if (role !== "admin" && String(current.status) !== "completed") throw new OrderError("FORBIDDEN", 403);
-  if (typeof current.voided_at === "string" && current.voided_at) throw new OrderError("INVALID", 409);
-  if (String(current.status) === "cancelled") throw new OrderError("INVALID", 409);
+  if (role !== "admin" && String(current.status) !== "completed")
+    throw new OrderError("FORBIDDEN", 403);
+  if (typeof current.voided_at === "string" && current.voided_at)
+    throw new OrderError("INVALID", 409);
+  if (String(current.status) === "cancelled")
+    throw new OrderError("INVALID", 409);
   const paidAt = typeof current.paid_at === "string" ? current.paid_at : null;
   const refundHandled = input.refundHandled === true;
-  if (voidNeedsRefundAttestation({ paymentMethod: String(current.payment_method), paidAt, status: String(current.status) }) && !refundHandled) {
+  if (
+    voidNeedsRefundAttestation({
+      paymentMethod: String(current.payment_method),
+      paidAt,
+      status: String(current.status),
+    }) &&
+    !refundHandled
+  ) {
     throw new OrderError("REFUND_REQUIRED", 409);
   }
   if (role !== "admin") {
@@ -101,7 +120,15 @@ export async function voidOrder(
     });
   }
   const result = await db.batch(
-    voidOrderStatements(id, reason, note, refundHandled, ctx, branch.sql, branch.args),
+    voidOrderStatements(
+      id,
+      reason,
+      note,
+      refundHandled,
+      ctx,
+      branch.sql,
+      branch.args,
+    ),
     "write",
   );
   if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);

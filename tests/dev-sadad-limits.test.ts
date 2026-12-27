@@ -1,29 +1,31 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createClient } from '@libsql/client';
-import { menuSchema } from '../src/cms/schema';
-import { assertRuntimeIdentity } from '../src/cms/env-guard';
-import { sadadKeyFingerprint } from '../src/lib/deploy-env';
-import { prepareTestDb } from './helpers/test-db';
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@libsql/client";
+import { menuSchema } from "../src/cms/schema";
+import { assertRuntimeIdentity } from "../src/cms/env-guard";
+import { sadadKeyFingerprint } from "../src/lib/deploy-env";
+import { prepareTestDb } from "./helpers/test-db";
 
-const devTestKey = 'dev-limits-test-key-fixture-1';
-const devPeerKey = 'dev-limits-peer-key-fixture-2';
+const devTestKey = "dev-limits-test-key-fixture-1";
+const devPeerKey = "dev-limits-peer-key-fixture-2";
 
 async function setupDevOrder(totalMinor: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'sn-dev-limits-'));
+  const dir = mkdtempSync(join(tmpdir(), "sn-dev-limits-"));
   const dbUrl = `file:${dir}/dev.db`;
   await prepareTestDb(dbUrl, {
-    environment: 'development',
-    sadadMode: 'test',
+    environment: "development",
+    sadadMode: "test",
     sadadKeyFp: sadadKeyFingerprint(devTestKey),
     sadadPeerFp: sadadKeyFingerprint(devPeerKey),
   });
 
-  const menu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
+  const menu = menuSchema.parse(
+    JSON.parse(readFileSync("data/initial-menu.json", "utf8")),
+  );
   const openMenu = {
     ...menu,
     branches: menu.branches.map((branch) => ({
@@ -33,13 +35,13 @@ async function setupDevOrder(totalMinor: number) {
   };
 
   const client = createClient({ url: dbUrl });
-  const orderId = 'SU-00000000-0000-4000-8000-000000000021';
-  const session = 'dev-limits-session';
-  const { createHash } = await import('node:crypto');
-  const sessionHash = createHash('sha256').update(session).digest('hex');
+  const orderId = "SU-00000000-0000-4000-8000-000000000021";
+  const session = "dev-limits-session";
+  const { createHash } = await import("node:crypto");
+  const sessionHash = createHash("sha256").update(session).digest("hex");
   const now = new Date().toISOString();
   await client.execute({
-    sql: 'INSERT INTO menu (id, revision, content) VALUES (1, 1, ?)',
+    sql: "INSERT INTO menu (id, revision, content) VALUES (1, 1, ?)",
     args: [JSON.stringify(openMenu)],
   });
   await client.execute({
@@ -47,16 +49,16 @@ async function setupDevOrder(totalMinor: number) {
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     args: [
       orderId,
-      'down-town',
-      'placed',
-      'sadad',
+      "down-town",
+      "placed",
+      "sadad",
       sessionHash,
-      'idem-dev-limit',
-      'req-dev-limit',
-      JSON.stringify({ branchId: 'down-town' }),
+      "idem-dev-limit",
+      "req-dev-limit",
+      JSON.stringify({ branchId: "down-town" }),
       totalMinor,
-      'QAR',
-      '97455551234',
+      "QAR",
+      "97455551234",
       now,
       now,
     ],
@@ -73,17 +75,17 @@ function runBegin(
 ) {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    VERCEL: '',
-    APP_ENV: 'dev',
+    VERCEL: "",
+    APP_ENV: "dev",
     CMS_DATABASE_URL: dbUrl,
-    CMS_DATABASE_AUTH_TOKEN: '',
-    PAYMENT_PROVIDER: 'sadad',
-    SADAD_MODE: 'test',
+    CMS_DATABASE_AUTH_TOKEN: "",
+    PAYMENT_PROVIDER: "sadad",
+    SADAD_MODE: "test",
     SADAD_SECRET_KEY: devTestKey,
-    SADAD_MERCHANT_ID: '7015085',
-    SADAD_PUBLIC_ORIGIN: 'https://test-dev.vercel.app',
-    DEV_SADAD_ENABLED: '1',
-    DEV_SADAD_MAX_MINOR: '500',
+    SADAD_MERCHANT_ID: "7015085",
+    SADAD_PUBLIC_ORIGIN: "https://test-dev.vercel.app",
+    DEV_SADAD_ENABLED: "1",
+    DEV_SADAD_MAX_MINOR: "500",
     ...envOverrides,
   };
   for (const [k, v] of Object.entries(env)) {
@@ -92,10 +94,10 @@ function runBegin(
   return spawnSync(
     process.execPath,
     [
-      '--import',
-      'tsx',
-      '--input-type=module',
-      '-e',
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
       `
       import { beginHostedCheckout } from './src/ordering/checkout/begin-payment.ts';
       try {
@@ -106,46 +108,55 @@ function runBegin(
       }
     `,
     ],
-    { encoding: 'utf8', cwd: process.cwd(), env },
+    { encoding: "utf8", cwd: process.cwd(), env },
   );
 }
 
-test('dev Sadad limits refuse flag off, cap unset, over cap, and .sushinaa.qa origin before launch', async () => {
+test("dev Sadad limits refuse flag off, cap unset, over cap, and .sushinaa.qa origin before launch", async () => {
   const { dir, dbUrl, orderId, session } = await setupDevOrder(600);
   try {
     // 1. DEV_SADAD_ENABLED off / unset
-    for (const enabled of [undefined, '0', 'true']) {
+    for (const enabled of [undefined, "0", "true"]) {
       const res = runBegin(dbUrl, orderId, session, {
         DEV_SADAD_ENABLED: enabled,
-        DEV_SADAD_MAX_MINOR: '1000',
+        DEV_SADAD_MAX_MINOR: "1000",
       });
       assert.equal(res.status, 0, res.stderr);
-      const out = JSON.parse(res.stdout.trim()) as { ok: boolean; code: string };
+      const out = JSON.parse(res.stdout.trim()) as {
+        ok: boolean;
+        code: string;
+      };
       assert.equal(out.ok, false);
-      assert.equal(out.code, 'DEV_SADAD_DISABLED');
+      assert.equal(out.code, "DEV_SADAD_DISABLED");
     }
 
     // 2. DEV_SADAD_MAX_MINOR unset / invalid
-    for (const cap of [undefined, '', '0', '-5', '5.00', 'abc']) {
+    for (const cap of [undefined, "", "0", "-5", "5.00", "abc"]) {
       const res = runBegin(dbUrl, orderId, session, {
-        DEV_SADAD_ENABLED: '1',
+        DEV_SADAD_ENABLED: "1",
         DEV_SADAD_MAX_MINOR: cap,
       });
       assert.equal(res.status, 0, res.stderr);
-      const out = JSON.parse(res.stdout.trim()) as { ok: boolean; code: string };
+      const out = JSON.parse(res.stdout.trim()) as {
+        ok: boolean;
+        code: string;
+      };
       assert.equal(out.ok, false);
-      assert.equal(out.code, 'DEV_SADAD_MAX_MINOR_REQUIRED');
+      assert.equal(out.code, "DEV_SADAD_MAX_MINOR_REQUIRED");
     }
 
     // 3. Order total (600) > DEV_SADAD_MAX_MINOR (500)
     const overCap = runBegin(dbUrl, orderId, session, {
-      DEV_SADAD_ENABLED: '1',
-      DEV_SADAD_MAX_MINOR: '500',
+      DEV_SADAD_ENABLED: "1",
+      DEV_SADAD_MAX_MINOR: "500",
     });
     assert.equal(overCap.status, 0, overCap.stderr);
-    const overOut = JSON.parse(overCap.stdout.trim()) as { ok: boolean; code: string };
+    const overOut = JSON.parse(overCap.stdout.trim()) as {
+      ok: boolean;
+      code: string;
+    };
     assert.equal(overOut.ok, false);
-    assert.equal(overOut.code, 'DEV_SADAD_CAP_EXCEEDED');
+    assert.equal(overOut.code, "DEV_SADAD_CAP_EXCEEDED");
 
     // 4. .sushinaa.qa origin on APP_ENV=dev refused at startup AND before launch
     const client = createClient({ url: dbUrl });
@@ -154,12 +165,12 @@ test('dev Sadad limits refuse flag off, cap unset, over cap, and .sushinaa.qa or
         bypassCache: true,
         databaseUrl: dbUrl,
         env: {
-          APP_ENV: 'dev',
-          PAYMENT_PROVIDER: 'sadad',
-          SADAD_MODE: 'test',
+          APP_ENV: "dev",
+          PAYMENT_PROVIDER: "sadad",
+          SADAD_MODE: "test",
           SADAD_SECRET_KEY: devTestKey,
-          SADAD_MERCHANT_ID: '7015085',
-          SADAD_PUBLIC_ORIGIN: 'https://order.sushinaa.qa',
+          SADAD_MERCHANT_ID: "7015085",
+          SADAD_PUBLIC_ORIGIN: "https://order.sushinaa.qa",
         },
       }),
       /SADAD_ORIGIN_MISMATCH/,
@@ -167,9 +178,9 @@ test('dev Sadad limits refuse flag off, cap unset, over cap, and .sushinaa.qa or
     client.close();
 
     const originRefused = runBegin(dbUrl, orderId, session, {
-      SADAD_PUBLIC_ORIGIN: 'https://order.sushinaa.qa',
-      DEV_SADAD_ENABLED: '1',
-      DEV_SADAD_MAX_MINOR: '1000',
+      SADAD_PUBLIC_ORIGIN: "https://order.sushinaa.qa",
+      DEV_SADAD_ENABLED: "1",
+      DEV_SADAD_MAX_MINOR: "1000",
     });
     assert.equal(originRefused.status, 0, originRefused.stderr);
     assert.equal(JSON.parse(originRefused.stdout.trim()).ok, false);
@@ -186,17 +197,24 @@ test('dev Sadad limits refuse flag off, cap unset, over cap, and .sushinaa.qa or
     assert.equal(Number(launches.n), 0);
 
     // 5. Valid flag + cap + .vercel.app / localhost origin succeeds
-    for (const origin of ['https://test-dev.vercel.app', 'http://localhost:3005']) {
+    for (const origin of [
+      "https://test-dev.vercel.app",
+      "http://localhost:3005",
+    ]) {
       const ok = runBegin(dbUrl, orderId, session, {
         SADAD_PUBLIC_ORIGIN: origin,
-        DEV_SADAD_ENABLED: '1',
-        DEV_SADAD_MAX_MINOR: '600',
+        DEV_SADAD_ENABLED: "1",
+        DEV_SADAD_MAX_MINOR: "600",
       });
       assert.equal(ok.status, 0, ok.stderr);
-      const out = JSON.parse(ok.stdout.trim()) as { ok: boolean; action: string; amount: string };
+      const out = JSON.parse(ok.stdout.trim()) as {
+        ok: boolean;
+        action: string;
+        amount: string;
+      };
       assert.equal(out.ok, true);
-      assert.equal(out.action, 'https://sadadqa.com/webpurchase');
-      assert.equal(out.amount, '6.00');
+      assert.equal(out.action, "https://sadadqa.com/webpurchase");
+      assert.equal(out.amount, "6.00");
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

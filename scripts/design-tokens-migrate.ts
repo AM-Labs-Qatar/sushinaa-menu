@@ -39,7 +39,9 @@ type Opaque = {
   files: Set<string>;
 };
 
-const namedByKey = new Map(NAMED.map((item) => [rgbKey(parseNamed(item.hex)), item.name]));
+const namedByKey = new Map(
+  NAMED.map((item) => [rgbKey(parseNamed(item.hex)), item.name]),
+);
 
 function parseNamed(hex: string): RGB {
   return {
@@ -63,7 +65,9 @@ function markerBlock(id: string, lines: string[], pad: string) {
 }
 
 function replaceMarker(text: string, id: string, block: string) {
-  const re = new RegExp(`[ \\t]*\\/\\* design-tokens:start ${id} \\*\\/[\\s\\S]*?\\/\\* design-tokens:end \\*\\/\\n?`);
+  const re = new RegExp(
+    `[ \\t]*\\/\\* design-tokens:start ${id} \\*\\/[\\s\\S]*?\\/\\* design-tokens:end \\*\\/\\n?`,
+  );
   if (!re.test(text)) return null;
   return text.replace(re, block ? `${block}\n` : "");
 }
@@ -81,7 +85,9 @@ function insertGlobalMarker(text: string, id: string, lines: string[]) {
 }
 
 function insertOrderMarker(text: string, lines: string[]) {
-  const inner = lines.length ? `:root {\n${lines.map((line) => `  ${line.trim()}`).join("\n")}\n}` : "";
+  const inner = lines.length
+    ? `:root {\n${lines.map((line) => `  ${line.trim()}`).join("\n")}\n}`
+    : "";
   const block = inner
     ? `/* design-tokens:start order */\n${inner}\n/* design-tokens:end */`
     : "";
@@ -133,7 +139,9 @@ function collectOpaques(files: Map<string, string>) {
 }
 
 function mergeNear(opaques: Map<string, Opaque>) {
-  const ranked = [...opaques.values()].sort((a, b) => b.count - a.count || a.hex.localeCompare(b.hex));
+  const ranked = [...opaques.values()].sort(
+    (a, b) => b.count - a.count || a.hex.localeCompare(b.hex),
+  );
   const kept: Opaque[] = [];
   const alias = new Map<string, string>();
   const merges: string[] = [];
@@ -146,24 +154,38 @@ function mergeNear(opaques: Map<string, Opaque>) {
     alias.set(color.key, host.key);
     host.count += color.count;
     for (const file of color.files) host.files.add(file);
-    merges.push(`#${color.hex} -> #${host.hex} (channel delta <= 1, ${color.count} use${color.count === 1 ? "" : "s"})`);
+    merges.push(
+      `#${color.hex} -> #${host.hex} (channel delta <= 1, ${color.count} use${color.count === 1 ? "" : "s"})`,
+    );
   }
   return { kept, alias, merges };
 }
 
 function existingAuto(text: string) {
   const found: { scope: Scope; name: string; hex: string; key: string }[] = [];
-  const re = /--((?:admin-c|order-c|color-c)-([0-9a-f]{6}))\s*:\s*#([0-9a-f]{6})/g;
+  const re =
+    /--((?:admin-c|order-c|color-c)-([0-9a-f]{6}))\s*:\s*#([0-9a-f]{6})/g;
   for (const match of text.matchAll(re)) {
-    const scope: Scope = match[1].startsWith("admin") ? "admin" : match[1].startsWith("order") ? "order" : "global";
+    const scope: Scope = match[1].startsWith("admin")
+      ? "admin"
+      : match[1].startsWith("order")
+        ? "order"
+        : "global";
     const hex = match[3];
-    found.push({ scope, name: `--${match[1]}`, hex, key: rgbKey(parseNamed(hex)) });
+    found.push({
+      scope,
+      name: `--${match[1]}`,
+      hex,
+      key: rgbKey(parseNamed(hex)),
+    });
   }
   return found;
 }
 
 function migrateColors() {
-  const files = new Map(sourceFiles().map((file) => [file, readFileSync(file, "utf8")]));
+  const files = new Map(
+    sourceFiles().map((file) => [file, readFileSync(file, "utf8")]),
+  );
   const opaques = collectOpaques(files);
   const { kept, alias, merges } = mergeNear(opaques);
   const assigned = new Map<string, string>();
@@ -176,7 +198,8 @@ function migrateColors() {
     byScope[scope].push(`${name}: #${hex};`);
   };
   for (const text of files.values()) {
-    for (const item of existingAuto(text)) remember(item.scope, item.name, item.hex, item.key);
+    for (const item of existingAuto(text))
+      remember(item.scope, item.name, item.hex, item.key);
   }
   for (const color of kept) {
     if (assigned.has(color.key)) continue;
@@ -188,8 +211,12 @@ function migrateColors() {
   const globalsPath = path.join(ROOT, "src/app/globals.css");
   const orderPath = path.join(ROOT, "src/app/order/order.css");
   const adminPath = path.join(ROOT, "src/app/admin/admin.css");
-  for (const scope of ["global", "order", "admin"] as const) byScope[scope].sort();
-  files.set(globalsPath, insertGlobalMarker(files.get(globalsPath)!, "global", byScope.global));
+  for (const scope of ["global", "order", "admin"] as const)
+    byScope[scope].sort();
+  files.set(
+    globalsPath,
+    insertGlobalMarker(files.get(globalsPath)!, "global", byScope.global),
+  );
   files.set(orderPath, insertOrderMarker(files.get(orderPath)!, byScope.order));
   files.set(adminPath, insertAdminMarker(files.get(adminPath)!, byScope.admin));
 
@@ -203,11 +230,21 @@ function migrateColors() {
     if (text !== readFileSync(file, "utf8")) writeFileSync(file, text);
   }
   console.log(`color replacements: ${replaced}`);
-  console.log(`auto tokens: global ${byScope.global.length}, order ${byScope.order.length}, admin ${byScope.admin.length}`);
-  console.log(merges.length ? `near-dupe merges:\n${merges.join("\n")}` : "near-dupe merges: none");
+  console.log(
+    `auto tokens: global ${byScope.global.length}, order ${byScope.order.length}, admin ${byScope.admin.length}`,
+  );
+  console.log(
+    merges.length
+      ? `near-dupe merges:\n${merges.join("\n")}`
+      : "near-dupe merges: none",
+  );
 }
 
-function applyColorExprs(text: string, file: string, assigned: Map<string, string>) {
+function applyColorExprs(
+  text: string,
+  file: string,
+  assigned: Map<string, string>,
+) {
   const rel = relPath(file);
   const hits = colorHits(text).filter((hit) => {
     if (hexAllowed(rel, text, hit.start)) return false;
@@ -242,16 +279,27 @@ function applyKeywords(text: string) {
   for (const match of matches.sort((a, b) => (b.index ?? 0) - (a.index ?? 0))) {
     if (match.index == null) continue;
     const prop = propertyAt(next, match.index);
-    if (!prop || !COLOR_PROPS.has(prop) || prop.startsWith("--") || NAMED_PROPS.has(prop)) continue;
+    if (
+      !prop ||
+      !COLOR_PROPS.has(prop) ||
+      prop.startsWith("--") ||
+      NAMED_PROPS.has(prop)
+    )
+      continue;
     const token = match[1] === "white" ? "--color-white" : "--color-black";
-    next = next.slice(0, match.index) + `var(${token})` + next.slice(match.index + match[1].length);
+    next =
+      next.slice(0, match.index) +
+      `var(${token})` +
+      next.slice(match.index + match[1].length);
     count++;
   }
   return { text: next, count };
 }
 
 function migrateScales() {
-  const files = new Map(sourceFiles().map((file) => [file, readFileSync(file, "utf8")]));
+  const files = new Map(
+    sourceFiles().map((file) => [file, readFileSync(file, "utf8")]),
+  );
   const globalsPath = path.join(ROOT, "src/app/globals.css");
   const numbers = new Set<string>();
   for (const [file, text] of files) {
@@ -260,17 +308,28 @@ function migrateScales() {
       if (match.index == null) continue;
       const abs = match[1].replace("-", "");
       if (abs === "0") continue;
-      if (hexAllowed(rel, text, match.index) || inMediaHeader(text, match.index)) continue;
+      if (
+        hexAllowed(rel, text, match.index) ||
+        inMediaHeader(text, match.index)
+      )
+        continue;
       if (propertyAt(text, match.index)?.startsWith("--")) continue;
       numbers.add(abs);
     }
     for (const match of text.matchAll(/var\(--space-(\d+(?:-\d+)?)\)/g)) {
-      numbers.add(match[1].includes("-") ? match[1].replace("-", ".") : match[1]);
+      numbers.add(
+        match[1].includes("-") ? match[1].replace("-", ".") : match[1],
+      );
     }
   }
   const globals = files.get(globalsPath)!;
-  for (const match of globals.matchAll(/--space-[\d-]+\s*:\s*(\d+(?:\.\d+)?)px/g)) numbers.add(match[1]);
-  const lines = [...numbers].sort((a, b) => Number(a) - Number(b)).map((n) => `${spaceName(n)}: ${n}px;`);
+  for (const match of globals.matchAll(
+    /--space-[\d-]+\s*:\s*(\d+(?:\.\d+)?)px/g,
+  ))
+    numbers.add(match[1]);
+  const lines = [...numbers]
+    .sort((a, b) => Number(a) - Number(b))
+    .map((n) => `${spaceName(n)}: ${n}px;`);
   files.set(globalsPath, insertGlobalMarker(globals, "space", lines));
 
   let replaced = 0;
@@ -285,7 +344,11 @@ function migrateScales() {
   }
   console.log(`scale replacements: ${replaced}`);
   const uniqueSnaps = [...new Set(snaps)];
-  console.log(uniqueSnaps.length ? `duration snaps:\n${uniqueSnaps.join("\n")}` : "duration snaps: none");
+  console.log(
+    uniqueSnaps.length
+      ? `duration snaps:\n${uniqueSnaps.join("\n")}`
+      : "duration snaps: none",
+  );
 }
 
 function applyScales(text: string, rel: string, snaps: string[]) {
@@ -297,13 +360,17 @@ function applyScales(text: string, rel: string, snaps: string[]) {
     const raw = match[1];
     const abs = raw.startsWith("-") ? raw.slice(1) : raw;
     if (abs === "0") continue;
-    if (hexAllowed(rel, next, match.index) || inMediaHeader(next, match.index)) continue;
+    if (hexAllowed(rel, next, match.index) || inMediaHeader(next, match.index))
+      continue;
     const prop = propertyAt(next, match.index);
     if (!prop || prop.startsWith("--")) continue;
     const token = lengthToken(prop, abs);
     if (!token) continue;
     const expr = raw.startsWith("-") ? `calc(${token} * -1)` : token;
-    next = next.slice(0, match.index) + expr + next.slice(match.index + match[0].length);
+    next =
+      next.slice(0, match.index) +
+      expr +
+      next.slice(match.index + match[0].length);
     count++;
   }
 
@@ -327,7 +394,10 @@ function applyScales(text: string, rel: string, snaps: string[]) {
     if (propertyAt(next, match.index) !== "font-size") continue;
     const token = TEXT_REM[`${match[1]}rem`];
     if (!token) continue;
-    next = next.slice(0, match.index) + `var(${token})` + next.slice(match.index + match[0].length);
+    next =
+      next.slice(0, match.index) +
+      `var(${token})` +
+      next.slice(match.index + match[0].length);
     count++;
   }
 
@@ -339,7 +409,8 @@ function applyScales(text: string, rel: string, snaps: string[]) {
     if (!token) continue;
     const full = match[0];
     const expr = `z-index: var(${token})`;
-    next = next.slice(0, match.index) + expr + next.slice(match.index + full.length);
+    next =
+      next.slice(0, match.index) + expr + next.slice(match.index + full.length);
     count++;
   }
 
@@ -349,10 +420,18 @@ function applyScales(text: string, rel: string, snaps: string[]) {
     if (hexAllowed(rel, next, match.index)) continue;
     const prop = propertyAt(next, match.index);
     if (prop?.startsWith("--")) continue;
-    const token = DURATION_UI.has(match[1]) ? "--duration-ui" : DURATION_SHEET.has(match[1]) ? "--duration-sheet" : "";
+    const token = DURATION_UI.has(match[1])
+      ? "--duration-ui"
+      : DURATION_SHEET.has(match[1])
+        ? "--duration-sheet"
+        : "";
     if (!token) continue;
-    if (match[1] !== "160" && match[1] !== "280") snaps.push(`${match[1]}ms -> var(${token})`);
-    next = next.slice(0, match.index) + `var(${token})` + next.slice(match.index + match[0].length);
+    if (match[1] !== "160" && match[1] !== "280")
+      snaps.push(`${match[1]}ms -> var(${token})`);
+    next =
+      next.slice(0, match.index) +
+      `var(${token})` +
+      next.slice(match.index + match[0].length);
     count++;
   }
 
@@ -362,7 +441,10 @@ function applyScales(text: string, rel: string, snaps: string[]) {
     if (hexAllowed(rel, next, match.index)) continue;
     if (propertyAt(next, match.index)?.startsWith("--")) continue;
     snaps.push(".2s -> var(--duration-ui)");
-    next = next.slice(0, match.index) + "var(--duration-ui)" + next.slice(match.index + match[0].length);
+    next =
+      next.slice(0, match.index) +
+      "var(--duration-ui)" +
+      next.slice(match.index + match[0].length);
     count++;
   }
   return { text: next, count };
@@ -373,7 +455,8 @@ function lengthToken(prop: string, abs: string) {
     const text = TEXT_PX[abs];
     return text ? `var(${text})` : null;
   }
-  if (prop === "border-radius" || prop.endsWith("-radius")) return `var(${radiusName(abs)})`;
+  if (prop === "border-radius" || prop.endsWith("-radius"))
+    return `var(${radiusName(abs)})`;
   if (SPACE_PROPS.has(prop)) return `var(${spaceName(abs)})`;
   return null;
 }
@@ -382,6 +465,8 @@ const mode = process.argv[2] ?? "all";
 if (mode === "colors" || mode === "all") migrateColors();
 if (mode === "scales" || mode === "all") migrateScales();
 if (!["colors", "scales", "all"].includes(mode)) {
-  console.error("usage: tsx scripts/design-tokens-migrate.ts [colors|scales|all]");
+  console.error(
+    "usage: tsx scripts/design-tokens-migrate.ts [colors|scales|all]",
+  );
   process.exit(1);
 }

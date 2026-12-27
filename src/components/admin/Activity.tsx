@@ -33,19 +33,35 @@ export function describe(row: Row, lang: "en" | "ar" = "en") {
   const [, verb] = row.action.split(".");
   const name = `“${row.label ?? row.entityId}”`;
   const changed = row.diff ? Object.keys(row.diff).map(field).join(", ") : "";
-  const orderRef = staffOrderRef(row.orderNumber, row.paymentReference, row.entityId, lang);
+  const orderRef = staffOrderRef(
+    row.orderNumber,
+    row.paymentReference,
+    row.entityId,
+    lang,
+  );
   switch (row.action) {
-    case "order.status": return `${lang === "ar" ? "تم تغيير حالة الطلب" : "Order status changed"}: ${orderRef}`;
-    case "order.contact_viewed": return `${lang === "ar" ? "تم عرض بيانات التواصل للطلب" : "Order contact viewed"}: ${orderRef}`;
-    case "order.created": return `Order created: ${orderRef}`;
-    case "order.edited": return `Order edited: ${orderRef}`;
-    case "order.voided": return `${lang === "ar" ? "تم إلغاء الفاتورة" : "Invoice voided"}: ${orderRef}${row.label ? ` · ${row.label}` : ""}`;
-    case "order.adjustment_settled": return `Cash returned: ${orderRef}`;
-    case "session.sign_in": return "Signed in";
-    case "session.sign_out": return "Signed out";
-    case "session.sign_in_failed": return "Failed sign-in";
-    case "media.upload": return `Uploaded a photo${row.label ? ` (${row.label})` : ""}`;
-    case "settings.update": return `${SECTIONS[row.entityType] ?? "Changed settings"}: ${changed}`;
+    case "order.status":
+      return `${lang === "ar" ? "تم تغيير حالة الطلب" : "Order status changed"}: ${orderRef}`;
+    case "order.contact_viewed":
+      return `${lang === "ar" ? "تم عرض بيانات التواصل للطلب" : "Order contact viewed"}: ${orderRef}`;
+    case "order.created":
+      return `Order created: ${orderRef}`;
+    case "order.edited":
+      return `Order edited: ${orderRef}`;
+    case "order.voided":
+      return `${lang === "ar" ? "تم إلغاء الفاتورة" : "Invoice voided"}: ${orderRef}${row.label ? ` · ${row.label}` : ""}`;
+    case "order.adjustment_settled":
+      return `Cash returned: ${orderRef}`;
+    case "session.sign_in":
+      return "Signed in";
+    case "session.sign_out":
+      return "Signed out";
+    case "session.sign_in_failed":
+      return "Failed sign-in";
+    case "media.upload":
+      return `Uploaded a photo${row.label ? ` (${row.label})` : ""}`;
+    case "settings.update":
+      return `${SECTIONS[row.entityType] ?? "Changed settings"}: ${changed}`;
   }
   const what = noun[row.entityType] ?? row.entityType;
   return (
@@ -103,10 +119,14 @@ export function Activity() {
             </option>
           ))}
         </select>
-        <span className="admin-activity-dense-note">Last {HISTORY_DISPLAY_DAYS} days</span>
+        <span className="admin-activity-dense-note">
+          Last {HISTORY_DISPLAY_DAYS} days
+        </span>
       </div>
       {data && !data.rows.length && (
-        <p className="admin-empty">Nothing in the last {HISTORY_DISPLAY_DAYS} days.</p>
+        <p className="admin-empty">
+          Nothing in the last {HISTORY_DISPLAY_DAYS} days.
+        </p>
       )}
       {data && data.rows.length > 0 && (
         <div className="admin-activity-table-wrap">
@@ -127,7 +147,9 @@ export function Activity() {
                     </time>
                   </td>
                   <td>{describe(row, lang)}</td>
-                  <td className="admin-activity-detail">{detailLine(row) || "—"}</td>
+                  <td className="admin-activity-detail">
+                    {detailLine(row) || "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

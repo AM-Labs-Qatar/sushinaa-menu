@@ -7,7 +7,8 @@ import { appEnvOrNull, type AppEnv } from "../lib/runtime-env";
 import { isObservabilityTunnelPath } from "./tunnel";
 
 /** Bridged into the client bundle by next.config. APP_ENV is not public. */
-export const OBSERVABILITY_PRODUCTION_FLAG = "NEXT_PUBLIC_OBSERVABILITY_PRODUCTION";
+export const OBSERVABILITY_PRODUCTION_FLAG =
+  "NEXT_PUBLIC_OBSERVABILITY_PRODUCTION";
 
 export function observabilityEnvironment() {
   return process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "development";
@@ -30,29 +31,41 @@ export type TraceSamplingInput = {
   attributes?: Record<string, unknown>;
 };
 
-function extractTraceTarget(input: TraceSamplingInput): { method: string | null; pathname: string } {
+function extractTraceTarget(input: TraceSamplingInput): {
+  method: string | null;
+  pathname: string;
+} {
   const attrs = input.attributes ?? {};
-  const attrMethod = typeof attrs["http.request.method"] === "string"
-    ? attrs["http.request.method"].toUpperCase()
-    : typeof attrs["http.method"] === "string"
-      ? attrs["http.method"].toUpperCase()
-      : null;
-  const rawPath = typeof attrs["url.path"] === "string"
-    ? attrs["url.path"]
-    : typeof attrs["http.target"] === "string"
-      ? attrs["http.target"]
-      : typeof attrs["http.route"] === "string"
-        ? attrs["http.route"]
-        : "";
+  const attrMethod =
+    typeof attrs["http.request.method"] === "string"
+      ? attrs["http.request.method"].toUpperCase()
+      : typeof attrs["http.method"] === "string"
+        ? attrs["http.method"].toUpperCase()
+        : null;
+  const rawPath =
+    typeof attrs["url.path"] === "string"
+      ? attrs["url.path"]
+      : typeof attrs["http.target"] === "string"
+        ? attrs["http.target"]
+        : typeof attrs["http.route"] === "string"
+          ? attrs["http.route"]
+          : "";
   if (rawPath) {
     return { method: attrMethod, pathname: rawPath.split("?", 1)[0] || "/" };
   }
   const name = (input.name ?? "").trim();
-  const match = name.match(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)/i);
+  const match = name.match(
+    /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)/i,
+  );
   if (match) {
     const raw = match[2];
-    const pathname = raw.startsWith("http") ? new URL(raw).pathname : raw.split("?", 1)[0];
-    return { method: attrMethod ?? match[1].toUpperCase(), pathname: pathname || "/" };
+    const pathname = raw.startsWith("http")
+      ? new URL(raw).pathname
+      : raw.split("?", 1)[0];
+    return {
+      method: attrMethod ?? match[1].toUpperCase(),
+      pathname: pathname || "/",
+    };
   }
   if (name.startsWith("/")) {
     return { method: attrMethod, pathname: name.split("?", 1)[0] || "/" };
@@ -72,24 +85,20 @@ export function observabilityTraceDecisionFor(input: TraceSamplingInput): {
 } {
   const { method, pathname } = extractTraceTarget(input);
   if (
-    pathname
-    && (
-      isObservabilityTunnelPath(pathname)
-      || pathname === "/sentry-tunnel"
-      || pathname.startsWith("/sentry-tunnel/")
-      || pathname === "/api/admin/orders/events"
-      || pathname.startsWith("/api/media/")
-    )
+    pathname &&
+    (isObservabilityTunnelPath(pathname) ||
+      pathname === "/sentry-tunnel" ||
+      pathname.startsWith("/sentry-tunnel/") ||
+      pathname === "/api/admin/orders/events" ||
+      pathname.startsWith("/api/media/"))
   ) {
     return { sampleRate: 0, inheritParent: false };
   }
   const isGet = method === "GET" || method === "HEAD";
   if (
-    isGet
-    && (
-      pathname === "/api/admin/orders"
-      || /^\/api\/orders\/[^/]+$/.test(pathname)
-    )
+    isGet &&
+    (pathname === "/api/admin/orders" ||
+      /^\/api\/orders\/[^/]+$/.test(pathname))
   ) {
     return { sampleRate: OBSERVABILITY_POLL_SAMPLE_RATE, inheritParent: false };
   }

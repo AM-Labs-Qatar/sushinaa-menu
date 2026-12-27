@@ -43,7 +43,11 @@ export function ContactForm() {
       "",
       message.trim(),
     ].join("\n");
-    window.open(waLink(SITE.whatsappE164,text), "_blank", "noopener,noreferrer");
+    window.open(
+      waLink(SITE.whatsappE164, text),
+      "_blank",
+      "noopener,noreferrer",
+    );
     router.push("/thank-you");
   }
 
@@ -52,7 +56,12 @@ export function ContactForm() {
       <div className="hp" aria-hidden="true">
         <label>
           {t.company}
-          <input tabIndex={-1} autoComplete="off" value={hp} onChange={(e) => setHp(e.target.value)} />
+          <input
+            tabIndex={-1}
+            autoComplete="off"
+            value={hp}
+            onChange={(e) => setHp(e.target.value)}
+          />
         </label>
       </div>
       <label className={errors.name ? "field field-err" : "field"}>
@@ -77,7 +86,9 @@ export function ContactForm() {
           onChange={(e) => setPhone(e.target.value)}
           aria-invalid={Boolean(errors.phone)}
         />
-        {errors.phone ? <span className="field-msg">{errors.phone}</span> : null}
+        {errors.phone ? (
+          <span className="field-msg">{errors.phone}</span>
+        ) : null}
       </label>
       <label className={errors.message ? "field field-err" : "field"}>
         {t.message}
@@ -88,7 +99,9 @@ export function ContactForm() {
           onChange={(e) => setMessage(e.target.value)}
           aria-invalid={Boolean(errors.message)}
         />
-        {errors.message ? <span className="field-msg">{errors.message}</span> : null}
+        {errors.message ? (
+          <span className="field-msg">{errors.message}</span>
+        ) : null}
       </label>
       <Button type="submit" size="doc" disabled={busy}>
         {busy ? t.openingWhatsApp : t.sendWhatsApp}

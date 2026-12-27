@@ -159,7 +159,11 @@ function Count({ value, limit }: { value: string; limit: number }) {
   const n = characters(value);
   if (n < limit * 0.8) return null;
   return (
-    <small className="admin-count" data-over={n > limit || undefined} aria-hidden="true">
+    <small
+      className="admin-count"
+      data-over={n > limit || undefined}
+      aria-hidden="true"
+    >
       {n} / {limit}
     </small>
   );
@@ -279,7 +283,9 @@ export function ImageField({
       </div>
       {path && <FieldError path={path} id={invalid.id} />}
       {busy && <small role="status">Uploading…</small>}
-      <small>{hint && `${hint} `}JPEG, PNG or WebP, up to {MAX_UPLOAD_LABEL}.</small>
+      <small>
+        {hint && `${hint} `}JPEG, PNG or WebP, up to {MAX_UPLOAD_LABEL}.
+      </small>
     </fieldset>
   );
 }

@@ -28,10 +28,16 @@ const FORWARDED_HEADERS = [
   "origin",
   "referer",
 ];
-const RESPONSE_HEADERS = ["content-type", "retry-after", "x-sentry-rate-limits"];
+const RESPONSE_HEADERS = [
+  "content-type",
+  "retry-after",
+  "x-sentry-rate-limits",
+];
 
 function forwardHeaders(request: Request) {
-  const headers = new Headers({ "content-type": "application/x-sentry-envelope" });
+  const headers = new Headers({
+    "content-type": "application/x-sentry-envelope",
+  });
   const ip = ["cf-connecting-ip", "x-vercel-forwarded-for", "x-forwarded-for"]
     .map((name) => request.headers.get(name))
     .find(Boolean);
@@ -71,16 +77,26 @@ export async function forwardEnvelopeToVendor(
   const url = getEnvelopeEndpointWithUrlEncodedAuth(parsed);
   try {
     const response = await Sentry.suppressTracing(() =>
-      fetch(url, { method: "POST", headers: forwardHeaders(request), body: bytes, signal }),
+      fetch(url, {
+        method: "POST",
+        headers: forwardHeaders(request),
+        body: bytes,
+        signal,
+      }),
     );
     const out = new Headers();
     for (const name of RESPONSE_HEADERS) {
       const value = response.headers.get(name);
       if (value) out.set(name, value);
     }
-    return new Response(response.body, { status: response.status, headers: out });
+    return new Response(response.body, {
+      status: response.status,
+      headers: out,
+    });
   } catch (error) {
     if (signal.aborted) throw error;
-    return new Response("Failed to forward envelope to Sentry", { status: 502 });
+    return new Response("Failed to forward envelope to Sentry", {
+      status: 502,
+    });
   }
 }

@@ -8,12 +8,20 @@ export function callbackReturnKind(
   result:
     | { settled?: boolean; alreadyPaid?: boolean; latePaid?: boolean }
     | { applied: false; reason?: string },
-): 'paid' | 'failed' | 'received' {
-  if ('latePaid' in result && result.latePaid) return 'received';
-  if ('reason' in result && result.reason === 'AMOUNT_MISMATCH' && outcome === 'paid') {
-    return 'received';
+): "paid" | "failed" | "received" {
+  if ("latePaid" in result && result.latePaid) return "received";
+  if (
+    "reason" in result &&
+    result.reason === "AMOUNT_MISMATCH" &&
+    outcome === "paid"
+  ) {
+    return "received";
   }
-  if (!('settled' in result) && !('alreadyPaid' in result)) return 'failed';
-  if (outcome === 'paid' && (Boolean(result.settled) || Boolean(result.alreadyPaid))) return 'paid';
-  return 'failed';
+  if (!("settled" in result) && !("alreadyPaid" in result)) return "failed";
+  if (
+    outcome === "paid" &&
+    (Boolean(result.settled) || Boolean(result.alreadyPaid))
+  )
+    return "paid";
+  return "failed";
 }

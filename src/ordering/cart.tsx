@@ -31,7 +31,11 @@ function emptyStored(): StoredCart {
   return { lines: {} };
 }
 
-function readStored(raw: string, DISH_BY_ID: Record<string, Dish>, keepUnavailable = false): StoredCart {
+function readStored(
+  raw: string,
+  DISH_BY_ID: Record<string, Dish>,
+  keepUnavailable = false,
+): StoredCart {
   const parsed = JSON.parse(raw) as unknown;
   if (!parsed || typeof parsed !== "object") return emptyStored();
   const record = parsed as { lines?: unknown; comment?: unknown };
@@ -87,7 +91,11 @@ function parseKey(key: string): { id: string; sel: Selection; note: string } {
   const noteIndex = key.indexOf("::note=");
   let note = "";
   if (noteIndex >= 0) {
-    try { note = decodeURIComponent(key.slice(noteIndex + 7)).slice(0, 400); } catch { /* ignore malformed note */ }
+    try {
+      note = decodeURIComponent(key.slice(noteIndex + 7)).slice(0, 400);
+    } catch {
+      /* ignore malformed note */
+    }
     key = key.slice(0, noteIndex);
   }
   const i = key.indexOf("::");
@@ -95,10 +103,19 @@ function parseKey(key: string): { id: string; sel: Selection; note: string } {
   return { id: key.slice(0, i), sel: parseSelection(key.slice(i + 2)), note };
 }
 
-export function CartProvider({ children, storageKey = STORAGE_KEY }: { children: ReactNode; storageKey?: string }) {
+export function CartProvider({
+  children,
+  storageKey = STORAGE_KEY,
+}: {
+  children: ReactNode;
+  storageKey?: string;
+}) {
   const { lang, t } = useLocale();
   const { dishes: DISHES } = useMenu();
-  const DISH_BY_ID = useMemo(() => Object.fromEntries(DISHES.map((d) => [d.id, d])), [DISHES]);
+  const DISH_BY_ID = useMemo(
+    () => Object.fromEntries(DISHES.map((d) => [d.id, d])),
+    [DISHES],
+  );
   const [qtys, setQtys] = useState<Record<string, number>>({});
   const [ready, setReady] = useState(false);
 
@@ -121,14 +138,21 @@ export function CartProvider({ children, storageKey = STORAGE_KEY }: { children:
   useEffect(() => {
     if (!ready) return;
     const payload: StoredCart = { lines: qtys };
-    try { localStorage.setItem(storageKey, JSON.stringify(payload)); } catch { /* storage may be unavailable */ }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch {
+      /* storage may be unavailable */
+    }
   }, [qtys, ready, storageKey]);
 
-  const add = useCallback((id: string, sel: Selection, count = 1, note = "") => {
-    const n = Math.max(1, Math.floor(count));
-    const key = lineKey(id, sel, note.trim().slice(0, 400));
-    setQtys((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + n }));
-  }, []);
+  const add = useCallback(
+    (id: string, sel: Selection, count = 1, note = "") => {
+      const n = Math.max(1, Math.floor(count));
+      const key = lineKey(id, sel, note.trim().slice(0, 400));
+      setQtys((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + n }));
+    },
+    [],
+  );
 
   const inc = useCallback((key: string) => {
     setQtys((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
@@ -146,18 +170,25 @@ export function CartProvider({ children, storageKey = STORAGE_KEY }: { children:
     });
   }, []);
 
-  const replace = useCallback((key: string, entries: { sel: Selection; note: string }[]) => {
-    setQtys(prev => {
-      const next = { ...prev };
-      delete next[key];
-      const { id } = parseKey(key);
-      for (const entry of entries) {
-        const newKey = lineKey(id, entry.sel, entry.note.trim().slice(0, 400));
-        next[newKey] = (next[newKey] ?? 0) + 1;
-      }
-      return next;
-    });
-  }, []);
+  const replace = useCallback(
+    (key: string, entries: { sel: Selection; note: string }[]) => {
+      setQtys((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        const { id } = parseKey(key);
+        for (const entry of entries) {
+          const newKey = lineKey(
+            id,
+            entry.sel,
+            entry.note.trim().slice(0, 400),
+          );
+          next[newKey] = (next[newKey] ?? 0) + 1;
+        }
+        return next;
+      });
+    },
+    [],
+  );
 
   const clear = useCallback(() => {
     setQtys({});
@@ -205,20 +236,53 @@ export function CartProvider({ children, storageKey = STORAGE_KEY }: { children:
     [lines],
   );
 
-  const unavailableKeys = useMemo(() => Object.keys(qtys).filter(key => {
-    const { id, sel } = parseKey(key);
-    return !DISH_BY_ID[id] || !isSelectionComplete(DISH_BY_ID[id], sel);
-  }), [qtys, DISH_BY_ID]);
-  const unavailableCount = unavailableKeys.reduce((sum, key) => sum + qtys[key], 0);
-  const discardUnavailable = useCallback(() => setQtys(prev => {
-    const next = { ...prev };
-    unavailableKeys.forEach(key => delete next[key]);
-    return next;
-  }), [unavailableKeys]);
+  const unavailableKeys = useMemo(
+    () =>
+      Object.keys(qtys).filter((key) => {
+        const { id, sel } = parseKey(key);
+        return !DISH_BY_ID[id] || !isSelectionComplete(DISH_BY_ID[id], sel);
+      }),
+    [qtys, DISH_BY_ID],
+  );
+  const unavailableCount = unavailableKeys.reduce(
+    (sum, key) => sum + qtys[key],
+    0,
+  );
+  const discardUnavailable = useCallback(
+    () =>
+      setQtys((prev) => {
+        const next = { ...prev };
+        unavailableKeys.forEach((key) => delete next[key]);
+        return next;
+      }),
+    [unavailableKeys],
+  );
 
   const value = useMemo(
-    () => ({ add, inc, dec, clear, replace, itemCount, lines, totalQar, unavailableCount, discardUnavailable }),
-    [add, inc, dec, clear, replace, itemCount, lines, totalQar, unavailableCount, discardUnavailable],
+    () => ({
+      add,
+      inc,
+      dec,
+      clear,
+      replace,
+      itemCount,
+      lines,
+      totalQar,
+      unavailableCount,
+      discardUnavailable,
+    }),
+    [
+      add,
+      inc,
+      dec,
+      clear,
+      replace,
+      itemCount,
+      lines,
+      totalQar,
+      unavailableCount,
+      discardUnavailable,
+    ],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

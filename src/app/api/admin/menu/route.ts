@@ -15,27 +15,60 @@ import { ZodError } from "zod";
 export const dynamic = "force-dynamic";
 async function editor() {
   const user = await currentStaff();
-  if (!user) return { user: null, response: NextResponse.json({ error: "Sign in required" }, { status: 401 }) };
-  if (user.role !== "admin") return { user: null, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  if (!user)
+    return {
+      user: null,
+      response: NextResponse.json(
+        { error: "Sign in required" },
+        { status: 401 },
+      ),
+    };
+  if (user.role !== "admin")
+    return {
+      user: null,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    };
   return { user, response: null };
 }
 /** Menu writes: admins save directly; branch staff save once with a supervisor approval for their branch. */
 async function menuEditor(request: Request) {
   const user = await currentStaff();
-  if (!user) return { user: null, response: NextResponse.json({ error: "Sign in required" }, { status: 401 }) };
+  if (!user)
+    return {
+      user: null,
+      response: NextResponse.json(
+        { error: "Sign in required" },
+        { status: 401 },
+      ),
+    };
   if (user.role === "admin") return { user, response: null };
   if (user.role === "branch_staff" && user.branchScope.kind === "branch") {
     const token = request.headers.get("x-supervisor-approval");
     if (token) {
       try {
-        await consumeSupervisorApproval({ token, action: "menu_edit", branchId: user.branchScope.branchId, actor: user.username });
+        await consumeSupervisorApproval({
+          token,
+          action: "menu_edit",
+          branchId: user.branchScope.branchId,
+          actor: user.username,
+        });
         return { user, response: null };
       } catch (error) {
-        if (error instanceof OrderError) return { user: null, response: NextResponse.json({ error: error.code }, { status: error.status }) };
+        if (error instanceof OrderError)
+          return {
+            user: null,
+            response: NextResponse.json(
+              { error: error.code },
+              { status: error.status },
+            ),
+          };
       }
     }
   }
-  return { user: null, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  return {
+    user: null,
+    response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+  };
 }
 export async function GET() {
   const gate = await editor();

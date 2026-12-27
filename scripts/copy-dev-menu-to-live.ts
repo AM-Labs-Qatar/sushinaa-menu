@@ -1,5 +1,10 @@
 import { createClient, type Client, type InValue } from "@libsql/client";
-import { CopyRefused, MEDIA_SQL, MENU_SQL, readOnlySource } from "./copy-to-dev";
+import {
+  CopyRefused,
+  MEDIA_SQL,
+  MENU_SQL,
+  readOnlySource,
+} from "./copy-to-dev";
 
 const CONFIRM_VALUE = "sushinaa-cms";
 
@@ -10,7 +15,9 @@ const LIVE_SCHEMA = [
 
 async function marker(client: Client): Promise<string | null> {
   try {
-    const result = await client.execute("SELECT environment FROM env_marker WHERE id = 1");
+    const result = await client.execute(
+      "SELECT environment FROM env_marker WHERE id = 1",
+    );
     const value = result.rows[0]?.environment;
     return typeof value === "string" ? value : null;
   } catch (error) {
@@ -37,7 +44,9 @@ export type PromoteEndpoints = {
  */
 export async function copyDevMenuToLive(endpoints: PromoteEndpoints) {
   if (endpoints.confirm !== CONFIRM_VALUE) {
-    throw new CopyRefused(`Set CONFIRM_LIVE_MENU_COPY=${CONFIRM_VALUE} to write menu/media to live.`);
+    throw new CopyRefused(
+      `Set CONFIRM_LIVE_MENU_COPY=${CONFIRM_VALUE} to write menu/media to live.`,
+    );
   }
   if (endpoints.sourceUrl === endpoints.targetUrl) {
     throw new CopyRefused("Source and target must be different databases.");
@@ -48,14 +57,26 @@ export async function copyDevMenuToLive(endpoints: PromoteEndpoints) {
     endpoints.sourceUrl.startsWith("file:") &&
     endpoints.targetUrl.startsWith("file:");
 
-  if (!fileFixture && (endpoints.sourceUrl.startsWith("file:") || endpoints.targetUrl.startsWith("file:"))) {
-    throw new CopyRefused("Remote URLs are required unless allowFileFixture is enabled.");
+  if (
+    !fileFixture &&
+    (endpoints.sourceUrl.startsWith("file:") ||
+      endpoints.targetUrl.startsWith("file:"))
+  ) {
+    throw new CopyRefused(
+      "Remote URLs are required unless allowFileFixture is enabled.",
+    );
   }
 
   const source = readOnlySource(
-    createClient({ url: endpoints.sourceUrl, authToken: endpoints.sourceToken }),
+    createClient({
+      url: endpoints.sourceUrl,
+      authToken: endpoints.sourceToken,
+    }),
   );
-  const target = createClient({ url: endpoints.targetUrl, authToken: endpoints.targetToken });
+  const target = createClient({
+    url: endpoints.targetUrl,
+    authToken: endpoints.targetToken,
+  });
   try {
     const sourceMarker = await marker(source);
     if (sourceMarker !== "development") {
@@ -63,7 +84,9 @@ export async function copyDevMenuToLive(endpoints: PromoteEndpoints) {
     }
     const targetMarker = await marker(target);
     if (targetMarker !== "production") {
-      throw new CopyRefused("Refusing. The live target marker is not production.");
+      throw new CopyRefused(
+        "Refusing. The live target marker is not production.",
+      );
     }
 
     await target.batch(LIVE_SCHEMA, "write");
@@ -128,10 +151,14 @@ async function main() {
   );
 }
 
-const invoked = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
+const invoked =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
 if (invoked) {
   main().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "Promote failed."}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : "Promote failed."}\n`,
+    );
     process.exitCode = 1;
   });
 }

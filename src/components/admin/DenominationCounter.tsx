@@ -1,27 +1,32 @@
-'use client';
+"use client";
 
-import { formatMinor } from '@/lib/money';
+import { formatMinor } from "@/lib/money";
 import {
   QAR_DENOMINATIONS,
   denominationTotalMinor,
   emptyDenominationBreakdown,
   type DenominationBreakdown,
-} from '@/ordering/shift-math';
+} from "@/ordering/shift-math";
 
-export type CountMode = 'denominations' | 'total';
+export type CountMode = "denominations" | "total";
 
-export function quantitiesFromBreakdown(breakdown: DenominationBreakdown | null): Record<string, string> {
+export function quantitiesFromBreakdown(
+  breakdown: DenominationBreakdown | null,
+): Record<string, string> {
   const empty = emptyDenominationBreakdown();
   const source = breakdown ?? empty;
   const out: Record<string, string> = {};
-  for (const face of QAR_DENOMINATIONS) out[`${face}`] = String(source[`${face}`] ?? 0);
+  for (const face of QAR_DENOMINATIONS)
+    out[`${face}`] = String(source[`${face}`] ?? 0);
   return out;
 }
 
-export function breakdownFromQuantities(quantities: Record<string, string>): DenominationBreakdown | null {
+export function breakdownFromQuantities(
+  quantities: Record<string, string>,
+): DenominationBreakdown | null {
   const out = emptyDenominationBreakdown();
   for (const face of QAR_DENOMINATIONS) {
-    const raw = (quantities[`${face}`] ?? '0').trim();
+    const raw = (quantities[`${face}`] ?? "0").trim();
     if (!/^\d+$/.test(raw)) return null;
     out[`${face}`] = Number(raw);
   }
@@ -45,7 +50,7 @@ export function DenominationCounter({
   totalInput: string;
   totalLabel: string;
   disabled: boolean;
-  lang: 'en' | 'ar';
+  lang: "en" | "ar";
   text: (en: string, ar: string) => string;
   onModeChange: (mode: CountMode) => void;
   onQuantitiesChange: (quantities: Record<string, string>) => void;
@@ -56,7 +61,7 @@ export function DenominationCounter({
 
   function switchMode(next: CountMode) {
     if (next === mode) return;
-    if (next === 'total' && countedMinor != null) {
+    if (next === "total" && countedMinor != null) {
       onTotalChange((countedMinor / 100).toFixed(2));
     }
     onModeChange(next);
@@ -69,32 +74,37 @@ export function DenominationCounter({
       <div className="ops-shift-actions">
         <button
           type="button"
-          className={mode === 'denominations' ? 'primary' : undefined}
+          className={mode === "denominations" ? "primary" : undefined}
           disabled={disabled}
-          onClick={() => switchMode('denominations')}
+          onClick={() => switchMode("denominations")}
         >
-          {text('Count by denomination', 'العد حسب الفئة')}
+          {text("Count by denomination", "العد حسب الفئة")}
         </button>
         <button
           type="button"
-          className={mode === 'total' ? 'primary' : undefined}
+          className={mode === "total" ? "primary" : undefined}
           disabled={disabled}
-          onClick={() => switchMode('total')}
+          onClick={() => switchMode("total")}
         >
-          {text('Enter total instead', 'إدخال الإجمالي بدلاً من ذلك')}
+          {text("Enter total instead", "إدخال الإجمالي بدلاً من ذلك")}
         </button>
       </div>
 
-      {mode === 'denominations' ? (
+      {mode === "denominations" ? (
         <div className="ops-denomination-grid">
-          <div className="ops-denomination-row ops-denomination-head" aria-hidden="true">
-            <span>{text('Note', 'الفئة')}</span>
-            <span>{text('Qty', 'العدد')}</span>
-            <span>{text('Amount', 'المبلغ')}</span>
+          <div
+            className="ops-denomination-row ops-denomination-head"
+            aria-hidden="true"
+          >
+            <span>{text("Note", "الفئة")}</span>
+            <span>{text("Qty", "العدد")}</span>
+            <span>{text("Amount", "المبلغ")}</span>
           </div>
           {QAR_DENOMINATIONS.map((face) => {
-            const qty = quantities[`${face}`] ?? '0';
-            const lineMinor = /^\d+$/.test(qty.trim()) ? Number(qty) * face * 100 : 0;
+            const qty = quantities[`${face}`] ?? "0";
+            const lineMinor = /^\d+$/.test(qty.trim())
+              ? Number(qty) * face * 100
+              : 0;
             return (
               <label key={face} className="ops-denomination-row">
                 <span>{text(`QAR ${face}`, `${face} ر.ق`)}</span>
@@ -102,25 +112,38 @@ export function DenominationCounter({
                   inputMode="numeric"
                   value={qty}
                   disabled={disabled}
-                  aria-label={text(`Quantity of QAR ${face}`, `كمية ${face} ر.ق`)}
-                  onChange={(event) => onQuantitiesChange({ ...quantities, [`${face}`]: event.target.value })}
+                  aria-label={text(
+                    `Quantity of QAR ${face}`,
+                    `كمية ${face} ر.ق`,
+                  )}
+                  onChange={(event) =>
+                    onQuantitiesChange({
+                      ...quantities,
+                      [`${face}`]: event.target.value,
+                    })
+                  }
                 />
                 <span dir="ltr">{formatMinor(lineMinor, lang)}</span>
               </label>
             );
           })}
           <p className="ops-denomination-row ops-denomination-total">
-            <span>{text('Counted total:', 'الإجمالي المعدود:')}</span>
-            <strong dir="ltr">{countedMinor == null ? '-' : formatMinor(countedMinor, lang)}</strong>
+            <span>{text("Counted total:", "الإجمالي المعدود:")}</span>
+            <strong dir="ltr">
+              {countedMinor == null ? "-" : formatMinor(countedMinor, lang)}
+            </strong>
           </p>
-          {countedMinor === 0 && previousTotal && previousTotal !== '0' && previousTotal !== '0.00' && (
-            <p className="ops-shift-meta">
-              {text(
-                `Previous total ${previousTotal} QAR. Recount the notes, or enter the total instead.`,
-                `الإجمالي السابق ${previousTotal} ر.ق. أعد عد الأوراق، أو أدخل الإجمالي بدلاً من ذلك.`,
-              )}
-            </p>
-          )}
+          {countedMinor === 0 &&
+            previousTotal &&
+            previousTotal !== "0" &&
+            previousTotal !== "0.00" && (
+              <p className="ops-shift-meta">
+                {text(
+                  `Previous total ${previousTotal} QAR. Recount the notes, or enter the total instead.`,
+                  `الإجمالي السابق ${previousTotal} ر.ق. أعد عد الأوراق، أو أدخل الإجمالي بدلاً من ذلك.`,
+                )}
+              </p>
+            )}
         </div>
       ) : (
         <label className="staff-tender-reason">

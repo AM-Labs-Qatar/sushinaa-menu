@@ -1,29 +1,48 @@
-import type { DbRow, SqlStatement } from '@/cms/sql';
-import { db } from '@/cms/db';
-import { readMenu } from '@/cms/repository';
-import { initOrders } from './checkout/repository';
-import { branchClause, type BranchScope } from './scope';
-import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
-import type { BranchId } from '@/branches/branches';
-import { BRANCHES } from '@/branches/branches';
+import type { DbRow, SqlStatement } from "@/cms/sql";
+import { db } from "@/cms/db";
+import { readMenu } from "@/cms/repository";
+import { initOrders } from "./checkout/repository";
+import { branchClause, type BranchScope } from "./scope";
+import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from "./visibility";
+import type { BranchId } from "@/branches/branches";
+import { BRANCHES } from "@/branches/branches";
 import type {
-  BranchComparisonData, BranchComparisonRow, ExpandView, LedgerExpandData,
-  MenuPerformanceData, MenuPerformanceRow, OperationsExpandData, OperationsQuery,
-  ServiceExpandData, SlowOrderRow,
-} from './operations-contracts';
-import { operationRange, operationScope, qatarDate } from './operations-calendar';
-import type { TenderLine } from './counter-tender';
+  BranchComparisonData,
+  BranchComparisonRow,
+  ExpandView,
+  LedgerExpandData,
+  MenuPerformanceData,
+  MenuPerformanceRow,
+  OperationsExpandData,
+  OperationsQuery,
+  ServiceExpandData,
+  SlowOrderRow,
+} from "./operations-contracts";
 import {
-  ledgerCsv, sharePercent, sortMenuPerformance, splitPaidTenders,
-} from './operations-expand-helpers';
+  operationRange,
+  operationScope,
+  qatarDate,
+} from "./operations-calendar";
+import type { TenderLine } from "./counter-tender";
+import {
+  ledgerCsv,
+  sharePercent,
+  sortMenuPerformance,
+  splitPaidTenders,
+} from "./operations-expand-helpers";
 
 export {
-  filterMenuPerformance, ledgerCsv, sharePercent, sortMenuPerformance, splitPaidTenders,
-} from './operations-expand-helpers';
+  filterMenuPerformance,
+  ledgerCsv,
+  sharePercent,
+  sortMenuPerformance,
+  splitPaidTenders,
+} from "./operations-expand-helpers";
 
 const DAY = 86400000;
 const n = (row: DbRow | undefined, key: string) => Number(row?.[key] ?? 0);
-const minutes = (row: DbRow | undefined, key: string) => row?.[key] == null ? null : Math.round(Number(row[key]) * 10) / 10;
+const minutes = (row: DbRow | undefined, key: string) =>
+  row?.[key] == null ? null : Math.round(Number(row[key]) * 10) / 10;
 const valid = NOT_CANCELLED;
 const paid = `paid_at IS NOT NULL AND ${valid}`;
 
@@ -67,28 +86,47 @@ function scopeSql(scope: BranchScope, query: OperationsQuery, now: Date) {
 
 function bucketKeys(range: { hourly: boolean; start: string; end: string }) {
   return range.hourly
-    ? Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
-    : Array.from({ length: Math.round((Date.parse(range.end) - Date.parse(range.start)) / DAY) }, (_, i) =>
-      qatarDate(new Date(Date.parse(range.start) + i * DAY)));
+    ? Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"))
+    : Array.from(
+        {
+          length: Math.round(
+            (Date.parse(range.end) - Date.parse(range.start)) / DAY,
+          ),
+        },
+        (_, i) => qatarDate(new Date(Date.parse(range.start) + i * DAY)),
+      );
 }
 
 function configuredIds(scope: BranchScope): BranchId[] {
-  if (scope.kind === 'branch') return [scope.branchId];
-  if (scope.kind === 'none') return [];
+  if (scope.kind === "branch") return [scope.branchId];
+  if (scope.kind === "none") return [];
   return BRANCHES.map((branch) => branch.slug);
 }
 
-async function menuPerformance(scope: BranchScope, query: OperationsQuery, now: Date): Promise<MenuPerformanceData> {
+async function menuPerformance(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now: Date,
+): Promise<MenuPerformanceData> {
   const { range, where, args } = scopeSql(scope, query, now);
   const [{ menu }, sales] = await Promise.all([
     readMenu(),
-    db.execute({ sql: LINE_SALES_SQL.replace('PLACEHOLDER_WHERE', where), args }),
+    db.execute({
+      sql: LINE_SALES_SQL.replace("PLACEHOLDER_WHERE", where),
+      args,
+    }),
   ]);
   const sold = new Map(sales.rows.map((row) => [String(row.dish_id), row]));
-  const categories = [...menu.categories].sort((a, b) => a.order - b.order).map((category) => ({
-    id: category.id, name: category.name, nameAr: category.nameAr ?? category.name,
-  }));
-  const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const categories = [...menu.categories]
+    .sort((a, b) => a.order - b.order)
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      nameAr: category.nameAr ?? category.name,
+    }));
+  const categoryById = new Map(
+    categories.map((category) => [category.id, category]),
+  );
   const rows: MenuPerformanceRow[] = menu.dishes.map((dish) => {
     const hit = sold.get(dish.id);
     const category = categoryById.get(dish.section);
@@ -99,8 +137,8 @@ async function menuPerformance(scope: BranchScope, query: OperationsQuery, now: 
       categoryId: dish.section,
       categoryName: category?.name ?? dish.section,
       categoryNameAr: category?.nameAr ?? dish.section,
-      quantity: n(hit, 'quantity'),
-      revenueMinor: Math.round(n(hit, 'revenue')),
+      quantity: n(hit, "quantity"),
+      revenueMinor: Math.round(n(hit, "revenue")),
       sharePct: 0,
     };
   });
@@ -110,118 +148,188 @@ async function menuPerformance(scope: BranchScope, query: OperationsQuery, now: 
       dishId,
       name: String(hit.name ?? dishId),
       nameAr: String(hit.name_ar ?? hit.name ?? dishId),
-      categoryId: '',
-      categoryName: '',
-      categoryNameAr: '',
-      quantity: n(hit, 'quantity'),
-      revenueMinor: Math.round(n(hit, 'revenue')),
+      categoryId: "",
+      categoryName: "",
+      categoryNameAr: "",
+      quantity: n(hit, "quantity"),
+      revenueMinor: Math.round(n(hit, "revenue")),
       sharePct: 0,
     });
   }
   const revenueMinor = rows.reduce((sum, row) => sum + row.revenueMinor, 0);
   const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
-  for (const row of rows) row.sharePct = sharePercent(row.revenueMinor, revenueMinor);
+  for (const row of rows)
+    row.sharePct = sharePercent(row.revenueMinor, revenueMinor);
   return {
-    view: 'menu',
+    view: "menu",
     generatedAt: now.toISOString(),
     range: { from: range.from, to: range.to },
     categories,
-    rows: sortMenuPerformance(rows, 'quantity'),
+    rows: sortMenuPerformance(rows, "quantity"),
     totals: { quantity, revenueMinor },
   };
 }
 
-async function branchComparison(scope: BranchScope, query: OperationsQuery, now: Date): Promise<BranchComparisonData> {
-  const { selected, branch, range, where, ranged, args } = scopeSql(scope, query, now);
+async function branchComparison(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now: Date,
+): Promise<BranchComparisonData> {
+  const { selected, branch, range, where, ranged, args } = scopeSql(
+    scope,
+    query,
+    now,
+  );
   const requests: SqlStatement[] = [
-    { sql: `SELECT branch_id, COUNT(*) orders,
+    {
+      sql: `SELECT branch_id, COUNT(*) orders,
       SUM(CASE WHEN ${paid} THEN 1 ELSE 0 END) paid_orders,
       SUM(CASE WHEN ${paid} THEN total_minor ELSE 0 END) sales,
       SUM(CASE WHEN COALESCE(order_surface, 'pickup') = 'pickup' THEN 1 ELSE 0 END) online_orders,
       SUM(CASE WHEN order_surface = 'staff' THEN 1 ELSE 0 END) staff_orders
-      FROM orders WHERE ${where} GROUP BY branch_id`, args },
-    { sql: `SELECT branch_id, COUNT(*) cancelled_voided FROM orders
+      FROM orders WHERE ${where} GROUP BY branch_id`,
+      args,
+    },
+    {
+      sql: `SELECT branch_id, COUNT(*) cancelled_voided FROM orders
       WHERE ${ranged} AND (voided_at IS NOT NULL OR status IN ('cancelled', 'refunded'))
-      GROUP BY branch_id`, args },
-    { sql: `SELECT id, branch_id, payment_method, paid_at, total_minor FROM orders WHERE ${where} AND ${paid}`, args },
-    { sql: `SELECT t.order_id, t.kind, t.amount_minor FROM order_tenders t
+      GROUP BY branch_id`,
+      args,
+    },
+    {
+      sql: `SELECT id, branch_id, payment_method, paid_at, total_minor FROM orders WHERE ${where} AND ${paid}`,
+      args,
+    },
+    {
+      sql: `SELECT t.order_id, t.kind, t.amount_minor FROM order_tenders t
       JOIN orders o ON o.id = t.order_id
       WHERE ((COALESCE(o.order_surface, 'pickup') = 'pickup' AND (o.payment_method = 'pay_at_pickup' OR o.paid_at IS NOT NULL)) OR o.order_surface = 'staff')
-        AND ${branch.sql.replaceAll('branch_id', 'o.branch_id')} AND o.voided_at IS NULL
+        AND ${branch.sql.replaceAll("branch_id", "o.branch_id")} AND o.voided_at IS NULL
         AND o.created_at >= ? AND o.created_at < ?
-        AND o.paid_at IS NOT NULL AND o.status NOT IN ('cancelled', 'refunded')`, args },
-    { sql: `WITH times AS (${TIMES_SQL.replace('PLACEHOLDER_WHERE', where)})
+        AND o.paid_at IS NOT NULL AND o.status NOT IN ('cancelled', 'refunded')`,
+      args,
+    },
+    {
+      sql: `WITH times AS (${TIMES_SQL.replace("PLACEHOLDER_WHERE", where)})
       SELECT branch_id, AVG(CASE WHEN ready >= accepted THEN (julianday(ready) - julianday(accepted)) * 1440 END) prep
-      FROM times GROUP BY branch_id`, args },
+      FROM times GROUP BY branch_id`,
+      args,
+    },
   ];
-  const [sales, cancelled, paidOrders, tenders, timing] = await db.batch(requests, 'read');
+  const [sales, cancelled, paidOrders, tenders, timing] = await db.batch(
+    requests,
+    "read",
+  );
   const tendersByOrder = new Map<string, TenderLine[]>();
   for (const row of tenders.rows) {
     const id = String(row.order_id);
     const list = tendersByOrder.get(id) ?? [];
     const kind = String(row.kind);
-    if (kind === 'cash' || kind === 'card') list.push({ kind, amountMinor: n(row, 'amount_minor') });
+    if (kind === "cash" || kind === "card")
+      list.push({ kind, amountMinor: n(row, "amount_minor") });
     tendersByOrder.set(id, list);
   }
   const cashByBranch = new Map<string, number>();
   const cardByBranch = new Map<string, number>();
   for (const row of paidOrders.rows) {
-    const split = splitPaidTenders(String(row.payment_method), row.paid_at == null ? null : String(row.paid_at), n(row, 'total_minor'), tendersByOrder.get(String(row.id)) ?? []);
+    const split = splitPaidTenders(
+      String(row.payment_method),
+      row.paid_at == null ? null : String(row.paid_at),
+      n(row, "total_minor"),
+      tendersByOrder.get(String(row.id)) ?? [],
+    );
     const branchId = String(row.branch_id);
-    cashByBranch.set(branchId, (cashByBranch.get(branchId) ?? 0) + split.cashMinor);
-    cardByBranch.set(branchId, (cardByBranch.get(branchId) ?? 0) + split.cardSadadMinor);
+    cashByBranch.set(
+      branchId,
+      (cashByBranch.get(branchId) ?? 0) + split.cashMinor,
+    );
+    cardByBranch.set(
+      branchId,
+      (cardByBranch.get(branchId) ?? 0) + split.cardSadadMinor,
+    );
   }
   const ids = configuredIds(selected);
   const rows: BranchComparisonRow[] = ids.map((id) => {
     const sale = sales.rows.find((row) => row.branch_id === id);
-    const paidSalesMinor = n(sale, 'sales');
-    const paidCount = n(sale, 'paid_orders');
+    const paidSalesMinor = n(sale, "sales");
+    const paidCount = n(sale, "paid_orders");
     return {
       id,
       paidSalesMinor,
-      orders: n(sale, 'orders'),
+      orders: n(sale, "orders"),
       paidOrders: paidCount,
       averageMinor: paidCount ? Math.round(paidSalesMinor / paidCount) : 0,
-      onlineOrders: n(sale, 'online_orders'),
-      staffOrders: n(sale, 'staff_orders'),
+      onlineOrders: n(sale, "online_orders"),
+      staffOrders: n(sale, "staff_orders"),
       cashMinor: cashByBranch.get(id) ?? 0,
       cardSadadMinor: cardByBranch.get(id) ?? 0,
-      cancelledVoided: n(cancelled.rows.find((row) => row.branch_id === id), 'cancelled_voided'),
-      avgPrepMinutes: minutes(timing.rows.find((row) => row.branch_id === id), 'prep'),
+      cancelledVoided: n(
+        cancelled.rows.find((row) => row.branch_id === id),
+        "cancelled_voided",
+      ),
+      avgPrepMinutes: minutes(
+        timing.rows.find((row) => row.branch_id === id),
+        "prep",
+      ),
     };
   });
-  return { view: 'branches', generatedAt: now.toISOString(), range: { from: range.from, to: range.to }, rows };
+  return {
+    view: "branches",
+    generatedAt: now.toISOString(),
+    range: { from: range.from, to: range.to },
+    rows,
+  };
 }
 
-async function serviceExpand(scope: BranchScope, query: OperationsQuery, now: Date): Promise<ServiceExpandData> {
+async function serviceExpand(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now: Date,
+): Promise<ServiceExpandData> {
   const { selected, range, where, args } = scopeSql(scope, query, now);
   const hourSql = `strftime('%H', datetime(created_at, '+3 hours'))`;
   const requests: SqlStatement[] = [
-    { sql: `WITH times AS (${TIMES_SQL.replace('PLACEHOLDER_WHERE', where)})
+    {
+      sql: `WITH times AS (${TIMES_SQL.replace("PLACEHOLDER_WHERE", where)})
       SELECT branch_id,
         AVG(CASE WHEN accepted >= started THEN (julianday(accepted) - julianday(started)) * 1440 END) acceptance,
         AVG(CASE WHEN ready >= accepted THEN (julianday(ready) - julianday(accepted)) * 1440 END) prep,
         AVG(CASE WHEN collected >= ready THEN (julianday(collected) - julianday(ready)) * 1440 END) collection,
         SUM(ready >= accepted) timed
-      FROM times GROUP BY branch_id`, args },
-    { sql: `SELECT ${hourSql} hour, branch_id, COUNT(*) orders FROM orders WHERE ${where} GROUP BY hour, branch_id`, args },
-    { sql: `SELECT ${hourSql} hour, COUNT(*) orders, SUM(CASE WHEN ${paid} THEN total_minor ELSE 0 END) sales
-      FROM orders WHERE ${where} GROUP BY hour ORDER BY hour`, args },
-    { sql: `WITH times AS (${TIMES_SQL.replace('PLACEHOLDER_WHERE', where)})
+      FROM times GROUP BY branch_id`,
+      args,
+    },
+    {
+      sql: `SELECT ${hourSql} hour, branch_id, COUNT(*) orders FROM orders WHERE ${where} GROUP BY hour, branch_id`,
+      args,
+    },
+    {
+      sql: `SELECT ${hourSql} hour, COUNT(*) orders, SUM(CASE WHEN ${paid} THEN total_minor ELSE 0 END) sales
+      FROM orders WHERE ${where} GROUP BY hour ORDER BY hour`,
+      args,
+    },
+    {
+      sql: `WITH times AS (${TIMES_SQL.replace("PLACEHOLDER_WHERE", where)})
       SELECT id, order_number, branch_id, surface,
         CASE WHEN accepted >= started THEN (julianday(accepted) - julianday(started)) * 1440 END accept_min,
         CASE WHEN ready >= accepted THEN (julianday(ready) - julianday(accepted)) * 1440 END prep_min,
         CASE WHEN collected >= ready THEN (julianday(collected) - julianday(ready)) * 1440 END collection_min
       FROM times
-      WHERE accepted IS NOT NULL OR ready IS NOT NULL OR collected IS NOT NULL`, args },
+      WHERE accepted IS NOT NULL OR ready IS NOT NULL OR collected IS NOT NULL`,
+      args,
+    },
   ];
-  const [timing, hourBranch, hours, slow] = await db.batch(requests, 'read');
+  const [timing, hourBranch, hours, slow] = await db.batch(requests, "read");
   const busiest = new Map<string, { hour: string; orders: number }>();
   for (const row of hourBranch.rows) {
     const id = String(row.branch_id);
-    const orders = n(row, 'orders');
+    const orders = n(row, "orders");
     const current = busiest.get(id);
-    if (!current || orders > current.orders || (orders === current.orders && String(row.hour) < current.hour)) {
+    if (
+      !current ||
+      orders > current.orders ||
+      (orders === current.orders && String(row.hour) < current.hour)
+    ) {
       busiest.set(id, { hour: String(row.hour), orders });
     }
   }
@@ -230,36 +338,54 @@ async function serviceExpand(scope: BranchScope, query: OperationsQuery, now: Da
     const peak = busiest.get(id);
     return {
       id,
-      acceptMinutes: minutes(row, 'acceptance'),
-      prepMinutes: minutes(row, 'prep'),
-      collectionMinutes: minutes(row, 'collection'),
-      timedOrders: n(row, 'timed'),
+      acceptMinutes: minutes(row, "acceptance"),
+      prepMinutes: minutes(row, "prep"),
+      collectionMinutes: minutes(row, "collection"),
+      timedOrders: n(row, "timed"),
       busiestHour: peak?.hour ?? null,
       busiestHourOrders: peak?.orders ?? 0,
     };
   });
   const hourRows = Array.from({ length: 24 }, (_, i) => {
-    const hour = String(i).padStart(2, '0');
+    const hour = String(i).padStart(2, "0");
     const row = hours.rows.find((item) => item.hour === hour);
-    return { hour, orders: n(row, 'orders'), salesMinor: n(row, 'sales') };
+    return { hour, orders: n(row, "orders"), salesMinor: n(row, "sales") };
   });
-  const slowest: SlowOrderRow[] = slow.rows.map((row) => {
-    const acceptMinutes = minutes(row, 'accept_min');
-    const prepMinutes = minutes(row, 'prep_min');
-    const collectionMinutes = minutes(row, 'collection_min');
-    const totalMinutes = Math.round(((acceptMinutes ?? 0) + (prepMinutes ?? 0) + (collectionMinutes ?? 0)) * 10) / 10;
-    return {
-      orderId: String(row.id),
-      orderNumber: row.order_number == null ? null : Number(row.order_number),
-      branchId: String(row.branch_id) as BranchId,
-      channel: String(row.surface) === 'staff' ? 'staff' as const : 'online' as const,
-      acceptMinutes, prepMinutes, collectionMinutes, totalMinutes,
-    };
-  }).filter((row) => row.totalMinutes > 0)
-    .sort((a, b) => b.totalMinutes - a.totalMinutes || String(a.orderNumber).localeCompare(String(b.orderNumber)))
+  const slowest: SlowOrderRow[] = slow.rows
+    .map((row) => {
+      const acceptMinutes = minutes(row, "accept_min");
+      const prepMinutes = minutes(row, "prep_min");
+      const collectionMinutes = minutes(row, "collection_min");
+      const totalMinutes =
+        Math.round(
+          ((acceptMinutes ?? 0) +
+            (prepMinutes ?? 0) +
+            (collectionMinutes ?? 0)) *
+            10,
+        ) / 10;
+      return {
+        orderId: String(row.id),
+        orderNumber: row.order_number == null ? null : Number(row.order_number),
+        branchId: String(row.branch_id) as BranchId,
+        channel:
+          String(row.surface) === "staff"
+            ? ("staff" as const)
+            : ("online" as const),
+        acceptMinutes,
+        prepMinutes,
+        collectionMinutes,
+        totalMinutes,
+      };
+    })
+    .filter((row) => row.totalMinutes > 0)
+    .sort(
+      (a, b) =>
+        b.totalMinutes - a.totalMinutes ||
+        String(a.orderNumber).localeCompare(String(b.orderNumber)),
+    )
     .slice(0, 15);
   return {
-    view: 'service',
+    view: "service",
     generatedAt: now.toISOString(),
     range: { from: range.from, to: range.to },
     branches,
@@ -268,7 +394,11 @@ async function serviceExpand(scope: BranchScope, query: OperationsQuery, now: Da
   };
 }
 
-async function ledgerExpand(scope: BranchScope, query: OperationsQuery, now: Date): Promise<LedgerExpandData> {
+async function ledgerExpand(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now: Date,
+): Promise<LedgerExpandData> {
   const { range, ranged, args } = scopeSql(scope, query, now);
   const bucket = range.hourly
     ? `strftime('%H', datetime(created_at, '+3 hours'))`
@@ -288,14 +418,20 @@ async function ledgerExpand(scope: BranchScope, query: OperationsQuery, now: Dat
     const row = result.rows.find((item) => item.bucket === key);
     return {
       key,
-      orders: n(row, 'orders'),
-      grossSalesMinor: n(row, 'gross'),
-      couponDiscountsMinor: n(row, 'coupons'),
-      voidsRefundsMinor: n(row, 'voids'),
-      netSalesMinor: n(row, 'net'),
+      orders: n(row, "orders"),
+      grossSalesMinor: n(row, "gross"),
+      couponDiscountsMinor: n(row, "coupons"),
+      voidsRefundsMinor: n(row, "voids"),
+      netSalesMinor: n(row, "net"),
     };
   });
-  return { view: 'ledger', generatedAt: now.toISOString(), range: { from: range.from, to: range.to }, hourly: range.hourly, rows };
+  return {
+    view: "ledger",
+    generatedAt: now.toISOString(),
+    range: { from: range.from, to: range.to },
+    hourly: range.hourly,
+    rows,
+  };
 }
 
 export async function operationsExpand(
@@ -305,13 +441,17 @@ export async function operationsExpand(
   now = new Date(),
 ): Promise<OperationsExpandData> {
   await initOrders();
-  if (view === 'menu') return menuPerformance(scope, query, now);
-  if (view === 'branches') return branchComparison(scope, query, now);
-  if (view === 'service') return serviceExpand(scope, query, now);
+  if (view === "menu") return menuPerformance(scope, query, now);
+  if (view === "branches") return branchComparison(scope, query, now);
+  if (view === "service") return serviceExpand(scope, query, now);
   return ledgerExpand(scope, query, now);
 }
 
-export async function operationsLedgerCsv(scope: BranchScope, query: OperationsQuery, now = new Date()) {
+export async function operationsLedgerCsv(
+  scope: BranchScope,
+  query: OperationsQuery,
+  now = new Date(),
+) {
   const data = await ledgerExpand(scope, query, now);
   return { csv: ledgerCsv(data.rows, data.hourly), range: data.range };
 }

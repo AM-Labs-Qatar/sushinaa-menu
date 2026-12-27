@@ -1,15 +1,16 @@
-import { NOT_VOIDED } from './visibility';
+import { NOT_VOIDED } from "./visibility";
 
-export type PrintPhase = 'unprinted' | 'claimed' | 'printed';
+export type PrintPhase = "unprinted" | "claimed" | "printed";
 
 export function printPhase(row: {
   print_count?: unknown;
   print_claim_id?: unknown;
   printed_at?: unknown;
 }): PrintPhase {
-  if (row.print_claim_id) return 'claimed';
-  if (Number(row.print_count ?? 0) > 0 || row.printed_at != null) return 'printed';
-  return 'unprinted';
+  if (row.print_claim_id) return "claimed";
+  if (Number(row.print_count ?? 0) > 0 || row.printed_at != null)
+    return "printed";
+  return "unprinted";
 }
 
 export function autoClaimSetSql() {
@@ -60,19 +61,23 @@ export function confirmPrintSetSql() {
   return `printed_at=COALESCE(printed_at, ?), last_printed_at=COALESCE(print_claimed_at, ?), print_count=print_count+1, print_claim_id=NULL, print_claimed_at=NULL`;
 }
 
-export function claimStillLive(claimedAtMs: number, nowMs: number, claimMs: number) {
+export function claimStillLive(
+  claimedAtMs: number,
+  nowMs: number,
+  claimMs: number,
+) {
   return Boolean(claimedAtMs) && nowMs - claimedAtMs < claimMs;
 }
 
-export type SettlementPrintPhase = 'unprinted' | 'claimed' | 'printed';
+export type SettlementPrintPhase = "unprinted" | "claimed" | "printed";
 
 export function settlementPhase(row: {
   settlement_printed_at?: unknown;
   settlement_print_claim_id?: unknown;
 }): SettlementPrintPhase {
-  if (row.settlement_print_claim_id) return 'claimed';
-  if (row.settlement_printed_at != null) return 'printed';
-  return 'unprinted';
+  if (row.settlement_print_claim_id) return "claimed";
+  if (row.settlement_printed_at != null) return "printed";
+  return "unprinted";
 }
 
 export function settlementClaimSetSql() {

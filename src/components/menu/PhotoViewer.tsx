@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -51,7 +57,8 @@ function transforms(F: Box, W: Box, I: Box) {
 }
 
 function objectPosition(img: HTMLImageElement): [number, number] {
-  const [x = "50%", y = "50%"] = getComputedStyle(img).objectPosition.split(" ");
+  const [x = "50%", y = "50%"] =
+    getComputedStyle(img).objectPosition.split(" ");
   const pct = (v: string) => (v.endsWith("%") ? parseFloat(v) / 100 : 0.5);
   return [pct(x), pct(y)];
 }
@@ -94,7 +101,8 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     tapTimer: 0,
   });
 
-  const reduce = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // Place the frame and photo; every visual change after layout is a transform.
   function paint(s: State) {
@@ -118,13 +126,23 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     }
     const frames = Array.from({ length: SAMPLES + 1 }, (_, i) => {
       const u = i / SAMPLES;
-      return transforms(l.F, lerpBox(start.W, to.W, u), lerpBox(start.I, to.I, u));
+      return transforms(
+        l.F,
+        lerpBox(start.W, to.W, u),
+        lerpBox(start.I, to.I, u),
+      );
     });
     const opts = { duration: ms, easing: EASE, fill: "forwards" as const };
     const fade = [{ opacity: start.o }, { opacity: to.o }];
     l.anims = [
-      frameRef.current!.animate(frames.map((f) => ({ transform: f.frame })), opts),
-      photoRef.current!.animate(frames.map((f) => ({ transform: f.photo })), opts),
+      frameRef.current!.animate(
+        frames.map((f) => ({ transform: f.frame })),
+        opts,
+      ),
+      photoRef.current!.animate(
+        frames.map((f) => ({ transform: f.photo })),
+        opts,
+      ),
       backdropRef.current!.animate(fade, opts),
       closeRef.current!.animate(fade, opts),
     ];
@@ -140,7 +158,11 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     const l = live.current;
     const img = from.querySelector("img");
     const O = rect(from);
-    return { W: O, I: cover(O, l.F, img ? objectPosition(img) : [0.5, 0.5]), o: 0 };
+    return {
+      W: O,
+      I: cover(O, l.F, img ? objectPosition(img) : [0.5, 0.5]),
+      o: 0,
+    };
   }
 
   function close() {
@@ -162,7 +184,12 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     const img = from.querySelector("img");
     l.F = fit(img?.naturalWidth || 1, img?.naturalHeight || 1);
     const { x, y, w, h } = l.F;
-    Object.assign(frameRef.current!.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    Object.assign(frameRef.current!.style, {
+      left: `${x}px`,
+      top: `${y}px`,
+      width: `${w}px`,
+      height: `${h}px`,
+    });
     paint(origin());
     l.opening = true;
     animate({ W: l.F, I: l.F, o: 1 }, OPEN_MS, () => (l.opening = false));
@@ -171,7 +198,10 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     const onResize = () => {
       l.F = fit(img?.naturalWidth || 1, img?.naturalHeight || 1);
       Object.assign(frameRef.current!.style, {
-        left: `${l.F.x}px`, top: `${l.F.y}px`, width: `${l.F.w}px`, height: `${l.F.h}px`,
+        left: `${l.F.x}px`,
+        top: `${l.F.y}px`,
+        width: `${l.F.w}px`,
+        height: `${l.F.h}px`,
       });
       paint({ W: l.F, I: l.F, o: 1 });
     };
@@ -210,7 +240,9 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     const cx = I.x + I.w / 2;
     const cy = I.y + I.h / 2;
     const clamp = (pos: number, size: number, view: number) =>
-      size <= view ? (view - size) / 2 : Math.min(0, Math.max(view - size, pos));
+      size <= view
+        ? (view - size) / 2
+        : Math.min(0, Math.max(view - size, pos));
     return {
       x: clamp(cx - w / 2, w, window.innerWidth),
       y: clamp(cy - h / 2, h, window.innerHeight),
@@ -220,7 +252,12 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
   }
 
   function zoomAt(I: Box, x: number, y: number, k: number): Box {
-    return { x: x - (x - I.x) * k, y: y - (y - I.y) * k, w: I.w * k, h: I.h * k };
+    return {
+      x: x - (x - I.x) * k,
+      y: y - (y - I.y) * k,
+      w: I.w * k,
+      h: I.h * k,
+    };
   }
 
   function onPointerDown(e: ReactPointerEvent) {
@@ -232,15 +269,19 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     l.anims.forEach((a) => a.finish());
     l.opening = false;
     const pts = [...l.pointers.values()];
-    const mid = pts.length === 2
-      ? { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
-      : pts[0];
+    const mid =
+      pts.length === 2
+        ? { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+        : pts[0];
     l.gesture = {
       start: l.state!,
       x: mid.x,
       y: mid.y,
       t: performance.now(),
-      dist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : undefined,
+      dist:
+        pts.length === 2
+          ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+          : undefined,
       moved: pts.length > 1,
     };
   }
@@ -283,7 +324,13 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     if (l.pointers.size) {
       // One finger lifted mid-pinch: continue as a pan from here.
       const [p] = [...l.pointers.values()];
-      l.gesture = { start: l.state!, x: p.x, y: p.y, t: performance.now(), moved: true };
+      l.gesture = {
+        start: l.state!,
+        x: p.x,
+        y: p.y,
+        t: performance.now(),
+        moved: true,
+      };
       return;
     }
     l.gesture = null;
@@ -299,7 +346,10 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
     // A tap: a second one soon after zooms; a single one closes a fitted photo.
     const now = performance.now();
     const last = l.lastTap;
-    if (now - last.t < 280 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 32) {
+    if (
+      now - last.t < 280 &&
+      Math.hypot(e.clientX - last.x, e.clientY - last.y) < 32
+    ) {
       window.clearTimeout(l.tapTimer);
       l.lastTap = { t: 0, x: 0, y: 0 };
       const I = fitted ? settle(zoomAt(s.I, e.clientX, e.clientY, 2.5)) : l.F;
@@ -346,7 +396,12 @@ export function PhotoViewer({ src, alt, closeLabel, from, onClose }: Props) {
         }}
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          <path
+            d="M6 6l12 12M18 6L6 18"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
         </svg>
       </button>
     </div>,

@@ -14,7 +14,10 @@ const MIGRATION_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
 
 export class MigrateRefused extends Error {}
 
-function resolveMigrateAppEnv(url: string, rawAppEnv: string | undefined): "prod" | "dev" | "local" {
+function resolveMigrateAppEnv(
+  url: string,
+  rawAppEnv: string | undefined,
+): "prod" | "dev" | "local" {
   const trimmed = rawAppEnv?.trim().toLowerCase() ?? "";
   if (!trimmed) {
     if (url.startsWith("file:")) return "local";
@@ -31,7 +34,9 @@ function resolveMigrateAppEnv(url: string, rawAppEnv: string | undefined): "prod
 
 async function readMarkerEnvironment(client: Client): Promise<string | null> {
   try {
-    const result = await client.execute("SELECT environment FROM env_marker WHERE id = 1");
+    const result = await client.execute(
+      "SELECT environment FROM env_marker WHERE id = 1",
+    );
     const value = result.rows[0]?.environment;
     return typeof value === "string" ? value : null;
   } catch (error) {
@@ -46,24 +51,37 @@ export async function migrate(
   authToken?: string,
   options: { appEnv?: string; migrationsDir?: string } = {},
 ) {
-  const appEnv = resolveMigrateAppEnv(url, options.appEnv ?? process.env.APP_ENV);
+  const appEnv = resolveMigrateAppEnv(
+    url,
+    options.appEnv ?? process.env.APP_ENV,
+  );
   const migrationsDir = options.migrationsDir ?? MIGRATIONS;
   const client = createClient({ url, authToken });
   try {
     const marker = await readMarkerEnvironment(client);
     if (appEnv === "prod" && marker !== "production") {
-      throw new MigrateRefused("Refusing migration: env_marker is not production for APP_ENV=prod.");
+      throw new MigrateRefused(
+        "Refusing migration: env_marker is not production for APP_ENV=prod.",
+      );
     }
     if (appEnv === "dev" && marker !== "development") {
-      throw new MigrateRefused("Refusing migration: env_marker is not development for APP_ENV=dev.");
+      throw new MigrateRefused(
+        "Refusing migration: env_marker is not development for APP_ENV=dev.",
+      );
     }
     if (appEnv === "local" && marker === "production") {
-      throw new MigrateRefused("Refusing migration: local cannot migrate a production marker database.");
+      throw new MigrateRefused(
+        "Refusing migration: local cannot migrate a production marker database.",
+      );
     }
 
     await client.execute(MIGRATION_TABLE);
-    const applied = await client.execute("SELECT id, checksum FROM schema_migrations");
-    const seen = new Map(applied.rows.map((row) => [String(row.id), String(row.checksum)]));
+    const applied = await client.execute(
+      "SELECT id, checksum FROM schema_migrations",
+    );
+    const seen = new Map(
+      applied.rows.map((row) => [String(row.id), String(row.checksum)]),
+    );
     const files = readdirSync(migrationsDir)
       .filter((name) => name.endsWith(".sql"))
       .sort();
@@ -75,7 +93,9 @@ export async function migrate(
       const previous = seen.get(id);
       if (previous) {
         if (previous !== checksum) {
-          throw new MigrateRefused(`Migration ${name} changed after it was applied.`);
+          throw new MigrateRefused(
+            `Migration ${name} changed after it was applied.`,
+          );
         }
         continue;
       }
@@ -95,13 +115,19 @@ export async function migrate(
 async function main() {
   const url = process.env.CMS_DATABASE_URL || "file:./data/menu.db";
   const ran = await migrate(url, process.env.CMS_DATABASE_AUTH_TOKEN);
-  process.stdout.write(ran ? `Applied ${ran} migration(s).\n` : "No pending migrations.\n");
+  process.stdout.write(
+    ran ? `Applied ${ran} migration(s).\n` : "No pending migrations.\n",
+  );
 }
 
-const invoked = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
+const invoked =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
 if (invoked) {
   main().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "Migration failed."}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : "Migration failed."}\n`,
+    );
     process.exitCode = 1;
   });
 }

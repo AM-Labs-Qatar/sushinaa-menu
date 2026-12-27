@@ -12,24 +12,36 @@ function request(host: string, path = "/down-town?x=1") {
 test("legacy vercel.app host redirects to menu.sushinaa.qa preserving path and query", () => {
   const res = proxy(request("sushinaa-menu.vercel.app"));
   assert.equal(res.status, 301);
-  assert.equal(res.headers.get("location"), "https://menu.sushinaa.qa/down-town?x=1");
+  assert.equal(
+    res.headers.get("location"),
+    "https://menu.sushinaa.qa/down-town?x=1",
+  );
 });
 
 test("menu and order hosts are not redirected", () => {
   assert.equal(proxy(request("menu.sushinaa.qa")).status, 200);
-  assert.equal(proxy(request("order.sushinaa.qa")).headers.get("location"), null);
+  assert.equal(
+    proxy(request("order.sushinaa.qa")).headers.get("location"),
+    null,
+  );
   assert.equal(proxy(request("order.sushinaa.qa")).status, 200);
 });
 
 test("admin host serves CMS at / and /login via rewrite", () => {
   const home = proxy(request("admin.sushinaa.qa", "/"));
   assert.equal(home.status, 200);
-  assert.equal(home.headers.get("x-middleware-rewrite"), "https://example.invalid/admin");
+  assert.equal(
+    home.headers.get("x-middleware-rewrite"),
+    "https://example.invalid/admin",
+  );
   assert.equal(home.headers.get("location"), null);
 
   const login = proxy(request("admin.sushinaa.qa", "/login"));
   assert.equal(login.status, 200);
-  assert.equal(login.headers.get("x-middleware-rewrite"), "https://example.invalid/admin/login");
+  assert.equal(
+    login.headers.get("x-middleware-rewrite"),
+    "https://example.invalid/admin/login",
+  );
 });
 
 test("admin host canonicalizes /admin URLs to the root paths", () => {
@@ -54,7 +66,10 @@ test("trailing slash redirects 308 to the no-slash path", () => {
 
   const doubled = proxy(request("order.sushinaa.qa", "/down-town//"));
   assert.equal(doubled.status, 308);
-  assert.equal(new URL(doubled.headers.get("location")!).pathname, "/down-town");
+  assert.equal(
+    new URL(doubled.headers.get("location")!).pathname,
+    "/down-town",
+  );
 });
 
 test("site root is not trailing-slash redirected", () => {
@@ -79,36 +94,46 @@ function assertStays(res: Response, pathname: string) {
 
 test("protocol-relative and backslash paths stay on the request origin", () => {
   assertStays(
-    proxy(new NextRequest("https://example.invalid/admin//evil.com", {
-      headers: { host: "admin.sushinaa.qa" },
-    })),
+    proxy(
+      new NextRequest("https://example.invalid/admin//evil.com", {
+        headers: { host: "admin.sushinaa.qa" },
+      }),
+    ),
     "/evil.com",
   );
   assertStays(
-    proxy(new NextRequest("https://example.invalid//evil.com/", {
-      headers: { host: "menu.sushinaa.qa" },
-    })),
+    proxy(
+      new NextRequest("https://example.invalid//evil.com/", {
+        headers: { host: "menu.sushinaa.qa" },
+      }),
+    ),
     "/evil.com",
   );
   // Next folds `\` into `/` before proxy, so `/\evil.com/` arrives as `//evil.com/`.
   assertStays(
-    proxy(new NextRequest("https://example.invalid/\\evil.com/", {
-      headers: { host: "menu.sushinaa.qa" },
-    })),
+    proxy(
+      new NextRequest("https://example.invalid/\\evil.com/", {
+        headers: { host: "menu.sushinaa.qa" },
+      }),
+    ),
     "/evil.com",
   );
   assertStays(
-    proxy(new NextRequest("https://example.invalid/admin/\\evil.com", {
-      headers: { host: "admin.sushinaa.qa" },
-    })),
+    proxy(
+      new NextRequest("https://example.invalid/admin/\\evil.com", {
+        headers: { host: "admin.sushinaa.qa" },
+      }),
+    ),
     "/evil.com",
   );
 });
 
 test("legacy host still changes host, and a protocol-relative path cannot leave menu", () => {
-  const res = proxy(new NextRequest("https://sushinaa-menu.vercel.app//evil.com/", {
-    headers: { host: "sushinaa-menu.vercel.app" },
-  }));
+  const res = proxy(
+    new NextRequest("https://sushinaa-menu.vercel.app//evil.com/", {
+      headers: { host: "sushinaa-menu.vercel.app" },
+    }),
+  );
   assert.equal(res.status, 301);
   const loc = new URL(res.headers.get("location")!);
   assert.equal(loc.origin, "https://menu.sushinaa.qa");

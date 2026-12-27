@@ -4,7 +4,6 @@ import { useMenu } from "@/cms/context";
 import Link from "next/link";
 import { LangButton, useLocale } from "@/i18n/locale";
 
-
 export function LegalShell({
   title,
   children,
@@ -18,7 +17,13 @@ export function LegalShell({
     <div className="doc-page">
       <header className="doc-nav">
         <Link href="/" className="doc-brand">
-          <img src={SITE.documentLogo} alt={t.brand} className="doc-logo" width={46} height={44} />
+          <img
+            src={SITE.documentLogo}
+            alt={t.brand}
+            className="doc-logo"
+            width={46}
+            height={44}
+          />
         </Link>
         <nav className="doc-links" aria-label={t.menu}>
           <Link href="/">{t.menu}</Link>
@@ -38,7 +43,9 @@ export function LegalShell({
         </p>
         <p>
           {t.whatsapp}{" "}
-          <a href={`https://wa.me/${SITE.whatsappE164}`}>{SITE.whatsappDisplay}</a>
+          <a href={`https://wa.me/${SITE.whatsappE164}`}>
+            {SITE.whatsappDisplay}
+          </a>
           {" · "}
           <a href={SITE.instagram}>{SITE.instagramHandle}</a>
         </p>

@@ -49,25 +49,77 @@ async function main() {
     '<path fill="#14110f" d="M65.17-106.41',
   );
   if (adminFaviconText === menuFaviconText) {
-    throw new Error("Could not replace outer background path in public/favicon.svg");
+    throw new Error(
+      "Could not replace outer background path in public/favicon.svg",
+    );
   }
   writeFileSync("public/admin-favicon.svg", adminFaviconText);
 
   const specs: PngSpec[] = [
     // Menu / Order (Solid Red #D52029)
-    { path: "public/icon-512.png", size: 512, logoRatio: 0.70, background: MENU_BG, sourceSvg: logoSvg },
-    { path: "public/icon-192.png", size: 192, logoRatio: 0.70, background: MENU_BG, sourceSvg: logoSvg },
-    { path: "public/apple-touch-icon.png", size: 180, logoRatio: 0.74, background: MENU_BG, sourceSvg: logoSvg },
-    { path: "public/favicon-32.png", size: 32, logoRatio: 1.0, background: MENU_BG, sourceSvg: Buffer.from(menuFaviconText) },
+    {
+      path: "public/icon-512.png",
+      size: 512,
+      logoRatio: 0.7,
+      background: MENU_BG,
+      sourceSvg: logoSvg,
+    },
+    {
+      path: "public/icon-192.png",
+      size: 192,
+      logoRatio: 0.7,
+      background: MENU_BG,
+      sourceSvg: logoSvg,
+    },
+    {
+      path: "public/apple-touch-icon.png",
+      size: 180,
+      logoRatio: 0.74,
+      background: MENU_BG,
+      sourceSvg: logoSvg,
+    },
+    {
+      path: "public/favicon-32.png",
+      size: 32,
+      logoRatio: 1.0,
+      background: MENU_BG,
+      sourceSvg: Buffer.from(menuFaviconText),
+    },
     // Admin (Solid Black #14110F)
-    { path: "public/admin-icon-512.png", size: 512, logoRatio: 0.70, background: ADMIN_BG, sourceSvg: logoSvg },
-    { path: "public/admin-icon-192.png", size: 192, logoRatio: 0.70, background: ADMIN_BG, sourceSvg: logoSvg },
-    { path: "public/admin-apple-touch-icon.png", size: 180, logoRatio: 0.74, background: ADMIN_BG, sourceSvg: logoSvg },
-    { path: "public/admin-favicon-32.png", size: 32, logoRatio: 1.0, background: ADMIN_BG, sourceSvg: Buffer.from(adminFaviconText) },
+    {
+      path: "public/admin-icon-512.png",
+      size: 512,
+      logoRatio: 0.7,
+      background: ADMIN_BG,
+      sourceSvg: logoSvg,
+    },
+    {
+      path: "public/admin-icon-192.png",
+      size: 192,
+      logoRatio: 0.7,
+      background: ADMIN_BG,
+      sourceSvg: logoSvg,
+    },
+    {
+      path: "public/admin-apple-touch-icon.png",
+      size: 180,
+      logoRatio: 0.74,
+      background: ADMIN_BG,
+      sourceSvg: logoSvg,
+    },
+    {
+      path: "public/admin-favicon-32.png",
+      size: 32,
+      logoRatio: 1.0,
+      background: ADMIN_BG,
+      sourceSvg: Buffer.from(adminFaviconText),
+    },
   ];
 
   await Promise.all(specs.map(renderOpaquePng));
-  console.log(`Generated ${specs.length} opaque RGB PNGs and public/admin-favicon.svg`);
+  console.log(
+    `Generated ${specs.length} opaque RGB PNGs and public/admin-favicon.svg`,
+  );
 }
 
 main().catch((err) => {

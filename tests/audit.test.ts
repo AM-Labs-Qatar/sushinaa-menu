@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareTestDb } from "./helpers/test-db";
@@ -77,11 +83,20 @@ test("the audit table refuses updates and deletes", async () => {
   try {
     await initDb();
     await db.execute(
-      auditInsert({ actor: "t", ip: null, userAgent: null }, { action: "session.sign_in", entityType: "session" }),
+      auditInsert(
+        { actor: "t", ip: null, userAgent: null },
+        { action: "session.sign_in", entityType: "session" },
+      ),
     );
-    await assert.rejects(db.execute("UPDATE audit SET actor='x'"), /append-only/);
+    await assert.rejects(
+      db.execute("UPDATE audit SET actor='x'"),
+      /append-only/,
+    );
     await assert.rejects(db.execute("DELETE FROM audit"), /append-only/);
-    assert.equal((await db.execute("SELECT count(*) AS n FROM audit")).rows[0].n, 1);
+    assert.equal(
+      (await db.execute("SELECT count(*) AS n FROM audit")).rows[0].n,
+      1,
+    );
   } finally {
     db.close();
     rmSync(dir, { recursive: true, force: true });
@@ -92,7 +107,11 @@ test("no code path updates or deletes audit rows", () => {
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
       const p = join(dir, f);
-      return statSync(p).isDirectory() ? files(p) : /\.(ts|tsx|mjs|js)$/.test(p) ? [p] : [];
+      return statSync(p).isDirectory()
+        ? files(p)
+        : /\.(ts|tsx|mjs|js)$/.test(p)
+          ? [p]
+          : [];
     });
   const offenders = [...files("src"), ...files("scripts")].filter((f) =>
     /(UPDATE\s+audit|DELETE\s+FROM\s+audit|DROP\s+TABLE[^;]*audit|REPLACE\s+INTO\s+audit|TRUNCATE)/i.test(

@@ -29,7 +29,8 @@ test("proxy does not trailing-slash redirect the observability tunnel", () => {
 
 test("proxy matcher skips Sentry tunnel paths while keeping normal routes", () => {
   const patterns = config.matcher.map((pattern) => new RegExp(`^${pattern}$`));
-  const matches = (pathname: string) => patterns.some((re) => re.test(pathname));
+  const matches = (pathname: string) =>
+    patterns.some((re) => re.test(pathname));
 
   for (const skipped of [
     OBSERVABILITY_TUNNEL_PATH,
@@ -38,7 +39,11 @@ test("proxy matcher skips Sentry tunnel paths while keeping normal routes", () =
     "/sentry-tunnel",
     "/sentry-tunnel/",
   ]) {
-    assert.equal(matches(skipped), false, `expected matcher to skip ${skipped}`);
+    assert.equal(
+      matches(skipped),
+      false,
+      `expected matcher to skip ${skipped}`,
+    );
   }
 
   for (const matched of [
@@ -48,6 +53,10 @@ test("proxy matcher skips Sentry tunnel paths while keeping normal routes", () =
     "/login",
     "/monitoring-status",
   ]) {
-    assert.equal(matches(matched), true, `expected matcher to include ${matched}`);
+    assert.equal(
+      matches(matched),
+      true,
+      `expected matcher to include ${matched}`,
+    );
   }
 });

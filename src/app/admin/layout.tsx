@@ -15,7 +15,9 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: "Sushinaa Admin",
     robots: { index: false, follow: false },
     icons: ADMIN_PWA_ICONS,
-    manifest: adminHost ? "/manifest.webmanifest" : "/admin-manifest.webmanifest",
+    manifest: adminHost
+      ? "/manifest.webmanifest"
+      : "/admin-manifest.webmanifest",
     appleWebApp: {
       title: "Sushinaa Admin",
       statusBarStyle: "black-translucent",

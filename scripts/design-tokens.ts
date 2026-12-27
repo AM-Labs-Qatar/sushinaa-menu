@@ -3,7 +3,11 @@ import path from "node:path";
 
 export const ROOT = process.cwd();
 
-export const SKIP_FILES = new Set(["src/app/layout.tsx", "src/app/manifest.ts", "src/pwa/manifest.ts"]);
+export const SKIP_FILES = new Set([
+  "src/app/layout.tsx",
+  "src/app/manifest.ts",
+  "src/pwa/manifest.ts",
+]);
 
 export type RGB = { r: number; g: number; b: number; a: number };
 
@@ -187,7 +191,8 @@ export const COLOR_PROPS = new Set([
   "column-rule-color",
 ]);
 
-const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g;
+const HEX_RE =
+  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g;
 const RGB_RE =
   /rgba?\(\s*(\d{1,3}(?:\.\d+)?)\s*(?:,|\s)\s*(\d{1,3}(?:\.\d+)?)\s*(?:,|\s)\s*(\d{1,3}(?:\.\d+)?)\s*(?:(?:,|\/)\s*([\d.]+%?))?\s*\)/g;
 
@@ -247,7 +252,12 @@ export function colorHits(text: string): ColorHit[] {
   for (const match of text.matchAll(HEX_RE)) {
     const rgb = parseHex(match[0]);
     if (!rgb || match.index == null) continue;
-    hits.push({ start: match.index, end: match.index + match[0].length, rgb, raw: match[0] });
+    hits.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      rgb,
+      raw: match[0],
+    });
   }
   for (const match of text.matchAll(RGB_RE)) {
     if (match.index == null) continue;
@@ -257,7 +267,12 @@ export function colorHits(text: string): ColorHit[] {
       b: Math.round(Number.parseFloat(match[3])),
       a: parseAlpha(match[4]),
     };
-    hits.push({ start: match.index, end: match.index + match[0].length, rgb, raw: match[0] });
+    hits.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      rgb,
+      raw: match[0],
+    });
   }
   hits.sort((a, b) => a.start - b.start || b.end - a.end);
   const kept: ColorHit[] = [];
@@ -278,14 +293,19 @@ export function propertyAt(text: string, index: number): string | null {
     start--;
   }
   const chunk = text.slice(start, index);
-  const matches = [...chunk.matchAll(/(^|[\s;{}])(-{0,2}[A-Za-z_][\w-]*)\s*:/g)];
+  const matches = [
+    ...chunk.matchAll(/(^|[\s;{}])(-{0,2}[A-Za-z_][\w-]*)\s*:/g),
+  ];
   if (!matches.length) return null;
   return matches[matches.length - 1][2];
 }
 
 export function inMediaHeader(text: string, index: number) {
   const before = text.slice(0, index);
-  const media = Math.max(before.lastIndexOf("@media"), before.lastIndexOf("@supports"));
+  const media = Math.max(
+    before.lastIndexOf("@media"),
+    before.lastIndexOf("@supports"),
+  );
   if (media < 0) return false;
   return media > before.lastIndexOf("{");
 }
@@ -302,7 +322,10 @@ export function matchingBrace(text: string, open: number) {
   return -1;
 }
 
-export function braceBlocks(text: string, header: RegExp): Array<[number, number]> {
+export function braceBlocks(
+  text: string,
+  header: RegExp,
+): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   for (const match of text.matchAll(header)) {
     if (match.index == null) continue;
@@ -316,7 +339,8 @@ export function braceBlocks(text: string, header: RegExp): Array<[number, number
 
 export function markerSpans(text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  const re = /\/\* design-tokens:start [\w-]+ \*\/[\s\S]*?\/\* design-tokens:end \*\//g;
+  const re =
+    /\/\* design-tokens:start [\w-]+ \*\/[\s\S]*?\/\* design-tokens:end \*\//g;
   for (const match of text.matchAll(re)) {
     if (match.index == null) continue;
     spans.push([match.index, match.index + match[0].length]);
@@ -345,7 +369,12 @@ export function hexAllowed(rel: string, text: string, index: number) {
     if (admin?.index != null) {
       const open = text.indexOf("{", admin.index);
       const close = matchingBrace(text, open);
-      if (index > open && index < close && propertyAt(text, index)?.startsWith("--")) return true;
+      if (
+        index > open &&
+        index < close &&
+        propertyAt(text, index)?.startsWith("--")
+      )
+        return true;
     }
   }
   return false;
@@ -359,7 +388,8 @@ export function scaleNumbers(globals: string) {
     ...markerSpans(globals),
   ];
   for (const match of globals.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)px\b/g)) {
-    if (match.index != null && inSpan(spans, match.index)) allowed.add(match[1]);
+    if (match.index != null && inSpan(spans, match.index))
+      allowed.add(match[1]);
   }
   return allowed;
 }
@@ -386,15 +416,23 @@ export function radiusName(n: string) {
 
 export function fileScope(files: string[]): "global" | "order" | "admin" {
   const rels = files.map(relPath);
-  if (rels.every((file) => file.startsWith("src/app/admin/") || file.includes("/admin/"))) return "admin";
+  if (
+    rels.every(
+      (file) => file.startsWith("src/app/admin/") || file.includes("/admin/"),
+    )
+  )
+    return "admin";
   if (rels.every((file) => file.endsWith("order.css"))) return "order";
   return "global";
 }
 
 export function maxChannelDelta(a: RGB, b: RGB) {
-  return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+  return Math.max(
+    Math.abs(a.r - b.r),
+    Math.abs(a.g - b.g),
+    Math.abs(a.b - b.b),
+  );
 }
-
 
 /** Printed thermal receipts and kitchen tickets keep their capital labels (AMOUNT DUE, TOTAL, AMENDED).
  * They are paper, not screen UI, so the casing check skips exactly these files. */
@@ -407,7 +445,10 @@ export const PRINTED_RECEIPT_FILES: readonly string[] = [
 
 /** All-caps UI: CSS or inline uppercase, the Tailwind class, and all-caps copy in JSX text or text(en, ar).
  * Acronyms of up to three letters (QAR, PIN, CVV) are fine. file is the repo-relative path. */
-export function casingHits(text: string, file = ""): { index: number; raw: string }[] {
+export function casingHits(
+  text: string,
+  file = "",
+): { index: number; raw: string }[] {
   if (PRINTED_RECEIPT_FILES.includes(file)) return [];
   const hits: { index: number; raw: string }[] = [];
   const shouty = (s: string) => /[A-Z]{4,}/.test(s) && !/[a-z]/.test(s);
@@ -419,7 +460,9 @@ export function casingHits(text: string, file = ""): { index: number; raw: strin
     [/\btext\(\s*(['"])([^'"]*)\1/g, (m) => shouty(m[2])],
   ];
   for (const [pattern, keep] of rules) {
-    for (const m of text.matchAll(pattern)) if (m.index != null && keep(m)) hits.push({ index: m.index, raw: m[0].trim() });
+    for (const m of text.matchAll(pattern))
+      if (m.index != null && keep(m))
+        hits.push({ index: m.index, raw: m[0].trim() });
   }
   return hits;
 }

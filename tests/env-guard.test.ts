@@ -23,7 +23,12 @@ const TEST_FP = sadadKeyFingerprint(TEST_KEY);
 type MatrixAppEnv = "prod" | "dev" | "local" | "unset-on-Vercel";
 type MatrixMarker = "production" | "development" | "missing";
 type MatrixSadadMode = "live" | "test" | "missing";
-type MatrixFp = "matches_key_fp" | "matches_peer_fp" | "matches_neither" | "key_fp_equals_peer_fp" | "peer_missing";
+type MatrixFp =
+  | "matches_key_fp"
+  | "matches_peer_fp"
+  | "matches_neither"
+  | "key_fp_equals_peer_fp"
+  | "peer_missing";
 type MatrixProvider = "sadad" | "mock" | "pay_at_pickup";
 
 function isComboAllowed(
@@ -34,7 +39,8 @@ function isComboAllowed(
   provider: MatrixProvider,
 ) {
   if (envKind === "unset-on-Vercel") return false;
-  if (fpKind === "key_fp_equals_peer_fp" || fpKind === "peer_missing") return false;
+  if (fpKind === "key_fp_equals_peer_fp" || fpKind === "peer_missing")
+    return false;
   if (fpKind !== "matches_key_fp") return false;
 
   if (envKind === "prod") {
@@ -104,7 +110,9 @@ test("full identity matrix enforces APP_ENV x marker x SADAD_MODE x fingerprint 
               checked += 1;
               const isProdMarker = markerKind === "production";
               const keyForEnv =
-                fpKind === "matches_key_fp" || fpKind === "key_fp_equals_peer_fp" || fpKind === "peer_missing"
+                fpKind === "matches_key_fp" ||
+                fpKind === "key_fp_equals_peer_fp" ||
+                fpKind === "peer_missing"
                   ? isProdMarker || envKind === "prod"
                     ? envKind === "prod"
                       ? LIVE_KEY
@@ -135,7 +143,13 @@ test("full identity matrix enforces APP_ENV x marker x SADAD_MODE x fingerprint 
                 SADAD_PUBLIC_ORIGIN: origin,
               };
 
-              const shouldPass = isComboAllowed(envKind, markerKind, sadadMode, fpKind, provider);
+              const shouldPass = isComboAllowed(
+                envKind,
+                markerKind,
+                sadadMode,
+                fpKind,
+                provider,
+              );
               if (shouldPass) {
                 passed += 1;
                 const identity = await assertRuntimeIdentity(client, {
@@ -243,7 +257,11 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
   });
   client.close();
 
-  const runProbe = (scenario: string, secretKey: string, expectBootPass = false) =>
+  const runProbe = (
+    scenario: string,
+    secretKey: string,
+    expectBootPass = false,
+  ) =>
     spawnSync(
       process.execPath,
       [
@@ -306,10 +324,18 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
   try {
     // 1. Peer missing: initDb allows boot when sadad_key_fp matches, while payments stay fail-closed
     const bootRes = runProbe("initDb", TEST_KEY, true);
-    assert.equal(bootRes.status, 0, `initDb (peer missing): ${bootRes.stderr || bootRes.stdout}`);
+    assert.equal(
+      bootRes.status,
+      0,
+      `initDb (peer missing): ${bootRes.stderr || bootRes.stdout}`,
+    );
     for (const scenario of ["begin", "apply"]) {
       const res = runProbe(scenario, TEST_KEY);
-      assert.equal(res.status, 0, `${scenario} (peer missing): ${res.stderr || res.stdout}`);
+      assert.equal(
+        res.status,
+        0,
+        `${scenario} (peer missing): ${res.stderr || res.stdout}`,
+      );
     }
 
     // 2. Equal fingerprints
@@ -321,7 +347,11 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     });
     for (const scenario of ["initDb", "begin", "apply"]) {
       const res = runProbe(scenario, TEST_KEY);
-      assert.equal(res.status, 0, `${scenario} (equal fps): ${res.stderr || res.stdout}`);
+      assert.equal(
+        res.status,
+        0,
+        `${scenario} (equal fps): ${res.stderr || res.stdout}`,
+      );
     }
 
     // 3. Wrong key (matches peer_fp)
@@ -333,7 +363,11 @@ test("equal, missing, or mismatched fingerprints throw BEFORE any DB write or Sa
     });
     for (const scenario of ["initDb", "begin", "apply"]) {
       const res = runProbe(scenario, LIVE_KEY);
-      assert.equal(res.status, 0, `${scenario} (mismatch): ${res.stderr || res.stdout}`);
+      assert.equal(
+        res.status,
+        0,
+        `${scenario} (mismatch): ${res.stderr || res.stdout}`,
+      );
     }
 
     // Confirm zero DB mutations happened on the order
@@ -366,18 +400,22 @@ test("db:mark-env sets key_fp then peer_fp, refuses mismatches and collisions, a
 
   try {
     // First run via CLI: key_fp only, echoes no raw key, prints key_fp
-    const first = spawnSync(process.execPath, ["--import", "tsx", "scripts/mark-env.ts"], {
-      encoding: "utf8",
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        APP_ENV: "dev",
-        CMS_DATABASE_URL: dbUrl,
-        CMS_DATABASE_AUTH_TOKEN: "",
-        SADAD_MODE: "test",
-        SADAD_SECRET_KEY: TEST_KEY,
+    const first = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/mark-env.ts"],
+      {
+        encoding: "utf8",
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          APP_ENV: "dev",
+          CMS_DATABASE_URL: dbUrl,
+          CMS_DATABASE_AUTH_TOKEN: "",
+          SADAD_MODE: "test",
+          SADAD_SECRET_KEY: TEST_KEY,
+        },
       },
-    });
+    );
     assert.equal(first.status, 0, first.stderr);
     assert.equal(first.stdout.includes(TEST_KEY), false);
     assert.equal(first.stderr.includes(TEST_KEY), false);
@@ -507,7 +545,9 @@ test("db:mark-env --vercel-build is a no-op outside Vercel and writes key_fp on 
 
     const checkLocal = createClient({ url: dbUrl });
     const beforeRows = (
-      await checkLocal.execute("SELECT sadad_key_fp FROM env_marker WHERE id = 1")
+      await checkLocal.execute(
+        "SELECT sadad_key_fp FROM env_marker WHERE id = 1",
+      )
     ).rows;
     checkLocal.close();
     assert.equal(beforeRows[0]?.sadad_key_fp ?? null, null);
@@ -537,7 +577,9 @@ test("db:mark-env --vercel-build is a no-op outside Vercel and writes key_fp on 
 
     const checkAfter = createClient({ url: dbUrl });
     const afterRow = (
-      await checkAfter.execute("SELECT sadad_mode, sadad_key_fp, sadad_peer_fp FROM env_marker WHERE id = 1")
+      await checkAfter.execute(
+        "SELECT sadad_mode, sadad_key_fp, sadad_peer_fp FROM env_marker WHERE id = 1",
+      )
     ).rows[0];
     checkAfter.close();
     assert.equal(afterRow?.sadad_mode, "test");

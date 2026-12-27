@@ -65,5 +65,8 @@ test("logout clears the cookie even when the session delete fails", async () => 
   }
   assert.deepEqual(deleted, ["sushinaa-admin"]);
   assert.equal(errors.length, 1);
-  assert.match(String(errors[0]), /Failed to end admin session in the database/);
+  assert.match(
+    String(errors[0]),
+    /Failed to end admin session in the database/,
+  );
 });

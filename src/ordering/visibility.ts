@@ -5,7 +5,8 @@ export const IS_VOIDED = "voided_at IS NOT NULL";
 export const NOT_CANCELLED = "status NOT IN ('cancelled', 'refunded')";
 
 /** Payment gate for a pickup kitchen ticket: pay-at-pickup, or online after paid_at. */
-export const KITCHEN_VISIBLE = "(payment_method='pay_at_pickup' OR paid_at IS NOT NULL)";
+export const KITCHEN_VISIBLE =
+  "(payment_method='pay_at_pickup' OR paid_at IS NOT NULL)";
 
 /**
  * CMS live Orders board.

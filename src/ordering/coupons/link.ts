@@ -1,9 +1,9 @@
-export const COUPON_LINK_PARAM = 'coupon';
-export const COUPON_LINK_STORAGE_KEY = 'sushinaa-coupon';
+export const COUPON_LINK_PARAM = "coupon";
+export const COUPON_LINK_STORAGE_KEY = "sushinaa-coupon";
 export const MANUAL_CODE = /^[A-Z0-9]{4,16}$/;
 
 export function normalizeCode(raw: string): string {
-  return raw.replace(/[\s-]+/g, '').toUpperCase();
+  return raw.replace(/[\s-]+/g, "").toUpperCase();
 }
 
 export function couponLink(code: string): string {

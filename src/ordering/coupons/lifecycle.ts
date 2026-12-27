@@ -1,8 +1,8 @@
-import type { CouponStatus } from './types';
+import type { CouponStatus } from "./types";
 
 const next: Record<CouponStatus, readonly CouponStatus[]> = {
-  available: ['held', 'disabled'],
-  held: ['available', 'redeemed'],
+  available: ["held", "disabled"],
+  held: ["available", "redeemed"],
   redeemed: [],
   disabled: [],
 };

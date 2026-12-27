@@ -1,5 +1,5 @@
-import { mock, test } from 'node:test';
-import assert from 'node:assert/strict';
+import { mock, test } from "node:test";
+import assert from "node:assert/strict";
 import {
   createOrderPoller,
   POLL_BACKGROUND_MS,
@@ -7,11 +7,19 @@ import {
   POLL_IDLE_MS,
   POLL_OK_MS,
   type PollResult,
-} from '../src/components/admin/order-poller';
+} from "../src/components/admin/order-poller";
 
-test('orders poller pauses while the tab is hidden, backs off on errors and resets on success', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const results: PollResult[] = ['ok', 'fail', 'fail', 'fail', 'fail', 'ok', 'unauthorized'];
+test("orders poller pauses while the tab is hidden, backs off on errors and resets on success", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const results: PollResult[] = [
+    "ok",
+    "fail",
+    "fail",
+    "fail",
+    "fail",
+    "ok",
+    "unauthorized",
+  ];
   const polls: number[] = [];
   let hidden = false;
   let unauthorized = 0;
@@ -19,9 +27,11 @@ test('orders poller pauses while the tab is hidden, backs off on errors and rese
     hidden: () => hidden,
     poll: async () => {
       polls.push(Date.now());
-      return results.shift() ?? 'ok';
+      return results.shift() ?? "ok";
     },
-    onUnauthorized: () => { unauthorized += 1; },
+    onUnauthorized: () => {
+      unauthorized += 1;
+    },
   });
   try {
     await poller.start();
@@ -57,10 +67,10 @@ test('orders poller pauses while the tab is hidden, backs off on errors and rese
   }
 });
 
-test('orders poller slows after quiet polls and in a background tab, and a change resets it', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
+test("orders poller slows after quiet polls and in a background tab, and a change resets it", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
   const polls: number[] = [];
-  let next: PollResult = 'unchanged';
+  let next: PollResult = "unchanged";
   let background = false;
   const poller = createOrderPoller({
     hidden: () => false,
@@ -83,10 +93,11 @@ test('orders poller slows after quiet polls and in a background tab, and a chang
   }
   try {
     await poller.start();
-    for (let quiet = 1; quiet < POLL_IDLE_AFTER; quiet += 1) await waitFor(POLL_OK_MS);
+    for (let quiet = 1; quiet < POLL_IDLE_AFTER; quiet += 1)
+      await waitFor(POLL_OK_MS);
     await waitFor(POLL_IDLE_MS);
     await waitFor(POLL_IDLE_MS);
-    next = 'ok';
+    next = "ok";
     await poller.wake();
     // Each delay is picked when the poll finishes.
     background = true;

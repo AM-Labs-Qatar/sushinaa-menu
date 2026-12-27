@@ -12,10 +12,15 @@ async function main() {
     console.error("Menu row is missing.");
     process.exit(1);
   }
-  const menu = JSON.parse(String(row.content)) as { dishes: { id: string; name: string; nameAr: string }[] };
-  const flagged = menu.dishes.filter((dish) => hasDevMarker(dish.name) || hasDevMarker(dish.nameAr));
+  const menu = JSON.parse(String(row.content)) as {
+    dishes: { id: string; name: string; nameAr: string }[];
+  };
+  const flagged = menu.dishes.filter(
+    (dish) => hasDevMarker(dish.name) || hasDevMarker(dish.nameAr),
+  );
   if (flagged.length) {
-    for (const dish of flagged) console.error(`${dish.id}: ${dish.name} / ${dish.nameAr}`);
+    for (const dish of flagged)
+      console.error(`${dish.id}: ${dish.name} / ${dish.nameAr}`);
     process.exit(1);
   }
   console.log("ok");

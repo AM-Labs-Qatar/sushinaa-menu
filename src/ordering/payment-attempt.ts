@@ -1,24 +1,24 @@
-import type { SqlStatement } from '@/cms/sql';
-import type { PaymentStatus } from './payment-gateway/types';
-import { SADAD_PAYMENT_EXPIRY_MS } from './payment-windows';
+import type { SqlStatement } from "@/cms/sql";
+import type { PaymentStatus } from "./payment-gateway/types";
+import { SADAD_PAYMENT_EXPIRY_MS } from "./payment-windows";
 
 export const attemptStatuses = [
-  'awaiting_payment',
-  'processing',
-  'paid',
-  'failed',
-  'cancelled',
+  "awaiting_payment",
+  "processing",
+  "paid",
+  "failed",
+  "cancelled",
 ] as const;
 
 export type AttemptStatus = (typeof attemptStatuses)[number];
 
-export const sealedAttemptStatuses = ['paid', 'failed', 'cancelled'] as const;
+export const sealedAttemptStatuses = ["paid", "failed", "cancelled"] as const;
 
 const next: Record<AttemptStatus, readonly AttemptStatus[]> = {
-  awaiting_payment: ['processing', 'paid', 'failed', 'cancelled'],
-  processing: ['paid', 'failed', 'cancelled', 'processing'],
+  awaiting_payment: ["processing", "paid", "failed", "cancelled"],
+  processing: ["paid", "failed", "cancelled", "processing"],
   paid: [],
-  failed: ['awaiting_payment', 'processing', 'paid', 'cancelled'],
+  failed: ["awaiting_payment", "processing", "paid", "cancelled"],
   cancelled: [],
 };
 
@@ -37,15 +37,18 @@ export function fromStatusesFor(to: AttemptStatus): readonly AttemptStatus[] {
 
 export function attemptFromPredicate(to: AttemptStatus) {
   const from = fromStatusesFor(to);
-  if (!from.length) return '0';
-  return `status IN (${from.map((status) => `'${status}'`).join(',')})`;
+  if (!from.length) return "0";
+  return `status IN (${from.map((status) => `'${status}'`).join(",")})`;
 }
 
 export function openAttemptPredicate() {
-  return `status NOT IN (${sealedAttemptStatuses.map((status) => `'${status}'`).join(',')})`;
+  return `status NOT IN (${sealedAttemptStatuses.map((status) => `'${status}'`).join(",")})`;
 }
 
-export function cancelOpenAttemptsStatement(orderId: string, at: string): SqlStatement {
+export function cancelOpenAttemptsStatement(
+  orderId: string,
+  at: string,
+): SqlStatement {
   return {
     sql: `UPDATE payment_attempts SET status='cancelled', updated_at=?
       WHERE order_id=? AND ${openAttemptPredicate()}`,
@@ -62,15 +65,18 @@ export function markAttemptPaidForProviderStatement(
 ): SqlStatement {
   return {
     sql: `UPDATE payment_attempts SET status='paid', updated_at=?, reference=COALESCE(reference, ?)
-      WHERE order_id=? AND provider=? AND changes()=1 AND ${attemptFromPredicate('paid')}`,
+      WHERE order_id=? AND provider=? AND changes()=1 AND ${attemptFromPredicate("paid")}`,
     args: [at, reference, orderId, provider],
   };
 }
 
-export function markAttemptPaidStatement(orderId: string, at: string): SqlStatement {
+export function markAttemptPaidStatement(
+  orderId: string,
+  at: string,
+): SqlStatement {
   return {
     sql: `UPDATE payment_attempts SET status='paid', updated_at=?
-      WHERE order_id=? AND changes()=1 AND ${attemptFromPredicate('paid')}`,
+      WHERE order_id=? AND changes()=1 AND ${attemptFromPredicate("paid")}`,
     args: [at, orderId],
   };
 }
@@ -78,7 +84,7 @@ export function markAttemptPaidStatement(orderId: string, at: string): SqlStatem
 export function insertAwaitingAttemptStatement(
   id: string,
   orderId: string,
-  provider: 'sadad' | 'mock',
+  provider: "sadad" | "mock",
   at: string,
 ): SqlStatement {
   return {
@@ -94,12 +100,13 @@ export function deriveCustomerPaymentStatus(input: {
   createdAt: string;
   nowMs?: number;
 }): PaymentStatus {
-  if (input.paidAt) return 'paid';
-  if (input.paymentMethod === 'pay_at_pickup') return 'pending';
+  if (input.paidAt) return "paid";
+  if (input.paymentMethod === "pay_at_pickup") return "pending";
   const created = Date.parse(input.createdAt);
   const now = input.nowMs ?? Date.now();
-  if (Number.isFinite(created) && created + SADAD_PAYMENT_EXPIRY_MS <= now) return 'expired';
-  return 'awaiting_payment';
+  if (Number.isFinite(created) && created + SADAD_PAYMENT_EXPIRY_MS <= now)
+    return "expired";
+  return "awaiting_payment";
 }
 
 export function attemptStatusCoalesceSql() {

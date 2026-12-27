@@ -11,9 +11,9 @@ export function connectOrderEvents(options: {
   EventSourceImpl?: typeof EventSource;
 }): OrderEventsHandle {
   const EventSourceImpl = options.EventSourceImpl ?? EventSource;
-  const source = new EventSourceImpl(options.url ?? '/api/admin/orders/events');
+  const source = new EventSourceImpl(options.url ?? "/api/admin/orders/events");
   let stopped = false;
-  source.addEventListener('kitchen', () => {
+  source.addEventListener("kitchen", () => {
     if (!stopped) options.onEvent();
   });
   return {

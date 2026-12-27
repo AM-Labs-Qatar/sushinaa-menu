@@ -33,20 +33,22 @@ export function staffRequestHash(input: {
   phone: string;
   instructions: string;
   couponCode: string;
-  lines: OrderSnapshot['lines'];
+  lines: OrderSnapshot["lines"];
   subtotalMinor: number;
 }): string {
-  return createHash('sha256')
-    .update(JSON.stringify({
-      branchId: input.branchId,
-      plate: input.plate,
-      phone: input.phone,
-      instructions: input.instructions,
-      couponCode: input.couponCode,
-      lines: input.lines,
-      subtotalMinor: input.subtotalMinor,
-    }))
-    .digest('hex');
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        branchId: input.branchId,
+        plate: input.plate,
+        phone: input.phone,
+        instructions: input.instructions,
+        couponCode: input.couponCode,
+        lines: input.lines,
+        subtotalMinor: input.subtotalMinor,
+      }),
+    )
+    .digest("hex");
 }
 
 /**
@@ -61,12 +63,15 @@ export async function findStaffReplay(input: {
 }): Promise<StaffPersistResult | null> {
   await initOrders();
   const sessionHash = staffSessionHash(input.createdBy);
-  const previous = (await db.execute({
-    sql: 'SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=?',
-    args: [sessionHash, input.idempotencyKey],
-  })).rows[0];
+  const previous = (
+    await db.execute({
+      sql: "SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=?",
+      args: [sessionHash, input.idempotencyKey],
+    })
+  ).rows[0];
   if (!previous) return null;
-  if (String(previous.request_hash) !== input.requestHash) throw new CheckoutError('CONFLICT');
+  if (String(previous.request_hash) !== input.requestHash)
+    throw new CheckoutError("CONFLICT");
   return {
     id: String(previous.id),
     orderNumber: Number(previous.order_number),
@@ -103,12 +108,15 @@ export async function persistStaffOrder(input: {
   const tx = await beginOrderWrite();
   try {
     // UNIQUE(session_hash, idempotency_key) — request_hash already binds branch/body.
-    const previous = (await tx.execute({
-      sql: "SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=?",
-      args: [sessionHash, input.idempotencyKey],
-    })).rows[0];
+    const previous = (
+      await tx.execute({
+        sql: "SELECT id, order_number, total_minor, status, request_hash FROM orders WHERE session_hash=? AND idempotency_key=?",
+        args: [sessionHash, input.idempotencyKey],
+      })
+    ).rows[0];
     if (previous) {
-      if (String(previous.request_hash) !== requestHash) throw new CheckoutError("CONFLICT");
+      if (String(previous.request_hash) !== requestHash)
+        throw new CheckoutError("CONFLICT");
       // Same key + same body: return the original ticket even after kitchen progress
       // (lost-response retry must not CONFLICT once the punch already landed).
       await tx.commit();
@@ -144,36 +152,66 @@ export async function persistStaffOrder(input: {
           instructions, created_at, updated_at, payment_method, order_surface, status, created_by
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         args: [
-          id, sessionHash, input.idempotencyKey, requestHash, payload, input.snapshot.branchId, orderNumber,
-          input.snapshot.totalMinor, input.snapshot.currency, "", input.phone, input.plate, "", "",
-          input.instructions, now, now, COUNTER_PENDING, ORDER_SURFACE_STAFF, "preparing", input.createdBy,
+          id,
+          sessionHash,
+          input.idempotencyKey,
+          requestHash,
+          payload,
+          input.snapshot.branchId,
+          orderNumber,
+          input.snapshot.totalMinor,
+          input.snapshot.currency,
+          "",
+          input.phone,
+          input.plate,
+          "",
+          "",
+          input.instructions,
+          now,
+          now,
+          COUNTER_PENDING,
+          ORDER_SURFACE_STAFF,
+          "preparing",
+          input.createdBy,
         ],
       },
       {
         sql: "INSERT INTO order_outbox (id,order_id,event,created_at) VALUES (?,?,'order.placed',?)",
         args: [randomUUID(), id, now],
       },
-      afterChange(auditInsert(input.ctx, {
-        action: "order.created",
-        entityType: "order",
-        entityId: id,
-        diff: { status: { from: null, to: "preparing" }, surface: ORDER_SURFACE_STAFF, createdBy: input.createdBy },
-      })),
+      afterChange(
+        auditInsert(input.ctx, {
+          action: "order.created",
+          entityType: "order",
+          entityId: id,
+          diff: {
+            status: { from: null, to: "preparing" },
+            surface: ORDER_SURFACE_STAFF,
+            createdBy: input.createdBy,
+          },
+        }),
+      ),
     ]);
     // Hold the coupon in the same write as the order: a failed hold rolls the
     // punch back with it (the transaction is never committed). The coupon table
     // loads only when a code is present, like the preview in createStaffOrder.
     if (input.couponCode) {
-      const { claimCouponOn } = await import('@/ordering/coupons/repository');
+      const { claimCouponOn } = await import("@/ordering/coupons/repository");
       await claimCouponOn(tx, input.couponCode, id, {
         subtotalMinor: input.subtotalMinor,
         branchId: input.snapshot.branchId,
-        channel: 'pos',
+        channel: "pos",
         customerPhone: input.phone || null,
       });
     }
     await tx.commit();
-    return { id, orderNumber, totalMinor: input.snapshot.totalMinor, status: "preparing", reused: false };
+    return {
+      id,
+      orderNumber,
+      totalMinor: input.snapshot.totalMinor,
+      status: "preparing",
+      reused: false,
+    };
   } finally {
     tx.close();
   }

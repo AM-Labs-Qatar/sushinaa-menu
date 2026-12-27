@@ -1,5 +1,9 @@
 import type { DbClient } from "./sql";
-import { databaseHost, isValidFingerprint, sadadKeyFingerprint } from "@/lib/deploy-env";
+import {
+  databaseHost,
+  isValidFingerprint,
+  sadadKeyFingerprint,
+} from "@/lib/deploy-env";
 import { resolveAppEnv, type AppEnv } from "@/lib/runtime-env";
 import { OrderError } from "@/ordering/errors";
 
@@ -49,11 +53,12 @@ function resolveEffectiveProvider(
   const explicit = trim(env.PAYMENT_PROVIDER).toLowerCase();
   const sadadComplete = Boolean(
     trim(env.SADAD_SECRET_KEY) &&
-      trim(env.SADAD_MERCHANT_ID) &&
-      trim(env.SADAD_PUBLIC_ORIGIN),
+    trim(env.SADAD_MERCHANT_ID) &&
+    trim(env.SADAD_PUBLIC_ORIGIN),
   );
   if (explicit === "mock") return "mock";
-  if (explicit === "pay_at_pickup" || explicit === "counter") return "pay_at_pickup";
+  if (explicit === "pay_at_pickup" || explicit === "counter")
+    return "pay_at_pickup";
   if (explicit === "sadad") {
     if (!sadadComplete) {
       throw new RuntimeIdentityError(
@@ -93,7 +98,11 @@ export function validateSadadPublicOrigin(
 
   const isSushinaa = host === "sushinaa.qa" || host.endsWith(".sushinaa.qa");
   if (appEnv === "prod") {
-    if (parsed.protocol !== "https:" || !host.endsWith(".sushinaa.qa") || host.length <= ".sushinaa.qa".length) {
+    if (
+      parsed.protocol !== "https:" ||
+      !host.endsWith(".sushinaa.qa") ||
+      host.length <= ".sushinaa.qa".length
+    ) {
       return "SADAD_ORIGIN_MISMATCH";
     }
     return null;
@@ -102,7 +111,9 @@ export function validateSadadPublicOrigin(
     return "SADAD_ORIGIN_MISMATCH";
   }
   if (appEnv === "dev") {
-    const isLocalhost = host === "localhost" && (parsed.protocol === "http:" || parsed.protocol === "https:");
+    const isLocalhost =
+      host === "localhost" &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:");
     const isVercelApp =
       parsed.protocol === "https:" &&
       host.endsWith(".vercel.app") &&
@@ -118,14 +129,22 @@ export function validateSadadPublicOrigin(
   return null;
 }
 
-function parseSadadModeEnv(env: Record<string, string | undefined>): SadadMode | null {
+function parseSadadModeEnv(
+  env: Record<string, string | undefined>,
+): SadadMode | null {
   const raw = trim(env.SADAD_MODE).toLowerCase();
   if (!raw) return null;
   if (raw === "live" || raw === "test") return raw;
-  throw new RuntimeIdentityError("SADAD_MODE_INVALID", "SADAD_MODE must be live or test.");
+  throw new RuntimeIdentityError(
+    "SADAD_MODE_INVALID",
+    "SADAD_MODE must be live or test.",
+  );
 }
 
-function checkPreDbEnv(env: Record<string, string | undefined>, databaseUrl: string) {
+function checkPreDbEnv(
+  env: Record<string, string | undefined>,
+  databaseUrl: string,
+) {
   let resolvedEnv: AppEnv;
   try {
     resolvedEnv = resolveAppEnv(env, databaseUrl);
@@ -148,21 +167,36 @@ function checkPreDbEnv(env: Record<string, string | undefined>, databaseUrl: str
     provider === "sadad",
   );
   if (originError) {
-    throw new RuntimeIdentityError(originError, `Invalid SADAD_PUBLIC_ORIGIN (${originError}).`);
+    throw new RuntimeIdentityError(
+      originError,
+      `Invalid SADAD_PUBLIC_ORIGIN (${originError}).`,
+    );
   }
   const sadadModeEnv = parseSadadModeEnv(env);
   if (resolvedEnv === "prod" && sadadModeEnv !== "live") {
-    throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Production requires SADAD_MODE=live.");
+    throw new RuntimeIdentityError(
+      "SADAD_MODE_MISMATCH",
+      "Production requires SADAD_MODE=live.",
+    );
   }
   if (resolvedEnv === "dev" && sadadModeEnv !== "test") {
-    throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Dev requires SADAD_MODE=test.");
+    throw new RuntimeIdentityError(
+      "SADAD_MODE_MISMATCH",
+      "Dev requires SADAD_MODE=test.",
+    );
   }
   if (resolvedEnv === "local") {
     if (sadadModeEnv === "live") {
-      throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Local cannot use SADAD_MODE=live.");
+      throw new RuntimeIdentityError(
+        "SADAD_MODE_MISMATCH",
+        "Local cannot use SADAD_MODE=live.",
+      );
     }
     if (provider === "sadad" && sadadModeEnv !== "test") {
-      throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Local Sadad requires SADAD_MODE=test.");
+      throw new RuntimeIdentityError(
+        "SADAD_MODE_MISMATCH",
+        "Local Sadad requires SADAD_MODE=test.",
+      );
     }
   }
   return { resolvedEnv, provider, sadadModeEnv };
@@ -219,10 +253,16 @@ function assertMarkerFingerprints(
 
 /** Pure runtime identity validator. Never echoes raw keys or full fingerprints. */
 export function evaluateRuntimeIdentity(facts: IdentityFacts): RuntimeIdentity {
-  const { resolvedEnv, provider, sadadModeEnv } = checkPreDbEnv(facts.env, facts.databaseUrl);
+  const { resolvedEnv, provider, sadadModeEnv } = checkPreDbEnv(
+    facts.env,
+    facts.databaseUrl,
+  );
   const marker = facts.marker;
   if (!marker || !marker.environment) {
-    throw new RuntimeIdentityError("ENV_MARKER_MISSING", "env_marker row is missing.");
+    throw new RuntimeIdentityError(
+      "ENV_MARKER_MISSING",
+      "env_marker row is missing.",
+    );
   }
 
   const secretKey = trim(facts.env.SADAD_SECRET_KEY);
@@ -231,48 +271,99 @@ export function evaluateRuntimeIdentity(facts: IdentityFacts): RuntimeIdentity {
 
   if (resolvedEnv === "prod") {
     if (marker.environment !== "production") {
-      throw new RuntimeIdentityError("ENV_MARKER_MISMATCH", "Production requires the production marker.");
+      throw new RuntimeIdentityError(
+        "ENV_MARKER_MISMATCH",
+        "Production requires the production marker.",
+      );
     }
     if (marker.sadadMode !== "live") {
-      throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Production marker requires sadad_mode=live.");
+      throw new RuntimeIdentityError(
+        "SADAD_MODE_MISMATCH",
+        "Production marker requires sadad_mode=live.",
+      );
     }
     assertMarkerFingerprints(marker, currentFp, true, requirePeer);
-    return { appEnv: resolvedEnv, databaseUrl: facts.databaseUrl, paymentProvider: provider, sadadMode: sadadModeEnv, marker };
+    return {
+      appEnv: resolvedEnv,
+      databaseUrl: facts.databaseUrl,
+      paymentProvider: provider,
+      sadadMode: sadadModeEnv,
+      marker,
+    };
   }
 
   if (resolvedEnv === "dev") {
     if (marker.environment !== "development") {
-      throw new RuntimeIdentityError("ENV_MARKER_MISMATCH", "Dev requires the development marker.");
+      throw new RuntimeIdentityError(
+        "ENV_MARKER_MISMATCH",
+        "Dev requires the development marker.",
+      );
     }
     if (marker.sadadMode !== "test") {
-      throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Dev marker requires sadad_mode=test.");
+      throw new RuntimeIdentityError(
+        "SADAD_MODE_MISMATCH",
+        "Dev marker requires sadad_mode=test.",
+      );
     }
-    assertMarkerFingerprints(marker, currentFp, provider === "sadad", requirePeer);
-    return { appEnv: resolvedEnv, databaseUrl: facts.databaseUrl, paymentProvider: provider, sadadMode: sadadModeEnv, marker };
+    assertMarkerFingerprints(
+      marker,
+      currentFp,
+      provider === "sadad",
+      requirePeer,
+    );
+    return {
+      appEnv: resolvedEnv,
+      databaseUrl: facts.databaseUrl,
+      paymentProvider: provider,
+      sadadMode: sadadModeEnv,
+      marker,
+    };
   }
 
   // local (file: only)
   if (marker.environment !== "development") {
-    throw new RuntimeIdentityError("ENV_MARKER_MISMATCH", "Local requires the development marker.");
+    throw new RuntimeIdentityError(
+      "ENV_MARKER_MISMATCH",
+      "Local requires the development marker.",
+    );
   }
   if (marker.sadadMode === "live") {
-    throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Local cannot use a live sadad_mode marker.");
+    throw new RuntimeIdentityError(
+      "SADAD_MODE_MISMATCH",
+      "Local cannot use a live sadad_mode marker.",
+    );
   }
   if (provider === "sadad") {
     if (marker.sadadMode !== "test") {
-      throw new RuntimeIdentityError("SADAD_MODE_MISMATCH", "Local Sadad requires sadad_mode=test.");
+      throw new RuntimeIdentityError(
+        "SADAD_MODE_MISMATCH",
+        "Local Sadad requires sadad_mode=test.",
+      );
     }
     assertMarkerFingerprints(marker, currentFp, true, requirePeer);
-  } else if (marker.sadadKeyFp !== null || marker.sadadPeerFp !== null || currentFp !== null) {
+  } else if (
+    marker.sadadKeyFp !== null ||
+    marker.sadadPeerFp !== null ||
+    currentFp !== null
+  ) {
     assertMarkerFingerprints(marker, currentFp, false, requirePeer);
   }
 
-  return { appEnv: resolvedEnv, databaseUrl: facts.databaseUrl, paymentProvider: provider, sadadMode: sadadModeEnv, marker };
+  return {
+    appEnv: resolvedEnv,
+    databaseUrl: facts.databaseUrl,
+    paymentProvider: provider,
+    sadadMode: sadadModeEnv,
+    marker,
+  };
 }
 
 class StartupDbCheckTimeout extends Error {}
 
-function withStartupTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+function withStartupTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -305,16 +396,25 @@ type AttemptOutcome = "timed out" | "failed";
  */
 function startupDbCheckError(outcomes: AttemptOutcome[], databaseUrl: string) {
   const host =
-    databaseHost(databaseUrl || "file:./data/menu.db")
-    ?? "local file database";
+    databaseHost(databaseUrl || "file:./data/menu.db") ?? "local file database";
   const last = outcomes[outcomes.length - 1] ?? "failed";
   return new Error(
-    "cms-env-guard: startup database check " + last + " for database host " + host
-    + " after " + outcomes.length + " attempts (" + outcomes.join(", ") + ").",
+    "cms-env-guard: startup database check " +
+      last +
+      " for database host " +
+      host +
+      " after " +
+      outcomes.length +
+      " attempts (" +
+      outcomes.join(", ") +
+      ").",
   );
 }
 
-async function readEnvMarker(client: DbClient, databaseUrl: string): Promise<EnvMarkerRow | null> {
+async function readEnvMarker(
+  client: DbClient,
+  databaseUrl: string,
+): Promise<EnvMarkerRow | null> {
   const outcomes: AttemptOutcome[] = [];
   for (let attempt = 1; attempt <= STARTUP_DB_CHECK_ATTEMPTS; attempt++) {
     try {
@@ -329,15 +429,20 @@ async function readEnvMarker(client: DbClient, databaseUrl: string): Promise<Env
       const row = result.rows[0];
       if (!row) return null;
       return {
-        environment: typeof row.environment === "string" ? row.environment : null,
+        environment:
+          typeof row.environment === "string" ? row.environment : null,
         sadadMode: typeof row.sadad_mode === "string" ? row.sadad_mode : null,
-        sadadKeyFp: typeof row.sadad_key_fp === "string" ? row.sadad_key_fp : null,
-        sadadPeerFp: typeof row.sadad_peer_fp === "string" ? row.sadad_peer_fp : null,
+        sadadKeyFp:
+          typeof row.sadad_key_fp === "string" ? row.sadad_key_fp : null,
+        sadadPeerFp:
+          typeof row.sadad_peer_fp === "string" ? row.sadad_peer_fp : null,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/no such table|no such column/i.test(message)) return null;
-      outcomes.push(error instanceof StartupDbCheckTimeout ? "timed out" : "failed");
+      outcomes.push(
+        error instanceof StartupDbCheckTimeout ? "timed out" : "failed",
+      );
     }
   }
   throw startupDbCheckError(outcomes, databaseUrl);
@@ -385,11 +490,17 @@ export async function assertRuntimeIdentity(
 
   const run = async (): Promise<RuntimeIdentity> => {
     const env = options.env ?? process.env;
-    const databaseUrl = options.databaseUrl ?? env.CMS_DATABASE_URL ?? "file:./data/menu.db";
+    const databaseUrl =
+      options.databaseUrl ?? env.CMS_DATABASE_URL ?? "file:./data/menu.db";
     checkPreDbEnv(env, databaseUrl);
     const activeClient = client ?? (await import("./db")).db;
     const marker = await readEnvMarker(activeClient, databaseUrl);
-    return evaluateRuntimeIdentity({ env, databaseUrl, marker, requirePeerFingerprint });
+    return evaluateRuntimeIdentity({
+      env,
+      databaseUrl,
+      marker,
+      requirePeerFingerprint,
+    });
   };
 
   if (options.bypassCache || client || options.env || options.databaseUrl) {
@@ -421,14 +532,15 @@ export function assertDevSadadLaunchAllowed(
   try {
     currentEnv = resolveAppEnv(env, databaseUrl);
   } catch {
-    throw new OrderError(
-      "ENV_IDENTITY_INVALID",
-      403,
-    );
+    throw new OrderError("ENV_IDENTITY_INVALID", 403);
   }
   if (currentEnv !== "dev") return;
 
-  const originError = validateSadadPublicOrigin("dev", env.SADAD_PUBLIC_ORIGIN, true);
+  const originError = validateSadadPublicOrigin(
+    "dev",
+    env.SADAD_PUBLIC_ORIGIN,
+    true,
+  );
   if (originError) {
     throw new OrderError(originError, 403);
   }
@@ -443,7 +555,11 @@ export function assertDevSadadLaunchAllowed(
   if (!Number.isSafeInteger(cap) || cap < 1) {
     throw new OrderError("DEV_SADAD_MAX_MINOR_REQUIRED", 403);
   }
-  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > cap) {
+  if (
+    !Number.isSafeInteger(amountMinor) ||
+    amountMinor <= 0 ||
+    amountMinor > cap
+  ) {
     throw new OrderError("DEV_SADAD_CAP_EXCEEDED", 409);
   }
 }

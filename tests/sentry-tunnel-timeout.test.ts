@@ -20,7 +20,9 @@ test("tunnel timeout budget is a few seconds", () => {
 test("a stalled incoming envelope body gets a 504 instead of hanging", async () => {
   const stalled = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode('{"dsn":"https://k@example.invalid/1"}\n'));
+      controller.enqueue(
+        new TextEncoder().encode('{"dsn":"https://k@example.invalid/1"}\n'),
+      );
       // never closed
     },
   });
@@ -49,7 +51,9 @@ test("a hanging Sentry ingest gets a 504 instead of hanging", async () => {
   await initTunnelSdk(port);
   try {
     const envelope =
-      '{"dsn":"http://public@127.0.0.1:' + port + '/1"}\n{"type":"event"}\n{}\n';
+      '{"dsn":"http://public@127.0.0.1:' +
+      port +
+      '/1"}\n{"type":"event"}\n{}\n';
     const request = new Request("https://order.sushinaa.qa/sentry-tunnel", {
       method: "POST",
       headers: {
@@ -73,7 +77,10 @@ test("route exports a short maxDuration backstop", async () => {
   const route = await import("../src/app/sentry-tunnel/route");
   assert.equal(typeof route.maxDuration, "number");
   assert.ok(route.maxDuration <= 10, "maxDuration " + route.maxDuration);
-  assert.ok(route.maxDuration * 1000 > TUNNEL_TIMEOUT_MS, "maxDuration must exceed the tunnel timeout");
+  assert.ok(
+    route.maxDuration * 1000 > TUNNEL_TIMEOUT_MS,
+    "maxDuration must exceed the tunnel timeout",
+  );
 });
 
 test("the upstream Sentry connection is aborted when the tunnel times out", async () => {
@@ -90,7 +97,9 @@ test("the upstream Sentry connection is aborted when the tunnel times out", asyn
   await initTunnelSdk(port);
   try {
     const envelope =
-      '{"dsn":"http://public@127.0.0.1:' + port + '/1"}\n{"type":"event"}\n{}\n';
+      '{"dsn":"http://public@127.0.0.1:' +
+      port +
+      '/1"}\n{"type":"event"}\n{}\n';
     const request = new Request("https://order.sushinaa.qa/sentry-tunnel", {
       method: "POST",
       headers: { "content-type": "application/x-sentry-envelope" },
@@ -112,7 +121,8 @@ test("an envelope for another DSN is rejected without forwarding", async () => {
     dsn: "https://public@o1.ingest.example.invalid/1",
     integrations: [Sentry.serveTunnelIntegration({ path: "/monitoring" })],
   });
-  const envelope = '{"dsn":"https://public@o2.ingest.example.invalid/2"}\n{"type":"event"}\n{}\n';
+  const envelope =
+    '{"dsn":"https://public@o2.ingest.example.invalid/2"}\n{"type":"event"}\n{}\n';
   const response = await POST(
     new Request("https://order.sushinaa.qa/sentry-tunnel", {
       method: "POST",

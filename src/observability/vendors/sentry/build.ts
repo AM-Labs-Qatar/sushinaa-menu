@@ -7,9 +7,9 @@ import { SENTRY_ORG, SENTRY_PROJECT } from "./project";
 /**
  * Source-map / build wiring for Sentry and client production-gate bridging.
  */
-export function withObservabilityConfig<C extends { env?: Record<string, string | undefined> }>(
-  nextConfig: C,
-): C {
+export function withObservabilityConfig<
+  C extends { env?: Record<string, string | undefined> },
+>(nextConfig: C): C {
   const production = appEnvOrNull() === "prod";
   const bridged = {
     ...nextConfig,

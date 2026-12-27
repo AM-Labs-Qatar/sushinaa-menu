@@ -1,7 +1,11 @@
 import type { SqlStatement } from "./sql";
 import type { MenuData } from "./schema";
 
-export type AuditContext = { actor: string | null; ip: string | null; userAgent: string | null };
+export type AuditContext = {
+  actor: string | null;
+  ip: string | null;
+  userAgent: string | null;
+};
 export type AuditEntry = {
   action: string;
   entityType: string;
@@ -14,8 +18,14 @@ const cap = (value: string | null | undefined, max: number) =>
   value ? [...value].slice(0, max).join("") : null;
 
 /** Who and where, from the request. Never reads cookies or credentials. */
-export function auditContext(request: Request, actor: string | null): AuditContext {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim();
+export function auditContext(
+  request: Request,
+  actor: string | null,
+): AuditContext {
+  const forwarded = request.headers
+    .get("x-forwarded-for")
+    ?.split(",")[0]
+    .trim();
   return {
     actor: cap(actor, 64),
     ip: cap(forwarded, 64),
@@ -23,7 +33,10 @@ export function auditContext(request: Request, actor: string | null): AuditConte
   };
 }
 
-export function auditInsert(ctx: AuditContext, entry: AuditEntry): SqlStatement {
+export function auditInsert(
+  ctx: AuditContext,
+  entry: AuditEntry,
+): SqlStatement {
   return {
     sql: "INSERT INTO audit (at,actor,action,entity_type,entity_id,label,diff,ip,user_agent) VALUES (?,?,?,?,?,?,?,?,?)",
     args: [
@@ -48,7 +61,8 @@ function fieldDiff(before: object, after: object, ignore: string[] = []): Diff {
   const b = after as Record<string, unknown>;
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (ignore.includes(key)) continue;
-    if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) diff[key] = { from: a[key] ?? null, to: b[key] ?? null };
+    if (JSON.stringify(a[key]) !== JSON.stringify(b[key]))
+      diff[key] = { from: a[key] ?? null, to: b[key] ?? null };
   }
   return diff;
 }
@@ -56,7 +70,10 @@ function fieldDiff(before: object, after: object, ignore: string[] = []): Diff {
 // One row per created, deleted or changed entity. A change to visibility alone
 // is a hide or show, a change to position alone is a reorder.
 function entityChanges<T extends { id: string; name?: string }>(
-  type: string, before: T[], after: T[], ignore: string[] = [],
+  type: string,
+  before: T[],
+  after: T[],
+  ignore: string[] = [],
 ): AuditEntry[] {
   const old = new Map(before.map((e) => [e.id, e]));
   const now = new Map(after.map((e) => [e.id, e]));
@@ -64,7 +81,16 @@ function entityChanges<T extends { id: string; name?: string }>(
   for (const e of after) {
     const prev = old.get(e.id);
     const label = e.name ?? e.id;
-    if (!prev) { out.push({ action: `${type}.create`, entityType: type, entityId: e.id, label, diff: { after: e } }); continue; }
+    if (!prev) {
+      out.push({
+        action: `${type}.create`,
+        entityType: type,
+        entityId: e.id,
+        label,
+        diff: { after: e },
+      });
+      continue;
+    }
     const diff = fieldDiff(prev, e, ignore);
     const keys = Object.keys(diff);
     if (!keys.length) continue;
@@ -78,15 +104,30 @@ function entityChanges<T extends { id: string; name?: string }>(
         from?: { menu?: { visible?: boolean }; pickup?: { visible?: boolean } };
         to?: { menu?: { visible?: boolean }; pickup?: { visible?: boolean } };
       };
-      const shown = (ch?: { menu?: { visible?: boolean }; pickup?: { visible?: boolean } }) =>
-        Boolean(ch?.menu?.visible || ch?.pickup?.visible);
+      const shown = (ch?: {
+        menu?: { visible?: boolean };
+        pickup?: { visible?: boolean };
+      }) => Boolean(ch?.menu?.visible || ch?.pickup?.visible);
       if (shown(change.from) !== shown(change.to))
         action = shown(change.to) ? "show" : "hide";
     }
-    out.push({ action: `${type}.${action}`, entityType: type, entityId: e.id, label, diff });
+    out.push({
+      action: `${type}.${action}`,
+      entityType: type,
+      entityId: e.id,
+      label,
+      diff,
+    });
   }
   for (const e of before)
-    if (!now.has(e.id)) out.push({ action: `${type}.delete`, entityType: type, entityId: e.id, label: e.name ?? e.id, diff: { before: e } });
+    if (!now.has(e.id))
+      out.push({
+        action: `${type}.delete`,
+        entityType: type,
+        entityId: e.id,
+        label: e.name ?? e.id,
+        diff: { before: e },
+      });
   return out;
 }
 
@@ -97,17 +138,25 @@ export function menuChanges(before: MenuData, after: MenuData): AuditEntry[] {
     // The editor stamps updatedAt on every save; it is not a change in itself.
     ...entityChanges("item", before.dishes, after.dishes, ["updatedAt"]),
     ...entityChanges("filter", before.filters, after.filters),
-    ...entityChanges("branch", before.branches.map(b=>({...b,id:b.slug})), after.branches.map(b=>({...b,id:b.slug}))),
+    ...entityChanges(
+      "branch",
+      before.branches.map((b) => ({ ...b, id: b.slug })),
+      after.branches.map((b) => ({ ...b, id: b.slug })),
+    ),
   ];
-  const prefixed = (lang: "en" | "ar") => Object.fromEntries(
-    Object.entries(fieldDiff(before.copy[lang], after.copy[lang])).map(([k, v]) => [`${lang}.${k}`, v]),
-  );
+  const prefixed = (lang: "en" | "ar") =>
+    Object.fromEntries(
+      Object.entries(fieldDiff(before.copy[lang], after.copy[lang])).map(
+        ([k, v]) => [`${lang}.${k}`, v],
+      ),
+    );
   const sections: [string, Diff][] = [
     ["settings", fieldDiff(before.settings, after.settings)],
     ["copy", { ...prefixed("en"), ...prefixed("ar") }],
     ["fields", fieldDiff(before.fields, after.fields)],
   ];
   for (const [type, diff] of sections)
-    if (Object.keys(diff).length) out.push({ action: "settings.update", entityType: type, diff });
+    if (Object.keys(diff).length)
+      out.push({ action: "settings.update", entityType: type, diff });
   return out;
 }

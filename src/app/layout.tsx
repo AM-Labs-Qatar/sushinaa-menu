@@ -20,7 +20,11 @@ export const dynamic = "force-dynamic";
 
 const display = localFont({
   src: [
-    { path: "../fonts/KautivaProC-Regular.otf", weight: "400", style: "normal" },
+    {
+      path: "../fonts/KautivaProC-Regular.otf",
+      weight: "400",
+      style: "normal",
+    },
     { path: "../fonts/KautivaProC-Bold.otf", weight: "700", style: "normal" },
   ],
   variable: "--font-display",
@@ -77,12 +81,21 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: brand,
       title,
       description,
-      images: [{ url: "/og.jpg", width: 1200, height: 630, alt: ar ? `قائمة ${brand}` : `${brand} QR menu` }],
+      images: [
+        {
+          url: "/og.jpg",
+          width: 1200,
+          height: 630,
+          alt: ar ? `قائمة ${brand}` : `${brand} QR menu`,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title,
-      description: ar ? "قائمة سوشي في قطر." : `${SITE.tagline}. Sushi QR menu for Qatar.`,
+      description: ar
+        ? "قائمة سوشي في قطر."
+        : `${SITE.tagline}. Sushi QR menu for Qatar.`,
       images: ["/og.jpg"],
     },
     robots: isProductionDeployment()
@@ -105,7 +118,11 @@ export const viewport: Viewport = {
   themeColor: "#14110F",
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const { menu } = await getMenu();
   const SITE = menu.settings;
   const lang: Lang = await requestLang();
@@ -119,13 +136,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     slogan: ar ? "مطبخ سوشي في قطر" : SITE.tagline,
     url: SITE.url,
     telephone: `+${SITE.whatsappE164}`,
-    areaServed: areas.map((name) => ({ "@type": "City", name: ar ? `${name}، قطر` : `${name}, Qatar` })),
+    areaServed: areas.map((name) => ({
+      "@type": "City",
+      name: ar ? `${name}، قطر` : `${name}, Qatar`,
+    })),
     address: {
       "@type": "PostalAddress",
       addressLocality: ar ? "الدوحة" : "Doha",
       addressCountry: "QA",
     },
-    servesCuisine: ar ? ["سوشي", "ياباني", "قطري"] : ["Sushi", "Japanese", "Qatari"],
+    servesCuisine: ar
+      ? ["سوشي", "ياباني", "قطري"]
+      : ["Sushi", "Japanese", "Qatari"],
     priceRange: "$$",
     sameAs: [SITE.instagram],
   };
@@ -144,7 +166,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <SkipLink />
               <script
                 type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+                dangerouslySetInnerHTML={{
+                  __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+                }}
               />
               {children}
               <Analytics />

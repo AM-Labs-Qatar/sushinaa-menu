@@ -33,9 +33,7 @@ test("shownPrice folds base and extra sales", () => {
   const onSale = structuredClone(base) as Dish;
   assert.equal(onSale.kind.type, "simple");
   onSale.kind = { type: "simple", priceQar: 30, saleQar: 20 };
-  onSale.extras = [
-    { id: "x1", name: "Extra", priceQar: 8, saleQar: 5 },
-  ];
+  onSale.extras = [{ id: "x1", name: "Extra", priceQar: 8, saleQar: 5 }];
   const sel = { ...defaultSelection(onSale), extras: ["x1"] };
   assert.equal(unitPrice(onSale, sel), 25);
   assert.deepEqual(shownPrice(onSale, sel), { chargeQar: 25, wasQar: 38 });

@@ -1,4 +1,8 @@
-import type { CheckoutIntent, CheckoutLaunch, VerifiedPaymentFact } from './types';
+import type {
+  CheckoutIntent,
+  CheckoutLaunch,
+  VerifiedPaymentFact,
+} from "./types";
 
 /** Hosted payment as a service. Implementations live under vendors/. */
 export interface HostedPaymentGateway {

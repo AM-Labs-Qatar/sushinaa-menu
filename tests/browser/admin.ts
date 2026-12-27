@@ -9,9 +9,13 @@ export const admin = {
 
 /** Phone widths hide the sidebar until this control opens it. Wider screens no-op. */
 export async function openAdminNav(page: Page) {
-  const open = page.getByRole("button", { name: /^(Open navigation|فتح التنقل)$/ });
+  const open = page.getByRole("button", {
+    name: /^(Open navigation|فتح التنقل)$/,
+  });
   const item = page
-    .getByRole("navigation", { name: /^(Administration navigation|التنقل الإداري)$/ })
+    .getByRole("navigation", {
+      name: /^(Administration navigation|التنقل الإداري)$/,
+    })
     .getByRole("button")
     .first();
   await open.or(item).first().waitFor({ state: "visible" });
@@ -27,7 +31,9 @@ export async function openAdminNav(page: Page) {
 /** Live Orders in the admin sidebar (never the Dashboard chart toggle). */
 export function adminOrdersNav(page: Page) {
   return page
-    .getByRole("navigation", { name: /^(Administration navigation|التنقل الإداري)$/ })
+    .getByRole("navigation", {
+      name: /^(Administration navigation|التنقل الإداري)$/,
+    })
     .getByRole("button", { name: /^(Orders|الطلبات المباشرة)$/ });
 }
 
@@ -39,7 +45,11 @@ export function adminOrdersNav(page: Page) {
  */
 export async function punchStaffOrder(page: Page, baseURL: string) {
   const headers = { Origin: baseURL };
-  expect((await page.request.post("/api/admin/session", { headers, data: admin })).status()).toBe(200);
+  expect(
+    (
+      await page.request.post("/api/admin/session", { headers, data: admin })
+    ).status(),
+  ).toBe(200);
   const original = await (await page.request.get("/api/admin/menu")).json();
   const menu = structuredClone(original.menu);
   for (const branch of menu.branches) {
@@ -47,10 +57,14 @@ export async function punchStaffOrder(page: Page, baseURL: string) {
       branch.orderingModes = ["pickup", "staff"];
     }
   }
-  expect((await page.request.put("/api/admin/menu", {
-    headers,
-    data: { menu, revision: original.revision },
-  })).status()).toBe(200);
+  expect(
+    (
+      await page.request.put("/api/admin/menu", {
+        headers,
+        data: { menu, revision: original.revision },
+      })
+    ).status(),
+  ).toBe(200);
 
   try {
     await page.goto("/admin");
@@ -67,7 +81,9 @@ export async function punchStaffOrder(page: Page, baseURL: string) {
     await expect(page.locator(".staff-punch-lines li").first()).toBeVisible();
     await page.locator(".staff-punch-plate input").fill("Q12345");
     const placed = page.waitForResponse(
-      (r) => r.url().endsWith("/api/admin/orders") && r.request().method() === "POST",
+      (r) =>
+        r.url().endsWith("/api/admin/orders") &&
+        r.request().method() === "POST",
     );
     await page.locator("button.staff-punch-place").click();
     const response = await placed;
@@ -79,9 +95,13 @@ export async function punchStaffOrder(page: Page, baseURL: string) {
     return { id: body.id as string, orderNumber: body.orderNumber as number };
   } finally {
     const latest = await (await page.request.get("/api/admin/menu")).json();
-    expect((await page.request.put("/api/admin/menu", {
-      headers,
-      data: { menu: original.menu, revision: latest.revision },
-    })).status()).toBe(200);
+    expect(
+      (
+        await page.request.put("/api/admin/menu", {
+          headers,
+          data: { menu: original.menu, revision: latest.revision },
+        })
+      ).status(),
+    ).toBe(200);
   }
 }

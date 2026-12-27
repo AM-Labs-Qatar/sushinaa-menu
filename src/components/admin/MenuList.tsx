@@ -53,9 +53,7 @@ export function MenuList({
       .join(" ")
       .toLowerCase()
       .includes(needle) &&
-    (!show ||
-      (show === "active") ===
-        (dishPickupActive(d) && c.visible));
+    (!show || (show === "active") === (dishPickupActive(d) && c.visible));
   const filtering = Boolean(needle || show);
   const groups = categories
     .filter(
@@ -196,8 +194,7 @@ export function MenuList({
                         dishes: menu.dishes.map((x) => {
                           if (x.id !== d.id) return x;
                           const next = !(
-                            x.channels.menu.visible ||
-                            x.channels.pickup.visible
+                            x.channels.menu.visible || x.channels.pickup.visible
                           );
                           return {
                             ...x,

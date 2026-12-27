@@ -9,7 +9,9 @@ import { db } from "./db";
 // The table is created with the others in db.ts.
 const WINDOW_MS = 15 * 60 * 1000;
 const nameHash = (username: string | null) =>
-  createHash("sha256").update((username ?? "").toLowerCase()).digest("hex");
+  createHash("sha256")
+    .update((username ?? "").toLowerCase())
+    .digest("hex");
 const keys = (ip: string | null, username: string | null) => ({
   pair: `pair:${ip ?? "unknown"}|${nameHash(username)}`,
   ip: `ip:${ip ?? "unknown"}`,
@@ -17,7 +19,11 @@ const keys = (ip: string | null, username: string | null) => ({
 const LIMITS = { pair: 5, ip: 20 } as const;
 
 /** Seconds until another attempt is allowed, or 0 when it is. */
-export async function signInWait(ip: string | null, username: string | null, now = Date.now()) {
+export async function signInWait(
+  ip: string | null,
+  username: string | null,
+  now = Date.now(),
+) {
   const k = keys(ip, username);
   const r = await db.execute({
     sql: "SELECT key,failures,started FROM login_attempts WHERE key IN (?,?) AND started>?",
@@ -27,13 +33,20 @@ export async function signInWait(ip: string | null, username: string | null, now
   for (const row of r.rows) {
     const limit = row.key === k.pair ? LIMITS.pair : LIMITS.ip;
     if (Number(row.failures) >= limit)
-      wait = Math.max(wait, Math.ceil((Number(row.started) + WINDOW_MS - now) / 1000));
+      wait = Math.max(
+        wait,
+        Math.ceil((Number(row.started) + WINDOW_MS - now) / 1000),
+      );
   }
   return wait;
 }
 
 /** Counts one failure for the address and the address-and-username pair. */
-export function recordFailure(ip: string | null, username: string | null, now = Date.now()): SqlStatement[] {
+export function recordFailure(
+  ip: string | null,
+  username: string | null,
+  now = Date.now(),
+): SqlStatement[] {
   const k = keys(ip, username);
   const expired = now - WINDOW_MS;
   return [
@@ -45,6 +58,12 @@ export function recordFailure(ip: string | null, username: string | null, now = 
   ];
 }
 
-export function clearFailures(ip: string | null, username: string | null): SqlStatement {
-  return { sql: "DELETE FROM login_attempts WHERE key=?", args: [keys(ip, username).pair] };
+export function clearFailures(
+  ip: string | null,
+  username: string | null,
+): SqlStatement {
+  return {
+    sql: "DELETE FROM login_attempts WHERE key=?",
+    args: [keys(ip, username).pair],
+  };
 }

@@ -14,14 +14,26 @@ type Props = { searchParams: Promise<{ pick?: string | string[] }> };
 // The order host keeps the picker so a pickup order always goes to the right kitchen.
 // ?pick=1 (the header's branch link) always shows the picker. A branch address such as /al-thumama still opens that branch.
 async function opensMenu(searchParams: Props["searchParams"]) {
-  const [storefront, { pick }] = await Promise.all([currentStorefront(), searchParams]);
+  const [storefront, { pick }] = await Promise.all([
+    currentStorefront(),
+    searchParams,
+  ]);
   return storefront.mode === "menu" && pick === undefined;
 }
 
 export async function generateMetadata({ searchParams }: Props) {
-  if (await opensMenu(searchParams)) return pageMeta((t) => t.menu, (t) => t.menuBlurb, "");
+  if (await opensMenu(searchParams))
+    return pageMeta(
+      (t) => t.menu,
+      (t) => t.menuBlurb,
+      "",
+    );
   const lang = await requestLang();
-  return pageMeta((t) => `${lang === "ar" ? "اختر فرعك" : "Choose your branch"} · ${t.brand}`, (t) => t.menuBlurb, "");
+  return pageMeta(
+    (t) => `${lang === "ar" ? "اختر فرعك" : "Choose your branch"} · ${t.brand}`,
+    (t) => t.menuBlurb,
+    "",
+  );
 }
 
 export default async function Home({ searchParams }: Props) {

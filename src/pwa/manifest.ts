@@ -26,7 +26,9 @@ export const MENU_PWA_ICONS: NonNullable<Metadata["icons"]> = {
     { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
     { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
   ],
-  apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  apple: [
+    { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+  ],
 };
 
 /**
@@ -40,7 +42,9 @@ export const ADMIN_PWA_ICONS: NonNullable<Metadata["icons"]> = {
     { url: "/admin-icon-192.png", sizes: "192x192", type: "image/png" },
     { url: "/admin-icon-512.png", sizes: "512x512", type: "image/png" },
   ],
-  apple: [{ url: "/admin-apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  apple: [
+    { url: "/admin-apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+  ],
 };
 
 export function buildPwaManifest(input: {
@@ -55,10 +59,15 @@ export function buildPwaManifest(input: {
   if (input.surface === "admin") {
     const adminName = ar ? "إدارة سوشينا" : "Sushinaa Admin";
     return {
-      id: input.startUrl === "/admin" ? "/admin?surface=admin" : "/?surface=admin",
+      id:
+        input.startUrl === "/admin"
+          ? "/admin?surface=admin"
+          : "/?surface=admin",
       name: adminName,
       short_name: adminName,
-      description: ar ? "لوحة تحكم ومطبخ سوشينا." : "Sushinaa staff POS, kitchen, and CMS.",
+      description: ar
+        ? "لوحة تحكم ومطبخ سوشينا."
+        : "Sushinaa staff POS, kitchen, and CMS.",
       start_url: input.startUrl,
       scope: input.scope,
       display: "standalone",
@@ -69,10 +78,30 @@ export function buildPwaManifest(input: {
       dir: "ltr",
       categories: ["business", "food"],
       icons: [
-        { src: "/admin-icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-        { src: "/admin-icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-        { src: "/admin-icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-        { src: "/admin-apple-touch-icon.png", sizes: "180x180", type: "image/png", purpose: "any" },
+        {
+          src: "/admin-icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/admin-icon-512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/admin-icon-512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "maskable",
+        },
+        {
+          src: "/admin-apple-touch-icon.png",
+          sizes: "180x180",
+          type: "image/png",
+          purpose: "any",
+        },
       ],
     };
   }
@@ -108,10 +137,30 @@ export function buildPwaManifest(input: {
     dir: ar ? "rtl" : "ltr",
     categories: ["food", "lifestyle"],
     icons: [
-      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-      { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png", purpose: "any" },
+      {
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      {
+        src: "/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+        purpose: "any",
+      },
     ],
   };
 }

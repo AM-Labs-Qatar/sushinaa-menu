@@ -15,7 +15,9 @@ export function AmLabsCreditProvider({
   children: ReactNode;
 }) {
   return (
-    <ShowAmLabsCredit.Provider value={show}>{children}</ShowAmLabsCredit.Provider>
+    <ShowAmLabsCredit.Provider value={show}>
+      {children}
+    </ShowAmLabsCredit.Provider>
   );
 }
 

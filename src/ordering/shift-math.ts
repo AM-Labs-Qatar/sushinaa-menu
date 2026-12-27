@@ -12,10 +12,12 @@ export type QarDenomination = (typeof QAR_DENOMINATIONS)[number];
 export type DenominationBreakdown = Record<`${QarDenomination}`, number>;
 
 export function emptyDenominationBreakdown(): DenominationBreakdown {
-  return { '500': 0, '200': 0, '100': 0, '50': 0, '10': 0, '5': 0, '1': 0 };
+  return { "500": 0, "200": 0, "100": 0, "50": 0, "10": 0, "5": 0, "1": 0 };
 }
 
-export function denominationTotalMinor(breakdown: DenominationBreakdown): number {
+export function denominationTotalMinor(
+  breakdown: DenominationBreakdown,
+): number {
   let total = 0;
   for (const face of QAR_DENOMINATIONS) {
     total += breakdown[`${face}`] * face * 100;
@@ -24,8 +26,10 @@ export function denominationTotalMinor(breakdown: DenominationBreakdown): number
 }
 
 /** Parse a stored or submitted breakdown. Unknown keys and non-integers fail. */
-export function parseDenominationBreakdown(raw: unknown): DenominationBreakdown | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+export function parseDenominationBreakdown(
+  raw: unknown,
+): DenominationBreakdown | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const row = raw as Record<string, unknown>;
   const allowed = new Set(QAR_DENOMINATIONS.map((face) => `${face}`));
   for (const key of Object.keys(row)) {
@@ -42,7 +46,7 @@ export function parseDenominationBreakdown(raw: unknown): DenominationBreakdown 
   return out;
 }
 
-export type ShiftCashMovementKind = 'pay_in' | 'pay_out' | 'safe_drop';
+export type ShiftCashMovementKind = "pay_in" | "pay_out" | "safe_drop";
 
 export type ShiftCashMovementLine = {
   id: string;
@@ -103,17 +107,34 @@ export function exceedsVarianceAlert(
   cardOverShortMinor: number | null | undefined,
   thresholdMinor: number,
 ): boolean {
-  const cash = overShortMinor != null && Math.abs(overShortMinor) > thresholdMinor;
-  const card = cardOverShortMinor != null && Math.abs(cardOverShortMinor) > thresholdMinor;
+  const cash =
+    overShortMinor != null && Math.abs(overShortMinor) > thresholdMinor;
+  const card =
+    cardOverShortMinor != null && Math.abs(cardOverShortMinor) > thresholdMinor;
   return cash || card;
 }
 
 const TENDER_SOURCES = [
-  { key: 'cash', label: 'Cash', labelAr: 'نقد', affectsDrawerCash: true },
-  { key: 'card', label: 'Card', labelAr: 'بطاقة', affectsDrawerCash: false },
-  { key: 'sadad_app', label: 'Sadad POS', labelAr: 'سداد نقطة البيع', affectsDrawerCash: false },
-  { key: 'sadad', label: 'Website (Sadad)', labelAr: 'الموقع (سداد)', affectsDrawerCash: false },
-  { key: 'pay_at_pickup', label: 'Pay at pickup', labelAr: 'الدفع عند الاستلام', affectsDrawerCash: false },
+  { key: "cash", label: "Cash", labelAr: "نقد", affectsDrawerCash: true },
+  { key: "card", label: "Card", labelAr: "بطاقة", affectsDrawerCash: false },
+  {
+    key: "sadad_app",
+    label: "Sadad POS",
+    labelAr: "سداد نقطة البيع",
+    affectsDrawerCash: false,
+  },
+  {
+    key: "sadad",
+    label: "Website (Sadad)",
+    labelAr: "الموقع (سداد)",
+    affectsDrawerCash: false,
+  },
+  {
+    key: "pay_at_pickup",
+    label: "Pay at pickup",
+    labelAr: "الدفع عند الاستلام",
+    affectsDrawerCash: false,
+  },
 ] as const;
 
 export function tenderBreakdownFromNamed(row: {
@@ -130,8 +151,14 @@ export function tenderBreakdownFromNamed(row: {
     cash: { amountMinor: finiteMinor(row.cashMinor), count: 0 },
     card: { amountMinor: finiteMinor(row.cardMinor), count: 0 },
     sadad_app: { amountMinor: finiteMinor(row.sadadPosMinor), count: 0 },
-    sadad: { amountMinor: finiteMinor(row.sadadMinor), count: finiteMinor(row.sadadOrderCount) },
-    pay_at_pickup: { amountMinor: finiteMinor(row.payAtPickupMinor), count: finiteMinor(row.payAtPickupCount) },
+    sadad: {
+      amountMinor: finiteMinor(row.sadadMinor),
+      count: finiteMinor(row.sadadOrderCount),
+    },
+    pay_at_pickup: {
+      amountMinor: finiteMinor(row.payAtPickupMinor),
+      count: finiteMinor(row.payAtPickupCount),
+    },
   };
   return TENDER_SOURCES.map((source) => ({
     ...source,
@@ -141,7 +168,9 @@ export function tenderBreakdownFromNamed(row: {
 }
 
 export function drawerCashMinor(lines: readonly TenderBreakdownLine[]): number {
-  return lines.filter((line) => line.affectsDrawerCash).reduce((sum, line) => sum + line.amountMinor, 0);
+  return lines
+    .filter((line) => line.affectsDrawerCash)
+    .reduce((sum, line) => sum + line.amountMinor, 0);
 }
 
 /** One closed shift's frozen figures, embedded in a day-close consolidation. */
@@ -209,7 +238,7 @@ export type ShiftOrderFact = {
 
 export type ShiftTenderFact = {
   orderId: string;
-  kind: 'cash' | 'card';
+  kind: "cash" | "card";
   amountMinor: number;
 };
 
@@ -220,7 +249,8 @@ function finiteMinor(value: unknown): number {
 
 /** Old closed-shift JSON omitted refund fields; treat those as zero, never NaN. */
 export function normalizeShiftSummary(raw: unknown): ShiftSummary {
-  const row = raw && typeof raw === 'object' ? raw as Partial<ShiftSummary> : {};
+  const row =
+    raw && typeof raw === "object" ? (raw as Partial<ShiftSummary>) : {};
   return {
     orderCount: finiteMinor(row.orderCount),
     posOrderCount: finiteMinor(row.posOrderCount),
@@ -239,51 +269,91 @@ export function normalizeShiftSummary(raw: unknown): ShiftSummary {
     totalSalesMinor: finiteMinor(row.totalSalesMinor),
     openingFloatMinor: finiteMinor(row.openingFloatMinor),
     expectedCashMinor: finiteMinor(row.expectedCashMinor),
-    countedCashMinor: row.countedCashMinor == null ? null : finiteMinor(row.countedCashMinor),
-    overShortMinor: row.overShortMinor == null ? null : finiteMinor(row.overShortMinor),
-    countedCardMinor: row.countedCardMinor == null ? null : finiteMinor(row.countedCardMinor),
-    cardOverShortMinor: row.cardOverShortMinor == null ? null : finiteMinor(row.cardOverShortMinor),
+    countedCashMinor:
+      row.countedCashMinor == null ? null : finiteMinor(row.countedCashMinor),
+    overShortMinor:
+      row.overShortMinor == null ? null : finiteMinor(row.overShortMinor),
+    countedCardMinor:
+      row.countedCardMinor == null ? null : finiteMinor(row.countedCardMinor),
+    cardOverShortMinor:
+      row.cardOverShortMinor == null
+        ? null
+        : finiteMinor(row.cardOverShortMinor),
     countedDenominations: parseDenominationBreakdown(row.countedDenominations),
-    openingFloatDenominations: parseDenominationBreakdown(row.openingFloatDenominations),
+    openingFloatDenominations: parseDenominationBreakdown(
+      row.openingFloatDenominations,
+    ),
     payInMinor: finiteMinor(row.payInMinor),
     payOutMinor: finiteMinor(row.payOutMinor),
     safeDropMinor: finiteMinor(row.safeDropMinor),
     cashMovements: Array.isArray(row.cashMovements) ? row.cashMovements : [],
-    tenderBreakdown: Array.isArray(row.tenderBreakdown) ? row.tenderBreakdown : tenderBreakdownFromNamed(row),
-    varianceAlertMinor: row.varianceAlertMinor == null ? DEFAULT_VARIANCE_ALERT_MINOR : finiteMinor(row.varianceAlertMinor),
+    tenderBreakdown: Array.isArray(row.tenderBreakdown)
+      ? row.tenderBreakdown
+      : tenderBreakdownFromNamed(row),
+    varianceAlertMinor:
+      row.varianceAlertMinor == null
+        ? DEFAULT_VARIANCE_ALERT_MINOR
+        : finiteMinor(row.varianceAlertMinor),
   };
 }
 
 function sumEnteredCard(
-  rows: readonly { countedCardMinor: number | null; cardOverShortMinor: number | null }[],
+  rows: readonly {
+    countedCardMinor: number | null;
+    cardOverShortMinor: number | null;
+  }[],
 ): { countedCardMinor: number | null; cardOverShortMinor: number | null } {
   const entered = rows.filter((row) => row.countedCardMinor != null);
-  if (entered.length === 0) return { countedCardMinor: null, cardOverShortMinor: null };
+  if (entered.length === 0)
+    return { countedCardMinor: null, cardOverShortMinor: null };
   return {
-    countedCardMinor: entered.reduce((sum, row) => sum + (row.countedCardMinor ?? 0), 0),
-    cardOverShortMinor: entered.reduce((sum, row) => sum + (row.cardOverShortMinor ?? 0), 0),
+    countedCardMinor: entered.reduce(
+      (sum, row) => sum + (row.countedCardMinor ?? 0),
+      0,
+    ),
+    cardOverShortMinor: entered.reduce(
+      (sum, row) => sum + (row.cardOverShortMinor ?? 0),
+      0,
+    ),
   };
 }
 
 /** Old day-close JSON omitted card-count and refund fields. */
 export function normalizeDaySummary(raw: unknown): DaySummary {
-  const row = raw && typeof raw === 'object' ? raw as Partial<DaySummary> : {};
+  const row =
+    raw && typeof raw === "object" ? (raw as Partial<DaySummary>) : {};
   const shifts = Array.isArray(row.shifts) ? row.shifts : [];
   const breakdown: DayShiftBreakdown[] = shifts.map((shift) => {
     const summary = normalizeShiftSummary(shift);
     return {
-      id: String(shift.id ?? ''),
-      openedBy: String(shift.openedBy ?? ''),
+      id: String(shift.id ?? ""),
+      openedBy: String(shift.openedBy ?? ""),
       closedBy: shift.closedBy == null ? null : String(shift.closedBy),
-      openedAt: String(shift.openedAt ?? ''),
+      openedAt: String(shift.openedAt ?? ""),
       closedAt: shift.closedAt == null ? null : String(shift.closedAt),
       openingFloatMinor: finiteMinor(shift.openingFloatMinor),
-      countedCashMinor: shift.countedCashMinor == null ? null : finiteMinor(shift.countedCashMinor),
-      overShortMinor: shift.overShortMinor == null ? summary.overShortMinor : finiteMinor(shift.overShortMinor),
-      countedCardMinor: shift.countedCardMinor == null ? summary.countedCardMinor : finiteMinor(shift.countedCardMinor),
-      cardOverShortMinor: shift.cardOverShortMinor == null ? summary.cardOverShortMinor : finiteMinor(shift.cardOverShortMinor),
-      countedDenominations: parseDenominationBreakdown(shift.countedDenominations) ?? summary.countedDenominations,
-      openingFloatDenominations: parseDenominationBreakdown(shift.openingFloatDenominations) ?? summary.openingFloatDenominations,
+      countedCashMinor:
+        shift.countedCashMinor == null
+          ? null
+          : finiteMinor(shift.countedCashMinor),
+      overShortMinor:
+        shift.overShortMinor == null
+          ? summary.overShortMinor
+          : finiteMinor(shift.overShortMinor),
+      countedCardMinor:
+        shift.countedCardMinor == null
+          ? summary.countedCardMinor
+          : finiteMinor(shift.countedCardMinor),
+      cardOverShortMinor:
+        shift.cardOverShortMinor == null
+          ? summary.cardOverShortMinor
+          : finiteMinor(shift.cardOverShortMinor),
+      countedDenominations:
+        parseDenominationBreakdown(shift.countedDenominations) ??
+        summary.countedDenominations,
+      openingFloatDenominations:
+        parseDenominationBreakdown(shift.openingFloatDenominations) ??
+        summary.openingFloatDenominations,
       orderCount: finiteMinor(shift.orderCount),
       cashMinor: finiteMinor(shift.cashMinor),
       cardMinor: finiteMinor(shift.cardMinor),
@@ -312,17 +382,36 @@ export function normalizeDaySummary(raw: unknown): DaySummary {
     payAtPickupMinor: finiteMinor(row.payAtPickupMinor),
     refundCount: finiteMinor(row.refundCount),
     refundMinor: finiteMinor(row.refundMinor),
-    crossShiftCashRefundMinor: finiteMinor(row.crossShiftCashRefundMinor) || breakdown.reduce((sum, item) => sum + item.crossShiftCashRefundMinor, 0),
-    cashBackRefundMinor: finiteMinor(row.cashBackRefundMinor) || breakdown.reduce((sum, item) => sum + item.cashBackRefundMinor, 0),
+    crossShiftCashRefundMinor:
+      finiteMinor(row.crossShiftCashRefundMinor) ||
+      breakdown.reduce((sum, item) => sum + item.crossShiftCashRefundMinor, 0),
+    cashBackRefundMinor:
+      finiteMinor(row.cashBackRefundMinor) ||
+      breakdown.reduce((sum, item) => sum + item.cashBackRefundMinor, 0),
     totalSalesMinor: finiteMinor(row.totalSalesMinor),
-    countedCardMinor: row.countedCardMinor == null ? card.countedCardMinor : finiteMinor(row.countedCardMinor),
-    cardOverShortMinor: row.cardOverShortMinor == null ? card.cardOverShortMinor : finiteMinor(row.cardOverShortMinor),
-    payInMinor: finiteMinor(row.payInMinor) || breakdown.reduce((sum, item) => sum + item.payInMinor, 0),
-    payOutMinor: finiteMinor(row.payOutMinor) || breakdown.reduce((sum, item) => sum + item.payOutMinor, 0),
-    safeDropMinor: finiteMinor(row.safeDropMinor) || breakdown.reduce((sum, item) => sum + item.safeDropMinor, 0),
+    countedCardMinor:
+      row.countedCardMinor == null
+        ? card.countedCardMinor
+        : finiteMinor(row.countedCardMinor),
+    cardOverShortMinor:
+      row.cardOverShortMinor == null
+        ? card.cardOverShortMinor
+        : finiteMinor(row.cardOverShortMinor),
+    payInMinor:
+      finiteMinor(row.payInMinor) ||
+      breakdown.reduce((sum, item) => sum + item.payInMinor, 0),
+    payOutMinor:
+      finiteMinor(row.payOutMinor) ||
+      breakdown.reduce((sum, item) => sum + item.payOutMinor, 0),
+    safeDropMinor:
+      finiteMinor(row.safeDropMinor) ||
+      breakdown.reduce((sum, item) => sum + item.safeDropMinor, 0),
     openOrderCount: finiteMinor(row.openOrderCount),
     unpaidOrderCount: finiteMinor(row.unpaidOrderCount),
-    varianceAlertMinor: row.varianceAlertMinor == null ? DEFAULT_VARIANCE_ALERT_MINOR : finiteMinor(row.varianceAlertMinor),
+    varianceAlertMinor:
+      row.varianceAlertMinor == null
+        ? DEFAULT_VARIANCE_ALERT_MINOR
+        : finiteMinor(row.varianceAlertMinor),
   };
 }
 
@@ -362,10 +451,10 @@ export function computeShiftSummary(input: {
   let cardCount = 0;
   for (const tender of input.tenders) {
     if (!orderIds.has(tender.orderId)) continue;
-    if (tender.kind === 'cash') {
+    if (tender.kind === "cash") {
       cashMinor += tender.amountMinor;
       cashCount += 1;
-    } else if (tender.kind === 'card') {
+    } else if (tender.kind === "card") {
       cardMinor += tender.amountMinor;
       cardCount += 1;
     }
@@ -380,15 +469,19 @@ export function computeShiftSummary(input: {
   const sadadOrders: ShiftSadadOrder[] = [];
 
   for (const order of input.orders) {
-    if (order.paymentMethod === 'cash' || order.paymentMethod === 'card' || order.paymentMethod === 'split') {
+    if (
+      order.paymentMethod === "cash" ||
+      order.paymentMethod === "card" ||
+      order.paymentMethod === "split"
+    ) {
       posOrderCount += 1;
-    } else if (order.paymentMethod === 'sadad_app') {
+    } else if (order.paymentMethod === "sadad_app") {
       posOrderCount += 1;
       sadadPosMinor += order.totalMinor;
-    } else if (order.paymentMethod === 'pay_at_pickup') {
+    } else if (order.paymentMethod === "pay_at_pickup") {
       payAtPickupCount += 1;
       payAtPickupMinor += order.totalMinor;
-    } else if (order.paymentMethod === 'sadad') {
+    } else if (order.paymentMethod === "sadad") {
       sadadOrderCount += 1;
       sadadMinor += order.totalMinor;
       sadadOrders.push({
@@ -405,35 +498,69 @@ export function computeShiftSummary(input: {
   let refundMinor = 0;
   for (const refund of refunds) refundMinor += finiteMinor(refund.totalMinor);
 
-  const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
+  const totalSalesMinor =
+    cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
   const cashMovements = [...(input.cashMovements ?? [])];
   let payInMinor = 0;
   let payOutMinor = 0;
   let safeDropMinor = 0;
   for (const movement of cashMovements) {
     if (movement.voidedAt) continue;
-    if (movement.kind === 'pay_in') payInMinor += movement.amountMinor;
-    else if (movement.kind === 'pay_out') payOutMinor += movement.amountMinor;
-    else if (movement.kind === 'safe_drop') safeDropMinor += movement.amountMinor;
+    if (movement.kind === "pay_in") payInMinor += movement.amountMinor;
+    else if (movement.kind === "pay_out") payOutMinor += movement.amountMinor;
+    else if (movement.kind === "safe_drop")
+      safeDropMinor += movement.amountMinor;
   }
 
-  const tenderBreakdown: TenderBreakdownLine[] = TENDER_SOURCES.map((source) => {
-    if (source.key === 'cash') return { ...source, amountMinor: cashMinor, count: cashCount };
-    if (source.key === 'card') return { ...source, amountMinor: cardMinor, count: cardCount };
-    if (source.key === 'sadad_app') return { ...source, amountMinor: sadadPosMinor, count: input.orders.filter((order) => order.paymentMethod === 'sadad_app').length };
-    if (source.key === 'sadad') return { ...source, amountMinor: sadadMinor, count: sadadOrderCount };
-    return { ...source, amountMinor: payAtPickupMinor, count: payAtPickupCount };
-  });
+  const tenderBreakdown: TenderBreakdownLine[] = TENDER_SOURCES.map(
+    (source) => {
+      if (source.key === "cash")
+        return { ...source, amountMinor: cashMinor, count: cashCount };
+      if (source.key === "card")
+        return { ...source, amountMinor: cardMinor, count: cardCount };
+      if (source.key === "sadad_app")
+        return {
+          ...source,
+          amountMinor: sadadPosMinor,
+          count: input.orders.filter(
+            (order) => order.paymentMethod === "sadad_app",
+          ).length,
+        };
+      if (source.key === "sadad")
+        return { ...source, amountMinor: sadadMinor, count: sadadOrderCount };
+      return {
+        ...source,
+        amountMinor: payAtPickupMinor,
+        count: payAtPickupCount,
+      };
+    },
+  );
   const drawerCash = drawerCashMinor(tenderBreakdown);
 
-  const crossShiftCashRefundMinor = finiteMinor(input.crossShiftCashRefundMinor);
+  const crossShiftCashRefundMinor = finiteMinor(
+    input.crossShiftCashRefundMinor,
+  );
   const cashBackRefundMinor = finiteMinor(input.cashBackRefundMinor);
-  const expectedCashMinor = input.openingFloatMinor + drawerCash - crossShiftCashRefundMinor - cashBackRefundMinor
-    + payInMinor - payOutMinor - safeDropMinor;
-  const overShortMinor = input.countedCashMinor == null ? null : input.countedCashMinor - expectedCashMinor;
-  const countedCardMinor = input.countedCardMinor == null ? null : input.countedCardMinor;
-  const cardOverShortMinor = countedCardMinor == null ? null : countedCardMinor - cardMinor;
-  const varianceAlertMinor = input.varianceAlertMinor == null ? DEFAULT_VARIANCE_ALERT_MINOR : input.varianceAlertMinor;
+  const expectedCashMinor =
+    input.openingFloatMinor +
+    drawerCash -
+    crossShiftCashRefundMinor -
+    cashBackRefundMinor +
+    payInMinor -
+    payOutMinor -
+    safeDropMinor;
+  const overShortMinor =
+    input.countedCashMinor == null
+      ? null
+      : input.countedCashMinor - expectedCashMinor;
+  const countedCardMinor =
+    input.countedCardMinor == null ? null : input.countedCardMinor;
+  const cardOverShortMinor =
+    countedCardMinor == null ? null : countedCardMinor - cardMinor;
+  const varianceAlertMinor =
+    input.varianceAlertMinor == null
+      ? DEFAULT_VARIANCE_ALERT_MINOR
+      : input.varianceAlertMinor;
 
   return {
     orderCount: input.orders.length,
@@ -521,12 +648,24 @@ export function computeDaySummary(
     cardMinor: breakdown.reduce((sum, row) => sum + row.cardMinor, 0),
     sadadPosMinor: breakdown.reduce((sum, row) => sum + row.sadadPosMinor, 0),
     sadadMinor: breakdown.reduce((sum, row) => sum + row.sadadMinor, 0),
-    payAtPickupMinor: breakdown.reduce((sum, row) => sum + row.payAtPickupMinor, 0),
+    payAtPickupMinor: breakdown.reduce(
+      (sum, row) => sum + row.payAtPickupMinor,
+      0,
+    ),
     refundCount: breakdown.reduce((sum, row) => sum + row.refundCount, 0),
     refundMinor: breakdown.reduce((sum, row) => sum + row.refundMinor, 0),
-    crossShiftCashRefundMinor: breakdown.reduce((sum, row) => sum + row.crossShiftCashRefundMinor, 0),
-    cashBackRefundMinor: breakdown.reduce((sum, row) => sum + row.cashBackRefundMinor, 0),
-    totalSalesMinor: breakdown.reduce((sum, row) => sum + row.totalSalesMinor, 0),
+    crossShiftCashRefundMinor: breakdown.reduce(
+      (sum, row) => sum + row.crossShiftCashRefundMinor,
+      0,
+    ),
+    cashBackRefundMinor: breakdown.reduce(
+      (sum, row) => sum + row.cashBackRefundMinor,
+      0,
+    ),
+    totalSalesMinor: breakdown.reduce(
+      (sum, row) => sum + row.totalSalesMinor,
+      0,
+    ),
     ...sumEnteredCard(breakdown),
     payInMinor: breakdown.reduce((sum, row) => sum + row.payInMinor, 0),
     payOutMinor: breakdown.reduce((sum, row) => sum + row.payOutMinor, 0),
@@ -544,22 +683,25 @@ export const BUSINESS_DAY_CUTOFF_HOUR = 6;
  * so late-night service past midnight stays on the business day it opened.
  */
 export function qatarBusinessDate(at: Date | string | number): string {
-  const shifted = new Date(new Date(at).getTime() - BUSINESS_DAY_CUTOFF_HOUR * 3_600_000);
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Qatar',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+  const shifted = new Date(
+    new Date(at).getTime() - BUSINESS_DAY_CUTOFF_HOUR * 3_600_000,
+  );
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Qatar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   }).formatToParts(shifted);
-  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
-  return `${pick('year')}-${pick('month')}-${pick('day')}`;
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
 }
 
 /** Parse a non-negative QAR major string (e.g. "250" or "250.50") to minor units. */
 export function parseShiftMoneyMinor(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(trimmed)) return null;
-  const [major, frac = ''] = trimmed.split('.');
-  const minor = Number(major) * 100 + Number(frac.padEnd(2, '0'));
+  const [major, frac = ""] = trimmed.split(".");
+  const minor = Number(major) * 100 + Number(frac.padEnd(2, "0"));
   return Number.isSafeInteger(minor) && minor >= 0 ? minor : null;
 }

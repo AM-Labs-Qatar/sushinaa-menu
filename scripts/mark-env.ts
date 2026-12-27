@@ -22,14 +22,18 @@ export type MarkEnvResult = {
 export async function markEnv(options: MarkEnvOptions): Promise<MarkEnvResult> {
   const appEnv = options.appEnv?.trim().toLowerCase() ?? "";
   if (appEnv !== "prod" && appEnv !== "dev") {
-    throw new MarkEnvRefused("db:mark-env requires APP_ENV=prod or APP_ENV=dev.");
+    throw new MarkEnvRefused(
+      "db:mark-env requires APP_ENV=prod or APP_ENV=dev.",
+    );
   }
   const targetEnvironment = appEnv === "prod" ? "production" : "development";
   const targetSadadMode = appEnv === "prod" ? "live" : "test";
 
   const sadadModeEnv = options.sadadModeEnv?.trim().toLowerCase();
   if (sadadModeEnv && sadadModeEnv !== targetSadadMode) {
-    throw new MarkEnvRefused(`SADAD_MODE must be ${targetSadadMode} for APP_ENV=${appEnv}.`);
+    throw new MarkEnvRefused(
+      `SADAD_MODE must be ${targetSadadMode} for APP_ENV=${appEnv}.`,
+    );
   }
 
   const trimmedKey = options.secretKey?.trim() ?? "";
@@ -42,12 +46,17 @@ export async function markEnv(options: MarkEnvOptions): Promise<MarkEnvResult> {
   if (options.peerFp !== undefined) {
     const normalized = options.peerFp.trim().toLowerCase();
     if (!isValidFingerprint(normalized)) {
-      throw new MarkEnvRefused("SADAD_PEER_FP_INVALID: --peer-fp must be 64 lowercase hex characters.");
+      throw new MarkEnvRefused(
+        "SADAD_PEER_FP_INVALID: --peer-fp must be 64 lowercase hex characters.",
+      );
     }
     peerFpInput = normalized;
   }
 
-  const client = createClient({ url: options.url, authToken: options.authToken });
+  const client = createClient({
+    url: options.url,
+    authToken: options.authToken,
+  });
   try {
     let existing: Record<string, unknown> | undefined;
     try {
@@ -65,20 +74,30 @@ export async function markEnv(options: MarkEnvOptions): Promise<MarkEnvResult> {
 
     if (existing) {
       if (String(existing.environment) !== targetEnvironment) {
-        throw new MarkEnvRefused("Refusing to overwrite a different environment marker.");
+        throw new MarkEnvRefused(
+          "Refusing to overwrite a different environment marker.",
+        );
       }
-      if (existing.sadad_mode != null && String(existing.sadad_mode) !== targetSadadMode) {
-        throw new MarkEnvRefused("Refusing to overwrite a different sadad_mode.");
+      if (
+        existing.sadad_mode != null &&
+        String(existing.sadad_mode) !== targetSadadMode
+      ) {
+        throw new MarkEnvRefused(
+          "Refusing to overwrite a different sadad_mode.",
+        );
       }
     }
 
     const existingPeerFp =
-      existing?.sadad_peer_fp != null && String(existing.sadad_peer_fp).trim() !== ""
+      existing?.sadad_peer_fp != null &&
+      String(existing.sadad_peer_fp).trim() !== ""
         ? String(existing.sadad_peer_fp).trim()
         : null;
     const nextPeerFp = peerFpInput ?? existingPeerFp;
     if (nextPeerFp !== null && nextPeerFp === keyFp) {
-      throw new MarkEnvRefused("SADAD_KEY_FINGERPRINT_COLLISION: sadad_key_fp and sadad_peer_fp must differ.");
+      throw new MarkEnvRefused(
+        "SADAD_KEY_FINGERPRINT_COLLISION: sadad_key_fp and sadad_peer_fp must differ.",
+      );
     }
 
     await client.execute({
@@ -146,10 +165,14 @@ async function main() {
   );
 }
 
-const invoked = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
+const invoked =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"));
 if (invoked) {
   main().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "mark-env failed."}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : "mark-env failed."}\n`,
+    );
     process.exitCode = 1;
   });
 }

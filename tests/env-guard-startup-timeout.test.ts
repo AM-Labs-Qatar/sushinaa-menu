@@ -75,8 +75,12 @@ test("a hanging database fails the startup check after one retry, naming only th
       const { client, calls } = fakeClient(() => new Promise(() => {}));
       let settled: unknown;
       const run = assertRuntimeIdentity(client).then(
-        () => { settled = "resolved"; },
-        (error) => { settled = error; },
+        () => {
+          settled = "resolved";
+        },
+        (error) => {
+          settled = error;
+        },
       );
       await flush();
       assert.equal(calls.count, 1);
@@ -91,9 +95,13 @@ test("a hanging database fails the startup check after one retry, naming only th
       await flush();
       await run;
       const failure: unknown = settled;
-      if (!(failure instanceof Error)) assert.fail("expected an Error, got " + String(failure));
+      if (!(failure instanceof Error))
+        assert.fail("expected an Error, got " + String(failure));
       const message = (failure as Error).message;
-      assert.match(message, /startup database check timed out for database host /);
+      assert.match(
+        message,
+        /startup database check timed out for database host /,
+      );
       assert.ok(message.includes(HOST), message);
       assert.match(message, /after 2 attempts \(timed out, timed out\)/);
       assert.equal(message.includes("libsql://"), false);
@@ -143,15 +151,21 @@ test("a connection error is reported as failed, not timed out, and is retried on
     const { client, calls } = fakeClient(() =>
       Promise.reject(new TypeError("fetch failed: " + URL_WITH_TOKEN)),
     );
-    await assert.rejects(() => assertRuntimeIdentity(client), (error: unknown) => {
-      assert.ok(error instanceof Error);
-      assert.match(error.message, /startup database check failed for database host /);
-      assert.match(error.message, /after 2 attempts \(failed, failed\)/);
-      assert.ok(error.message.includes(HOST));
-      assert.equal(error.message.includes("libsql://"), false);
-      assert.equal(error.message.includes(TOKEN), false);
-      return true;
-    });
+    await assert.rejects(
+      () => assertRuntimeIdentity(client),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(
+          error.message,
+          /startup database check failed for database host /,
+        );
+        assert.match(error.message, /after 2 attempts \(failed, failed\)/);
+        assert.ok(error.message.includes(HOST));
+        assert.equal(error.message.includes("libsql://"), false);
+        assert.equal(error.message.includes(TOKEN), false);
+        return true;
+      },
+    );
     assert.equal(calls.count, STARTUP_DB_CHECK_ATTEMPTS);
   });
 });
@@ -164,7 +178,8 @@ test("a missing env_marker table is still treated as no marker, without retry", 
     await assert.rejects(
       () => assertRuntimeIdentity(client),
       (error: unknown) =>
-        error instanceof Error && (error as { code?: string }).code === "ENV_MARKER_MISSING",
+        error instanceof Error &&
+        (error as { code?: string }).code === "ENV_MARKER_MISSING",
     );
     assert.equal(calls.count, 1);
   });

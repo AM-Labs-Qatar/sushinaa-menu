@@ -49,22 +49,39 @@ test("all 74 original dishes, nested options, prices, descriptions and images ar
     if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === "object")
       for (const [k, x] of Object.entries(v)) {
-        if (k === "image" || k === "optionsImage") assert.ok(existsSync("public" + x), String(x));
+        if (k === "image" || k === "optionsImage")
+          assert.ok(existsSync("public" + x), String(x));
         else walk(x);
       }
   };
   walk(seed.dishes);
 });
 test("English and Arabic wording and interpolations preserve existing copy", () => {
-  const originalCopy = JSON.parse(readFileSync("tests/fixtures/original-copy.json", "utf8"));
+  const originalCopy = JSON.parse(
+    readFileSync("tests/fixtures/original-copy.json", "utf8"),
+  );
   const orderLabels = {
-    en: { addToOrder: "Add to cart", viewOrder: "View order", yourTicket: "Your order", closeTicket: "Close order" },
-    ar: { addToOrder: "أضف إلى السلة", viewOrder: "عرض الطلب", yourTicket: "طلبك", closeTicket: "إغلاق الطلب" },
+    en: {
+      addToOrder: "Add to cart",
+      viewOrder: "View order",
+      yourTicket: "Your order",
+      closeTicket: "Close order",
+    },
+    ar: {
+      addToOrder: "أضف إلى السلة",
+      viewOrder: "عرض الطلب",
+      yourTicket: "طلبك",
+      closeTicket: "إغلاق الطلب",
+    },
   };
   for (const lang of ["en", "ar"] as const) {
-    assert.deepEqual(seed.copy[lang], { ...originalCopy[lang], ...orderLabels[lang] });
+    assert.deepEqual(seed.copy[lang], {
+      ...originalCopy[lang],
+      ...orderLabels[lang],
+    });
     const upgraded = strings(lang, originalCopy);
-    for (const [key, value] of Object.entries(orderLabels[lang])) assert.equal(upgraded[key as keyof typeof upgraded], value);
+    for (const [key, value] of Object.entries(orderLabels[lang]))
+      assert.equal(upgraded[key as keyof typeof upgraded], value);
     const custom = structuredClone(originalCopy);
     custom[lang].yourTicket = "Custom title";
     assert.equal(strings(lang, custom).yourTicket, "Custom title");
@@ -267,7 +284,9 @@ test("channel publications filter menu and pickup independently", () => {
 test("normalizeStoredMenu migrates legacy visible/available into channels", () => {
   const raw = {
     schemaVersion: 1,
-    categories: [{ id: "c1", name: "C", order: 0, visible: true, featured: false }],
+    categories: [
+      { id: "c1", name: "C", order: 0, visible: true, featured: false },
+    ],
     dishes: [
       {
         id: "d1",

@@ -13,7 +13,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   if (!sameOrigin(request))
     return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
-  if (Number(request.headers.get("content-length")) > MAX_UPLOAD_BYTES + 100_000)
+  if (
+    Number(request.headers.get("content-length")) >
+    MAX_UPLOAD_BYTES + 100_000
+  )
     return NextResponse.json(
       { error: `Maximum upload is ${MAX_UPLOAD_LABEL}` },
       { status: 413 },
@@ -26,7 +29,8 @@ export async function POST(request: Request) {
         { error: `Choose a JPEG, PNG or WebP image under ${MAX_UPLOAD_LABEL}` },
         { status: 422 },
       );
-    if (!(file instanceof File) || file.size > MAX_UPLOAD_BYTES) return refuse();
+    if (!(file instanceof File) || file.size > MAX_UPLOAD_BYTES)
+      return refuse();
     // Trust the bytes, not the name or the browser's type: anything else,
     // SVG included, is refused before it reaches the decoder.
     const bytes = Buffer.from(await file.arrayBuffer());

@@ -30,7 +30,9 @@ export function assertDevDatabase(argv = process.argv) {
     return;
   }
   if (!databaseHost(url) || !/^(libsql|https):/.test(url)) {
-    console.error("Refusing to run: database URL is not a remote dev database.");
+    console.error(
+      "Refusing to run: database URL is not a remote dev database.",
+    );
     process.exit(1);
   }
 }
@@ -39,13 +41,17 @@ export async function assertDevelopmentMarker() {
   const { db } = await import("../src/cms/db");
   let environment: string | null = null;
   try {
-    const row = (await db.execute("SELECT environment FROM env_marker WHERE id = 1")).rows[0];
+    const row = (
+      await db.execute("SELECT environment FROM env_marker WHERE id = 1")
+    ).rows[0];
     environment = row ? String(row.environment) : null;
   } catch {
     environment = null;
   }
   if (environment !== "development") {
-    console.error("Refusing to run: env_marker.environment is not development.");
+    console.error(
+      "Refusing to run: env_marker.environment is not development.",
+    );
     process.exit(1);
   }
 }

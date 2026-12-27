@@ -17,10 +17,14 @@ test("authenticated CMS CRUD, persistence, uploads and public integration", asyn
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/admin\/login/);
   await page.getByLabel("Username").fill(admin.username);
-  await page.getByLabel("Password", { exact: true }).fill(`wrong-${Date.now()}`);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(`wrong-${Date.now()}`);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   // The CMS uses Sonner for sign-in errors. Match the visible message itself.
-  await expect(page.getByText("Invalid username or password", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Invalid username or password", { exact: true }),
+  ).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill(admin.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
@@ -562,14 +566,14 @@ test("changing how an item is priced explains itself and confirms inline", async
   await page.getByRole("tab", { name: "Options", exact: true }).click();
   const priced = page.getByRole("combobox", { name: "How it’s priced" });
   await expect(priced).toHaveValue("addons");
-  const pricedHint = page.locator(`[id="${await priced.getAttribute("aria-describedby")}"]`);
+  const pricedHint = page.locator(
+    `[id="${await priced.getAttribute("aria-describedby")}"]`,
+  );
   await expect(pricedHint).toContainText("QAR");
   await priced.selectOption("simple");
   const confirm = page.locator(".admin-confirm");
   await expect(confirm).toContainText("Switching to Fixed price");
-  await expect(pricedHint).toHaveText(
-    "One price. Shrimp kunafa is 35 QAR.",
-  );
+  await expect(pricedHint).toHaveText("One price. Shrimp kunafa is 35 QAR.");
   await expect(page.getByText("Paid add-ons")).toBeVisible();
   await confirm
     .getByRole("button", { name: "Keep current", exact: true })
@@ -713,7 +717,9 @@ test("search opens from its button toward the logo and closes back to it", async
   expect(field.x).toBeLessThanOrEqual(logoBox.x + 1);
   await expect(logo).toHaveCSS("opacity", "0");
   expect(
-    await others.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().x)),
+    await others.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().x),
+    ),
   ).toEqual(before);
   await input.pressSequentially("burger");
   await expect(
@@ -744,14 +750,20 @@ test("search is closed from the first frame and its first open starts on the nex
   await page.addInitScript(() => {
     const probe: SearchProbe = { moved: [], first: null };
     (window as unknown as { searchProbe: SearchProbe }).searchProbe = probe;
-    document.addEventListener("transitionrun", (e) => {
-      const el = e.target as Element;
-      if (el.closest(".chrome-header")) probe.moved.push(`${el.className}: ${e.propertyName}`);
-    }, true);
+    document.addEventListener(
+      "transitionrun",
+      (e) => {
+        const el = e.target as Element;
+        if (el.closest(".chrome-header"))
+          probe.moved.push(`${el.className}: ${e.propertyName}`);
+      },
+      true,
+    );
     // The first frame the field is laid out in: it must already be closed and still.
     const frame = () => {
       const field = document.querySelector(".header-search-field");
-      if (!field?.getBoundingClientRect().width) return requestAnimationFrame(frame);
+      if (!field?.getBoundingClientRect().width)
+        return requestAnimationFrame(frame);
       probe.first = [
         getComputedStyle(field).clipPath,
         document.querySelector("header")!.className,
@@ -764,29 +776,53 @@ test("search is closed from the first frame and its first open starts on the nex
   // Time the tap's own work and check the very next frame.
   const open = async () => {
     await page.evaluate(() => {
-      const probe = (window as unknown as { searchProbe: SearchProbe }).searchProbe;
+      const probe = (window as unknown as { searchProbe: SearchProbe })
+        .searchProbe;
       let start = 0;
-      addEventListener("click", () => {
-        start = performance.now();
-        requestAnimationFrame(() => {
-          const field = document.querySelector(".header-search-field")!;
-          probe.open!.open = document.querySelector("header")!.classList.contains("search-open");
-          probe.open!.moving = field.getAnimations().some(
-            (a) => (a as CSSTransition).transitionProperty === "clip-path" && a.playState === "running",
-          );
-        });
-      }, { capture: true, once: true });
-      addEventListener("click", () => {
-        probe.open = { handlerMs: performance.now() - start, open: false, moving: false };
-      }, { once: true });
+      addEventListener(
+        "click",
+        () => {
+          start = performance.now();
+          requestAnimationFrame(() => {
+            const field = document.querySelector(".header-search-field")!;
+            probe.open!.open = document
+              .querySelector("header")!
+              .classList.contains("search-open");
+            probe.open!.moving = field
+              .getAnimations()
+              .some(
+                (a) =>
+                  (a as CSSTransition).transitionProperty === "clip-path" &&
+                  a.playState === "running",
+              );
+          });
+        },
+        { capture: true, once: true },
+      );
+      addEventListener(
+        "click",
+        () => {
+          probe.open = {
+            handlerMs: performance.now() - start,
+            open: false,
+            moving: false,
+          };
+        },
+        { once: true },
+      );
     });
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await page.waitForTimeout(50);
-    return page.evaluate(() => (window as unknown as { searchProbe: SearchProbe }).searchProbe.open!);
+    return page.evaluate(
+      () =>
+        (window as unknown as { searchProbe: SearchProbe }).searchProbe.open!,
+    );
   };
   for (const lang of ["en", "ar"]) {
-    await page.context().addCookies([{ name: "sushina-lang", value: lang, url: baseURL! }]);
+    await page
+      .context()
+      .addCookies([{ name: "sushina-lang", value: lang, url: baseURL! }]);
     await page.goto("/down-town");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     // Wait for the init-script probe to catch the field's first laid-out frame
@@ -794,18 +830,25 @@ test("search is closed from the first frame and its first open starts on the nex
     await expect
       .poll(
         async () =>
-          page.evaluate(() => (window as unknown as { searchProbe: SearchProbe }).searchProbe.first),
+          page.evaluate(
+            () =>
+              (window as unknown as { searchProbe: SearchProbe }).searchProbe
+                .first,
+          ),
         { timeout: 5_000 },
       )
       .toMatch(/^inset\(.*calc\(100% - 44px\).* \| chrome-header \| 0$/);
-    const load = await page.evaluate(() => (window as unknown as { searchProbe: SearchProbe }).searchProbe);
+    const load = await page.evaluate(
+      () => (window as unknown as { searchProbe: SearchProbe }).searchProbe,
+    );
     expect(load.moved, lang).toEqual([]);
     const first = await open();
     await page.keyboard.press("Escape");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await page.waitForTimeout(300);
     const later = await open();
-    for (const tap of [first, later]) expect(tap, lang).toMatchObject({ open: true, moving: true });
+    for (const tap of [first, later])
+      expect(tap, lang).toMatchObject({ open: true, moving: true });
     expect(first.handlerMs, lang).toBeLessThan(later.handlerMs + 20);
   }
 });
@@ -819,7 +862,10 @@ test("the header category menu follows the feed", async ({ page }) => {
   await menuButton.click();
   const categories = page.getByRole("dialog", { name: "Menu" });
   await expect(categories).toBeVisible();
-  await expect(categories.getByRole("button", { name: "New" })).toHaveAttribute("aria-current", "true");
+  await expect(categories.getByRole("button", { name: "New" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
   await categories.getByRole("button", { name: "Poke" }).click();
   await expect(categories).toHaveCount(0);
   await expect(menuButton).toBeFocused();
@@ -827,7 +873,9 @@ test("the header category menu follows the feed", async ({ page }) => {
   const feed = page.locator(".feed");
   const firstPoke = await page.evaluate(async () => {
     const { menu } = await (await fetch("/api/menu")).json();
-    return menu.dishes.find((d: { section: string }) => d.section === "Poke bowls").id;
+    return menu.dishes.find(
+      (d: { section: string }) => d.section === "Poke bowls",
+    ).id;
   });
   await expect(page.locator(`#dish-${firstPoke}`)).toBeInViewport();
   await menuButton.click();
@@ -843,36 +891,68 @@ test("every admin write leaves an activity row and failed writes leave none", as
   page,
   baseURL,
 }) => {
-  const headers = { Origin: baseURL!, "x-forwarded-for": "203.0.113.7, 10.0.0.1" };
+  const headers = {
+    Origin: baseURL!,
+    "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+  };
   const api = page.request;
   const wrong = `wrong-${Date.now()}`;
   expect(
-    (await api.post("/api/admin/session", { headers, data: { username: admin.username, password: wrong } })).status(),
+    (
+      await api.post("/api/admin/session", {
+        headers,
+        data: { username: admin.username, password: wrong },
+      })
+    ).status(),
   ).toBe(401);
   await api.post("/api/admin/session", { headers, data: admin });
-  type Row = { id: number; action: string; actor: string | null; entityId: string | null; ip: string | null };
-  const rows = async (): Promise<Row[]> => (await (await api.get("/api/admin/activity")).json()).rows;
+  type Row = {
+    id: number;
+    action: string;
+    actor: string | null;
+    entityId: string | null;
+    ip: string | null;
+  };
+  const rows = async (): Promise<Row[]> =>
+    (await (await api.get("/api/admin/activity")).json()).rows;
   const latest = await rows();
-  expect(latest.slice(0, 2).map((r) => r.action)).toEqual(["session.sign_in", "session.sign_in_failed"]);
+  expect(latest.slice(0, 2).map((r) => r.action)).toEqual([
+    "session.sign_in",
+    "session.sign_in_failed",
+  ]);
   expect(latest[1].actor).toBeNull();
   expect(latest[0].ip).toBe("203.0.113.7");
   const since = latest[0].id;
   const newer = async () => (await rows()).filter((r) => r.id > since);
-  const snapshot: MenuSnapshot = await (await api.get("/api/admin/menu")).json();
+  const snapshot: MenuSnapshot = await (
+    await api.get("/api/admin/menu")
+  ).json();
   const original = structuredClone(snapshot.menu);
   // Refused writes: stale revision, over-limit text, a non-image upload.
   const stale = structuredClone(snapshot);
   stale.revision -= 1;
   stale.menu.dishes[0].description = "Stale";
-  expect((await api.put("/api/admin/menu", { headers, data: stale })).status()).toBe(409);
+  expect(
+    (await api.put("/api/admin/menu", { headers, data: stale })).status(),
+  ).toBe(409);
   const long = structuredClone(snapshot);
   long.menu.dishes[0].name = "x".repeat(80);
-  expect((await api.put("/api/admin/menu", { headers, data: long })).status()).toBe(422);
   expect(
-    (await api.post("/api/admin/media", {
-      headers,
-      multipart: { file: { name: "note.png", mimeType: "image/png", buffer: Buffer.from("not an image") } },
-    })).status(),
+    (await api.put("/api/admin/menu", { headers, data: long })).status(),
+  ).toBe(422);
+  expect(
+    (
+      await api.post("/api/admin/media", {
+        headers,
+        multipart: {
+          file: {
+            name: "note.png",
+            mimeType: "image/png",
+            buffer: Buffer.from("not an image"),
+          },
+        },
+      })
+    ).status(),
   ).toBe(422);
   expect(await newer()).toEqual([]);
   // Accepted writes.
@@ -890,7 +970,13 @@ test("every admin write leaves an activity row and failed writes leave none", as
   expect(saved.status()).toBe(200);
   const upload = await api.post("/api/admin/media", {
     headers,
-    multipart: { file: { name: "burger.jpg", mimeType: "image/jpeg", buffer: readFileSync("public/dishes/sushinaa-burger.jpg") } },
+    multipart: {
+      file: {
+        name: "burger.jpg",
+        mimeType: "image/jpeg",
+        buffer: readFileSync("public/dishes/sushinaa-burger.jpg"),
+      },
+    },
   });
   expect(upload.status()).toBe(200);
   const restored = await api.put("/api/admin/menu", {
@@ -900,10 +986,18 @@ test("every admin write leaves an activity row and failed writes leave none", as
   expect(restored.status()).toBe(200);
   await page.goto("/admin");
   await page.getByRole("button", { name: "Activity", exact: true }).click();
-  await expect(page.getByText(`Changed item “${original.dishes[0].name}”: description`).first()).toBeVisible();
+  await expect(
+    page
+      .getByText(`Changed item “${original.dishes[0].name}”: description`)
+      .first(),
+  ).toBeVisible();
   await page.getByLabel("Show activity for").selectOption("settings");
-  await expect(page.getByText("Changed settings: tagline").first()).toBeVisible();
-  await expect(page.locator(".admin-activity tr").first()).toContainText("Changed settings: tagline");
+  await expect(
+    page.getByText("Changed settings: tagline").first(),
+  ).toBeVisible();
+  await expect(page.locator(".admin-activity tr").first()).toContainText(
+    "Changed settings: tagline",
+  );
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/login/);
   await api.post("/api/admin/session", { headers, data: admin });
@@ -919,8 +1013,12 @@ test("every admin write leaves an activity row and failed writes leave none", as
   ])
     expect(actions).toContain(want);
   // No password, cookie or session token in any row.
-  const cookie = (await page.context().cookies()).find((c) => c.name === "sushinaa-admin")!.value;
-  const dump = JSON.stringify(await (await api.get("/api/admin/activity?page=1")).json());
+  const cookie = (await page.context().cookies()).find(
+    (c) => c.name === "sushinaa-admin",
+  )!.value;
+  const dump = JSON.stringify(
+    await (await api.get("/api/admin/activity?page=1")).json(),
+  );
   expect(dump).not.toContain(wrong);
   expect(dump).not.toContain(cookie);
   expect(dump).not.toMatch(/password|cookie|token/i);
@@ -932,23 +1030,38 @@ test("sign-in limits, session rotation, upload sniffing and headers", async ({
 }) => {
   const origin = baseURL!;
   const client = (ip: string) =>
-    playwright.request.newContext({ baseURL: origin, extraHTTPHeaders: { Origin: origin, "x-forwarded-for": ip } });
+    playwright.request.newContext({
+      baseURL: origin,
+      extraHTTPHeaders: { Origin: origin, "x-forwarded-for": ip },
+    });
   // Five wrong passwords from one address lock that name there, even for the right one.
   const locked = await client("198.51.100.20");
   for (let i = 0; i < 5; i++)
-    expect((await locked.post("/api/admin/session", { data: { username: admin.username, password: `wrong-${i}` } })).status()).toBe(401);
+    expect(
+      (
+        await locked.post("/api/admin/session", {
+          data: { username: admin.username, password: `wrong-${i}` },
+        })
+      ).status(),
+    ).toBe(401);
   const blocked = await locked.post("/api/admin/session", { data: admin });
   expect(blocked.status()).toBe(429);
   expect(Number(blocked.headers()["retry-after"])).toBeGreaterThan(0);
   await locked.dispose();
   // A new sign-in replaces the session the browser had.
   const api = await client("198.51.100.21");
-  expect((await api.post("/api/admin/session", { data: admin })).status()).toBe(200);
-  const first = (await api.storageState()).cookies.find((c) => c.name === "sushinaa-admin")!;
+  expect((await api.post("/api/admin/session", { data: admin })).status()).toBe(
+    200,
+  );
+  const first = (await api.storageState()).cookies.find(
+    (c) => c.name === "sushinaa-admin",
+  )!;
   expect(first.httpOnly).toBe(true);
   expect(first.sameSite).toBe("Strict");
   expect(first.path).toBe("/");
-  expect((await api.post("/api/admin/session", { data: admin })).status()).toBe(200);
+  expect((await api.post("/api/admin/session", { data: admin })).status()).toBe(
+    200,
+  );
   const old = await playwright.request.newContext({
     baseURL: origin,
     extraHTTPHeaders: { Cookie: `sushinaa-admin=${first.value}` },
@@ -956,14 +1069,35 @@ test("sign-in limits, session rotation, upload sniffing and headers", async ({
   expect((await old.get("/api/admin/menu")).status()).toBe(401);
   await old.dispose();
   // Writes need the same origin.
-  expect((await api.put("/api/admin/menu", { headers: { Origin: "https://evil.example" }, data: {} })).status()).toBe(403);
+  expect(
+    (
+      await api.put("/api/admin/menu", {
+        headers: { Origin: "https://evil.example" },
+        data: {},
+      })
+    ).status(),
+  ).toBe(403);
   // An SVG claiming to be a PNG is refused by its bytes.
   const svg = await api.post("/api/admin/media", {
-    multipart: { file: { name: "logo.png", mimeType: "image/png", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') } },
+    multipart: {
+      file: {
+        name: "logo.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        ),
+      },
+    },
   });
   expect(svg.status()).toBe(422);
   const photo = await api.post("/api/admin/media", {
-    multipart: { file: { name: "x.txt", mimeType: "text/plain", buffer: readFileSync("public/dishes/sushinaa-burger.jpg") } },
+    multipart: {
+      file: {
+        name: "x.txt",
+        mimeType: "text/plain",
+        buffer: readFileSync("public/dishes/sushinaa-burger.jpg"),
+      },
+    },
   });
   expect(photo.status()).toBe(200);
   const media = await api.get((await photo.json()).url);
@@ -976,7 +1110,9 @@ test("sign-in limits, session rotation, upload sniffing and headers", async ({
     "referrer-policy": "strict-origin-when-cross-origin",
   }))
     expect(page.headers()[k]).toBe(v);
-  expect(page.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(page.headers()["content-security-policy"]).toContain(
+    "frame-ancestors 'none'",
+  );
   expect(page.headers()["permissions-policy"]).toContain("camera=()");
   // The public menu has no admin-only data.
   const pub = JSON.stringify(await (await api.get("/api/menu")).json());

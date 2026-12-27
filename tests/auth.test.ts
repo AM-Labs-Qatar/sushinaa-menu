@@ -56,7 +56,9 @@ test("sameOrigin prefers x-forwarded-host only on Vercel", () => {
       "x-forwarded-host": "sushinaa.vercel.app",
     };
     assert.ok(
-      sameOrigin(req({ ...vercel, origin: "https://sushinaa.vercel.app" }, url)),
+      sameOrigin(
+        req({ ...vercel, origin: "https://sushinaa.vercel.app" }, url),
+      ),
     );
     assert.equal(
       sameOrigin(req({ ...vercel, origin: "https://evil.example" }, url)),

@@ -1,7 +1,7 @@
 /** How long a collected / cancelled / refunded order may keep reclaiming the customer UI. */
 export const CUSTOMER_RECEIPT_TTL_MS = 4 * 60 * 60 * 1000;
 
-const TERMINAL = new Set(['completed', 'cancelled', 'refunded']);
+const TERMINAL = new Set(["completed", "cancelled", "refunded"]);
 
 export function isTerminalCustomerStatus(status: string) {
   return TERMINAL.has(status);
@@ -23,22 +23,46 @@ export function receiptDismissKey(orderId: string) {
   return `sushinaa-receipt-dismissed:${orderId}`;
 }
 
-export function markReceiptDismissed(orderId: string, storage: Pick<Storage, 'setItem'> | null = defaultSessionStorage()) {
+export function markReceiptDismissed(
+  orderId: string,
+  storage: Pick<Storage, "setItem"> | null = defaultSessionStorage(),
+) {
   if (!storage) return;
-  try { storage.setItem(receiptDismissKey(orderId), '1'); } catch { /* Private mode. */ }
+  try {
+    storage.setItem(receiptDismissKey(orderId), "1");
+  } catch {
+    /* Private mode. */
+  }
 }
 
-export function clearReceiptDismissed(orderId: string, storage: Pick<Storage, 'removeItem'> | null = defaultSessionStorage()) {
+export function clearReceiptDismissed(
+  orderId: string,
+  storage: Pick<Storage, "removeItem"> | null = defaultSessionStorage(),
+) {
   if (!storage) return;
-  try { storage.removeItem(receiptDismissKey(orderId)); } catch { /* Private mode. */ }
+  try {
+    storage.removeItem(receiptDismissKey(orderId));
+  } catch {
+    /* Private mode. */
+  }
 }
 
-export function isReceiptDismissed(orderId: string, storage: Pick<Storage, 'getItem'> | null = defaultSessionStorage()) {
+export function isReceiptDismissed(
+  orderId: string,
+  storage: Pick<Storage, "getItem"> | null = defaultSessionStorage(),
+) {
   if (!storage) return false;
-  try { return storage.getItem(receiptDismissKey(orderId)) === '1'; } catch { return false; }
+  try {
+    return storage.getItem(receiptDismissKey(orderId)) === "1";
+  } catch {
+    return false;
+  }
 }
 
-function defaultSessionStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
-  if (typeof sessionStorage === 'undefined') return null;
+function defaultSessionStorage(): Pick<
+  Storage,
+  "getItem" | "setItem" | "removeItem"
+> | null {
+  if (typeof sessionStorage === "undefined") return null;
   return sessionStorage;
 }

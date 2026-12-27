@@ -26,8 +26,9 @@ export function withCardPhotos(input: MenuData): {
       const card = original && cards[original];
       if (!card) continue;
       const untouchedOriginal = photo.image === original && !photo.optionsImage;
-      const untouchedCrop = photo.optionsImage === original
-        && photo.image === card.replace("/portrait/", "/card/");
+      const untouchedCrop =
+        photo.optionsImage === original &&
+        photo.image === card.replace("/portrait/", "/card/");
       if (!untouchedOriginal && !untouchedCrop) continue;
       photo.optionsImage = original;
       photo.image = card;

@@ -58,11 +58,16 @@ export async function readMenu(): Promise<MenuSnapshot> {
     const response = await fetch(source, {
       next: { revalidate: 60 },
       signal: AbortSignal.timeout(8000),
-      redirect: 'error',
+      redirect: "error",
     });
-    if (!response.ok) throw new Error('Published menu is temporarily unavailable.');
-    const raw = await response.json() as { revision?: unknown; menu?: unknown };
-    if (!Number.isInteger(raw.revision) || !raw.menu) throw new Error('Published menu response is invalid.');
+    if (!response.ok)
+      throw new Error("Published menu is temporarily unavailable.");
+    const raw = (await response.json()) as {
+      revision?: unknown;
+      menu?: unknown;
+    };
+    if (!Number.isInteger(raw.revision) || !raw.menu)
+      throw new Error("Published menu response is invalid.");
     return {
       revision: Number(raw.revision),
       menu: menuSchema.parse(normalizeStoredMenu(raw.menu)),
@@ -92,7 +97,9 @@ export async function saveMenu(
   revision: number,
   audit: AuditContext,
 ): Promise<MenuSnapshot> {
-  const includesBranches = Boolean(input && typeof input === "object" && "branches" in input);
+  const includesBranches = Boolean(
+    input && typeof input === "object" && "branches" in input,
+  );
   const menu = menuFromStored(input);
   await initDb();
   await validateImages(menu);

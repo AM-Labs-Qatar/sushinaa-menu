@@ -9,10 +9,11 @@ export const POLL_BACKGROUND_MS = 10_000;
 export const POLL_FULL_MS = 30_000;
 const POLL_BACKOFF_MS = [5_000, 15_000, 30_000] as const;
 
-export type PollResult = 'ok' | 'unchanged' | 'fail' | 'unauthorized';
+export type PollResult = "ok" | "unchanged" | "fail" | "unauthorized";
 
 function pollDelay(failures: number, quiet: number, background: boolean) {
-  if (failures > 0) return POLL_BACKOFF_MS[Math.min(failures, POLL_BACKOFF_MS.length) - 1];
+  if (failures > 0)
+    return POLL_BACKOFF_MS[Math.min(failures, POLL_BACKOFF_MS.length) - 1];
   if (background) return POLL_BACKGROUND_MS;
   return quiet >= POLL_IDLE_AFTER ? POLL_IDLE_MS : POLL_OK_MS;
 }
@@ -42,27 +43,37 @@ export function createOrderPoller(options: {
       return;
     }
     running = true;
-    let result: PollResult = 'fail';
-    try { result = await options.poll(); }
-    catch { result = 'fail'; }
+    let result: PollResult = "fail";
+    try {
+      result = await options.poll();
+    } catch {
+      result = "fail";
+    }
     running = false;
     if (stopped) return;
-    if (result === 'unauthorized') {
+    if (result === "unauthorized") {
       stopped = true;
       if (timer !== undefined) clear(timer);
       options.onUnauthorized();
       return;
     }
-    failures = result === 'fail' ? failures + 1 : 0;
-    quiet = result === 'unchanged' ? quiet + 1 : 0;
+    failures = result === "fail" ? failures + 1 : 0;
+    quiet = result === "unchanged" ? quiet + 1 : 0;
     if (options.hidden() || stopped) return;
     if (timer !== undefined) clear(timer);
     if (pendingWake) {
       pendingWake = false;
-      timer = schedule(() => { void tick(); }, 0);
+      timer = schedule(() => {
+        void tick();
+      }, 0);
       return;
     }
-    timer = schedule(() => { void tick(); }, pollDelay(failures, quiet, options.background?.() ?? false));
+    timer = schedule(
+      () => {
+        void tick();
+      },
+      pollDelay(failures, quiet, options.background?.() ?? false),
+    );
   }
 
   return {

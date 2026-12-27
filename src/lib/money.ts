@@ -9,7 +9,8 @@ export function formatQar(
 
 /** Integer minor units (dirhams) as a fixed 2-decimal amount: 4800 -> "48.00", -480 -> "-4.80". No float maths. */
 export function minorAmount(minor: number): string {
-  if (!Number.isSafeInteger(minor)) throw new RangeError("Money must be an integer number of minor units");
+  if (!Number.isSafeInteger(minor))
+    throw new RangeError("Money must be an integer number of minor units");
   const sign = minor < 0 ? "-" : "";
   const abs = Math.abs(minor);
   return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
@@ -24,7 +25,10 @@ export function signedMinorAmount(minor: number): string {
 export function formatMinor(
   minor: number,
   lang: "en" | "ar",
-  currency: { currencyEn: string; currencyAr: string } = { currencyEn: "QAR", currencyAr: "ر.ق" },
+  currency: { currencyEn: string; currencyAr: string } = {
+    currencyEn: "QAR",
+    currencyAr: "ر.ق",
+  },
 ): string {
   return `${minorAmount(minor)} ${lang === "ar" ? currency.currencyAr : currency.currencyEn}`;
 }

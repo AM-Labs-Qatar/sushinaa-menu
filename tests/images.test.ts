@@ -42,7 +42,10 @@ test("the card shows the card photo; the sheet shows the full photo behind it", 
   assert.equal(sheetImageFor(upload, {}), "/api/media/wide.webp");
   // A roll variant brings its own pair, never the dish's full photo.
   const chicken = { protein: "chicken" };
-  assert.equal(imageFor(roll, chicken), "/dishes/portrait/mario-roll-chicken.webp");
+  assert.equal(
+    imageFor(roll, chicken),
+    "/dishes/portrait/mario-roll-chicken.webp",
+  );
   assert.equal(sheetImageFor(roll, chicken), "/dishes/mario-roll-chicken.jpg");
   const proteins = roll.kind.type === "roll" ? roll.kind.proteins : [];
   const uploaded = {
@@ -60,7 +63,11 @@ test("the card shows the card photo; the sheet shows the full photo behind it", 
   assert.equal(sheetImageFor(uploaded, chicken), "/api/media/new.webp");
 });
 test("the focal point applies to the dish's own card photo only", () => {
-  const dish = { ...burger, optionsImage: "/api/media/wide.webp", imageFocus: { x: 17.3, y: 50 } };
+  const dish = {
+    ...burger,
+    optionsImage: "/api/media/wide.webp",
+    imageFocus: { x: 17.3, y: 50 },
+  };
   assert.equal(photoPosition(dish, dish.image), "17.3% 50%");
   assert.equal(photoPosition(dish, "/api/media/wide.webp"), undefined);
   assert.equal(

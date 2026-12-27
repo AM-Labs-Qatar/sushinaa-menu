@@ -14,15 +14,22 @@ export function assertStaffCreateAllowed(
   scope: BranchScope,
   now = new Date(),
 ) {
-  if (scope.kind === "none" || (scope.kind === "branch" && scope.branchId !== branchId)) {
+  if (
+    scope.kind === "none" ||
+    (scope.kind === "branch" && scope.branchId !== branchId)
+  ) {
     throw new OrderError("FORBIDDEN", 403);
   }
   if (!menuHasOrderingMode(menu.branches, branchId, "staff")) {
     throw new OrderError("BRANCH_UNAVAILABLE", 409);
   }
-  const branch = configuredBranches(menu.branches).find((row) => row.slug === branchId);
+  const branch = configuredBranches(menu.branches).find(
+    (row) => row.slug === branchId,
+  );
   if (!branch) throw new OrderError("BRANCH_UNAVAILABLE", 409);
-  if (!staffOrderingOpen(branch.hours, qatarClock(now), STAFF_HOURS_GRACE_MINUTES)) {
+  if (
+    !staffOrderingOpen(branch.hours, qatarClock(now), STAFF_HOURS_GRACE_MINUTES)
+  ) {
     throw new OrderError("CLOSED", 409);
   }
   return branch;

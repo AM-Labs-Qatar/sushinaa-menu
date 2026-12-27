@@ -4,22 +4,26 @@ import nextTs from "eslint-config-next/typescript";
 
 const LIBSQL_PATH = {
   name: "@libsql/client",
-  message: "Use @/cms/db and @/cms/sql instead of importing @libsql/client directly.",
+  message:
+    "Use @/cms/db and @/cms/sql instead of importing @libsql/client directly.",
 };
 
 const SENTRY_PATTERN = {
   group: ["@sentry/*"],
-  message: "Import observability helpers from @/observability/*, not @sentry/* directly.",
+  message:
+    "Import observability helpers from @/observability/*, not @sentry/* directly.",
 };
 
 const ORDERING_VENDOR_PATTERN = {
   group: ["@/ordering/vendors/*", "**/ordering/vendors/*"],
-  message: "Access payment providers through @/ordering/payment-gateway/* only.",
+  message:
+    "Access payment providers through @/ordering/payment-gateway/* only.",
 };
 
 const ORDERING_REL_VENDOR_PATTERN = {
   group: ["./vendors/*", "../vendors/*", "**/vendors/*"],
-  message: "Access payment providers through @/ordering/payment-gateway/* only.",
+  message:
+    "Access payment providers through @/ordering/payment-gateway/* only.",
 };
 
 const INITIAL_MENU_PATTERN = {
@@ -31,17 +35,20 @@ const DISPLAY_PRICE_PATHS = [
   {
     name: "@/ordering/price",
     importNames: ["shownPrice", "shownLeaf"],
-    message: "Money code must use unitPrice, not display strike helpers (shownPrice/shownLeaf).",
+    message:
+      "Money code must use unitPrice, not display strike helpers (shownPrice/shownLeaf).",
   },
   {
     name: "./price",
     importNames: ["shownPrice", "shownLeaf"],
-    message: "Money code must use unitPrice, not display strike helpers (shownPrice/shownLeaf).",
+    message:
+      "Money code must use unitPrice, not display strike helpers (shownPrice/shownLeaf).",
   },
   {
     name: "../price",
     importNames: ["shownPrice", "shownLeaf"],
-    message: "Money code must use unitPrice, not display strike helpers (shownPrice/shownLeaf).",
+    message:
+      "Money code must use unitPrice, not display strike helpers (shownPrice/shownLeaf).",
   },
 ];
 
@@ -69,7 +76,8 @@ const eslintConfig = defineConfig([
         {
           selector:
             "MemberExpression[object.object.name='process'][object.property.name='env'][property.name=/^TURSO_/]",
-          message: "App code reads CMS_DATABASE_URL / CMS_DATABASE_AUTH_TOKEN, never TURSO_*.",
+          message:
+            "App code reads CMS_DATABASE_URL / CMS_DATABASE_AUTH_TOKEN, never TURSO_*.",
         },
       ],
     },
@@ -88,7 +96,11 @@ const eslintConfig = defineConfig([
         "error",
         {
           paths: [LIBSQL_PATH],
-          patterns: [SENTRY_PATTERN, ORDERING_VENDOR_PATTERN, INITIAL_MENU_PATTERN],
+          patterns: [
+            SENTRY_PATTERN,
+            ORDERING_VENDOR_PATTERN,
+            INITIAL_MENU_PATTERN,
+          ],
         },
       ],
     },
@@ -111,7 +123,11 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": [
         "error",
         {
-          patterns: [SENTRY_PATTERN, ORDERING_VENDOR_PATTERN, INITIAL_MENU_PATTERN],
+          patterns: [
+            SENTRY_PATTERN,
+            ORDERING_VENDOR_PATTERN,
+            INITIAL_MENU_PATTERN,
+          ],
         },
       ],
     },
@@ -139,7 +155,10 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["src/ordering/payment-gateway/resolve.ts", "src/ordering/vendors/**/*.{ts,tsx}"],
+    files: [
+      "src/ordering/payment-gateway/resolve.ts",
+      "src/ordering/vendors/**/*.{ts,tsx}",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",

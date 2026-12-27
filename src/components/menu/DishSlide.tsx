@@ -4,10 +4,21 @@ import { memo } from "react";
 import Image from "next/image";
 import type { DietFilter, Dish } from "@/catalog/menu";
 import { useLocale } from "@/i18n/locale";
-import { dishDescription, pickName, sectionName as categoryName, type Lang } from "@/i18n/localize";
+import {
+  dishDescription,
+  pickName,
+  sectionName as categoryName,
+  type Lang,
+} from "@/i18n/localize";
 import { formatQar as money } from "@/lib/money";
 import { useMenu } from "@/cms/context";
-import { hasPriceRange, imageFor, photoPosition, selectionForDiet, shownPrice } from "@/ordering/price";
+import {
+  hasPriceRange,
+  imageFor,
+  photoPosition,
+  selectionForDiet,
+  shownPrice,
+} from "@/ordering/price";
 import type { Copy } from "@/i18n/copy";
 import { DietTags } from "./DietTags";
 import { PriceShown, priceSpoken } from "./PriceShown";
@@ -43,7 +54,8 @@ export const DishSlide = memo(function DishSlide({
   const { lang, t } = useLocale();
   const menu = useMenu();
   const formatQar = (n: number, l: Lang) => money(n, l, menu.settings);
-  const sectionName = (id: string, l: Lang) => categoryName(id, l, menu.categories);
+  const sectionName = (id: string, l: Lang) =>
+    categoryName(id, l, menu.categories);
   const featured = menu.categories.find((c) => c.id === dish.section)?.featured;
   const sel = selectionForDiet(dish, diet);
   const from = hasPriceRange(dish);
@@ -85,7 +97,10 @@ export const DishSlide = memo(function DishSlide({
         ) : showPhoto ? (
           <Image
             src={photo}
-            alt={(lang==="ar"?dish.imageAltAr:dish.imageAlt)||`${title}. ${description}`}
+            alt={
+              (lang === "ar" ? dish.imageAltAr : dish.imageAlt) ||
+              `${title}. ${description}`
+            }
             fill
             sizes={FEED_PHOTO_SIZES}
             preload={active}
@@ -117,20 +132,29 @@ export const DishSlide = memo(function DishSlide({
           <DietTags tags={dish.tags} />
           <p className="dish-desc dish-desc-feed">{description}</p>
           {hint ? <p className="tap-hint">{hint}</p> : null}
-          <span className={buttonClass(cta, "slide", "slide-cta")}>{t.addToOrder}</span>
+          <span className={buttonClass(cta, "slide", "slide-cta")}>
+            {t.addToOrder}
+          </span>
         </div>
       </button>
     </article>
   );
 });
 
-function hintFor(dish: Dish, sel: { pieces?: number; sauce?: string }, t: Copy): string | null {
+function hintFor(
+  dish: Dish,
+  sel: { pieces?: number; sauce?: string },
+  t: Copy,
+): string | null {
   const kind = dish.kind;
   if (kind.type === "roll") {
-    const n = kind.proteins[0] ? Object.keys(kind.proteins[0].prices).length : 0;
+    const n = kind.proteins[0]
+      ? Object.keys(kind.proteins[0].prices).length
+      : 0;
     const proteins = kind.proteins.length;
     if (proteins > 1) return t.proteinPieces;
-    if (n > 1) return t.piecesHint(Object.keys(kind.proteins[0].prices).join(" / "));
+    if (n > 1)
+      return t.piecesHint(Object.keys(kind.proteins[0].prices).join(" / "));
   }
   if (kind.type === "sauce-price") return t.sauceChanges;
   if (kind.type === "spicy-toggle") return t.spicyOrRegular;

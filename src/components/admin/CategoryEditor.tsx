@@ -35,8 +35,12 @@ export function CategoryEditor({
   useUnsaved(dirty);
   const validate = () =>
     categorySchema
-      .superRefine((c, ctx) => categoryLimitIssues(c, category).forEach((i) => ctx.addIssue(i)))
-      .safeParse(draft.id ? draft : { ...draft, id: uniqueId(draft.name, taken) });
+      .superRefine((c, ctx) =>
+        categoryLimitIssues(c, category).forEach((i) => ctx.addIssue(i)),
+      )
+      .safeParse(
+        draft.id ? draft : { ...draft, id: uniqueId(draft.name, taken) },
+      );
   const current = checked ? validate() : null;
   const errors =
     current && !current.success ? fieldErrors(current.error.issues) : {};

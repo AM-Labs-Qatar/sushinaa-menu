@@ -43,7 +43,11 @@ export async function POST(request: Request): Promise<Response> {
     const body = await Promise.race([request.arrayBuffer(), limit.promise]);
     const headers = new Headers(request.headers);
     headers.set("content-length", String(body.byteLength));
-    const buffered = new Request(request.url, { method: "POST", headers, body });
+    const buffered = new Request(request.url, {
+      method: "POST",
+      headers,
+      body,
+    });
     const upstream = Promise.resolve(
       forwardEnvelopeToVendor(buffered, body, upstreamAbort.signal),
     );

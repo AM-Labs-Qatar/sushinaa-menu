@@ -25,7 +25,10 @@ test("new or changed text over a limit is refused at its own field", () => {
     dishLimitIssues(long, burger).map((i) => [i.path.join("."), i.message]),
     [
       ["name", `Keep it to ${LIMITS.name.en} characters or fewer.`],
-      ["descriptionAr", `Keep it to ${LIMITS.description.ar} characters or fewer.`],
+      [
+        "descriptionAr",
+        `Keep it to ${LIMITS.description.ar} characters or fewer.`,
+      ],
     ],
   );
   const option = structuredClone(burger);
@@ -36,7 +39,10 @@ test("new or changed text over a limit is refused at its own field", () => {
     ["kind.extras.0.nameAr"],
   );
   // Exactly at the limit is fine; characters count as people see them.
-  assert.deepEqual(dishLimitIssues({ ...burger, name: "x".repeat(LIMITS.name.en) }), []);
+  assert.deepEqual(
+    dishLimitIssues({ ...burger, name: "x".repeat(LIMITS.name.en) }),
+    [],
+  );
   assert.equal(characters("🍣🍣"), 2);
 });
 test("text already saved over a limit stays valid until it changes", () => {

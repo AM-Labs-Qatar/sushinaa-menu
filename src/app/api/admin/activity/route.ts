@@ -18,14 +18,22 @@ const PAGE_SIZE = 50;
 export async function GET(request: Request) {
   const user = await currentStaff();
   if (!user)
-    return NextResponse.json({ error: "Sign in required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { error: "Sign in required" },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
   if (user.role !== "admin")
-    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
   const params = new URL(request.url).searchParams;
   const types = AREAS[params.get("area") ?? ""];
   const page = Math.min(1000, Math.max(1, Number(params.get("page")) || 1));
   await initDb();
-  const earliest = new Date(`${historyEarliestDate()}T00:00:00+03:00`).toISOString();
+  const earliest = new Date(
+    `${historyEarliestDate()}T00:00:00+03:00`,
+  ).toISOString();
   const filters = ["a.at >= ?"];
   const args: (string | number)[] = [earliest];
   if (types) {
@@ -54,7 +62,10 @@ export async function GET(request: Request) {
     ip: r.ip === null ? null : String(r.ip),
     userAgent: r.user_agent === null ? null : String(r.user_agent),
     orderNumber: r.order_number == null ? null : Number(r.order_number),
-    paymentReference: r.payment_reference == null || r.payment_reference === "" ? null : String(r.payment_reference),
+    paymentReference:
+      r.payment_reference == null || r.payment_reference === ""
+        ? null
+        : String(r.payment_reference),
   }));
   return NextResponse.json(
     { rows, page, more: result.rows.length > PAGE_SIZE },

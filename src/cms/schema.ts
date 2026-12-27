@@ -80,7 +80,9 @@ const extras = z
   .array(extra)
   .max(100)
   .refine(unique, "Extra IDs must be unique");
-const group = z.object({ ...named, multiple: z.boolean().optional(), options: choices }).strict();
+const group = z
+  .object({ ...named, multiple: z.boolean().optional(), options: choices })
+  .strict();
 const prices = z
   .record(z.string().regex(/^(4|6|8|12|24)$/), price)
   .refine((v) => Object.keys(v).length > 0, "Add a portion price");
@@ -93,9 +95,7 @@ const protein = z
     veg: z.boolean().optional(),
     seafood: z.boolean().optional(),
     prices,
-    saleQar: z
-      .record(z.string().regex(/^(4|6|8|12|24)$/), price)
-      .optional(),
+    saleQar: z.record(z.string().regex(/^(4|6|8|12|24)$/), price).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -134,10 +134,9 @@ const sauceEntry = priced(
 );
 const kindSchema = z
   .discriminatedUnion("type", [
-    priced(
-      { type: z.literal("simple"), priceQar: price, saleQar: sale },
-      [["priceQar", "saleQar"]],
-    ),
+    priced({ type: z.literal("simple"), priceQar: price, saleQar: sale }, [
+      ["priceQar", "saleQar"],
+    ]),
     priced(
       {
         type: z.literal("spicy-toggle"),
@@ -224,9 +223,7 @@ export type MenuChannel = (typeof MENU_CHANNELS)[number];
 const dishChannelsSchema = z
   .object({
     menu: z.object({ visible: z.boolean() }).strict(),
-    pickup: z
-      .object({ visible: z.boolean(), available: z.boolean() })
-      .strict(),
+    pickup: z.object({ visible: z.boolean(), available: z.boolean() }).strict(),
   })
   .strict();
 
@@ -241,8 +238,7 @@ export function defaultPosSku(dishId: string): string {
 // Legacy top-level flags are not a second master. Channels win when present;
 // otherwise both storefronts are seeded from those flags so a stored menu stays populated.
 function normalizeDishChannels(dish: Record<string, unknown>) {
-  const legacyVisible =
-    typeof dish.visible === "boolean" ? dish.visible : true;
+  const legacyVisible = typeof dish.visible === "boolean" ? dish.visible : true;
   const legacyAvailable =
     typeof dish.available === "boolean" ? dish.available : true;
   const raw = dish.channels;
@@ -283,14 +279,17 @@ function normalizeDishChannels(dish: Record<string, unknown>) {
 }
 
 function normalizeChoiceGroup(rawGroup: unknown, defaultMultiple: boolean) {
-  if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup)) return;
+  if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup))
+    return;
   const g = rawGroup as { multiple?: unknown; options?: unknown };
   if (g.multiple === undefined && defaultMultiple) g.multiple = true;
   if (g.multiple === true && Array.isArray(g.options)) {
     for (const rawOpt of g.options) {
-      if (!rawOpt || typeof rawOpt !== "object" || Array.isArray(rawOpt)) continue;
+      if (!rawOpt || typeof rawOpt !== "object" || Array.isArray(rawOpt))
+        continue;
       const opt = rawOpt as { id?: unknown; exclusive?: unknown };
-      if (opt.id === "none" && opt.exclusive === undefined) opt.exclusive = true;
+      if (opt.id === "none" && opt.exclusive === undefined)
+        opt.exclusive = true;
     }
   }
 }
@@ -527,7 +526,8 @@ export function normalizeStoredMenu(raw: unknown): unknown {
       const fields = block as Record<string, unknown>;
       for (const key of RETIRED_COPY_KEYS) delete fields[key];
       if (typeof fields.categoryHint !== "string")
-        fields.categoryHint = DEFAULT_CATEGORY_HINT[lang] ?? DEFAULT_CATEGORY_HINT.en;
+        fields.categoryHint =
+          DEFAULT_CATEGORY_HINT[lang] ?? DEFAULT_CATEGORY_HINT.en;
     }
   }
   if (

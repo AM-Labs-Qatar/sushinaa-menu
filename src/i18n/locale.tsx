@@ -2,7 +2,13 @@
 
 import { useMenu } from "@/cms/context";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { strings, type Copy } from "./copy";
 import type { Lang } from "./localize";
 
@@ -22,7 +28,13 @@ export function useSetSheetOpen() {
   return useContext(SetSheetOpenContext);
 }
 
-export function LocaleProvider({ initial, children }: { initial: Lang; children: ReactNode }) {
+export function LocaleProvider({
+  initial,
+  children,
+}: {
+  initial: Lang;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const { copy } = useMenu();
   const [lang, setLangState] = useState<Lang>(initial);
@@ -40,7 +52,9 @@ export function LocaleProvider({ initial, children }: { initial: Lang; children:
   return (
     <LocaleContext.Provider value={{ lang, t, setLang }}>
       <SetSheetOpenContext.Provider value={setSheetOpen}>
-        <SheetOpenContext.Provider value={sheetOpen}>{children}</SheetOpenContext.Provider>
+        <SheetOpenContext.Provider value={sheetOpen}>
+          {children}
+        </SheetOpenContext.Provider>
       </SetSheetOpenContext.Provider>
     </LocaleContext.Provider>
   );

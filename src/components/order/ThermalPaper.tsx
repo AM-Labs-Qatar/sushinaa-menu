@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode } from "react";
 
 // 80mm roll with a 72mm printable area. Reset the app's full-height document:
 // otherwise print drivers can append a viewport (or an A4 page) of blank paper.
@@ -73,21 +73,74 @@ export const thermalDocumentCss = `${standalonePageCss}\n${sheetCss}`;
 // Refit after fonts/images load, and again immediately before the print dialog.
 export const fitTicketScript = `function fitTicket(){var sheet=document.querySelector('.ticket-sheet');if(!sheet)return;var mm=Math.ceil(sheet.getBoundingClientRect().height*25.4/96)+2;var style=document.getElementById('ticket-page-size')||document.createElement('style');style.id='ticket-page-size';style.textContent='@page{size:80mm '+mm+'mm;margin:0}';document.head.appendChild(style);}function readyTicket(){Promise.all([document.fonts?document.fonts.ready:Promise.resolve()].concat(Array.from(document.images).map(function(img){return img.decode?img.decode().catch(function(){}):Promise.resolve();}))).then(fitTicket);}if(document.readyState==='complete')readyTicket();else window.addEventListener('load',readyTicket);window.addEventListener('beforeprint',fitTicket);`;
 
-export function ThermalPaper({ children, orderId, embedded = false }: { children: ReactNode; orderId?: string; embedded?: boolean }) {
+export function ThermalPaper({
+  children,
+  orderId,
+  embedded = false,
+}: {
+  children: ReactNode;
+  orderId?: string;
+  embedded?: boolean;
+}) {
   if (embedded) {
-    return <article className="ticket-sheet is-embedded" dir="ltr" data-order-id={orderId}><style>{sheetCss}</style>{children}</article>;
+    return (
+      <article
+        className="ticket-sheet is-embedded"
+        dir="ltr"
+        data-order-id={orderId}
+      >
+        <style>{sheetCss}</style>
+        {children}
+      </article>
+    );
   }
-  return <article className="ticket-sheet" dir="ltr" data-order-id={orderId}><style>{thermalDocumentCss}</style><script dangerouslySetInnerHTML={{ __html: fitTicketScript }} />{children}</article>;
+  return (
+    <article className="ticket-sheet" dir="ltr" data-order-id={orderId}>
+      <style>{thermalDocumentCss}</style>
+      <script dangerouslySetInnerHTML={{ __html: fitTicketScript }} />
+      {children}
+    </article>
+  );
 }
-export function ThermalBrand({ branchName, branchPhone, logo = '/brand/logo.svg' }: { branchName: string; branchPhone?: string; logo?: string }) {
-  return <header className="thermal-brand">
-    {/* Native img is intentional: the print frame waits for its decode before printing. */}
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img className="thermal-logo" src={logo} alt="Sushinaa" width="144" height="138" />
-    <h1>Sushinaa Restaurant</h1><p className="thermal-branch">{branchPhone ? `${branchName} - ${branchPhone}` : branchName}</p>
-  </header>;
+export function ThermalBrand({
+  branchName,
+  branchPhone,
+  logo = "/brand/logo.svg",
+}: {
+  branchName: string;
+  branchPhone?: string;
+  logo?: string;
+}) {
+  return (
+    <header className="thermal-brand">
+      {/* Native img is intentional: the print frame waits for its decode before printing. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        className="thermal-logo"
+        src={logo}
+        alt="Sushinaa"
+        width="144"
+        height="138"
+      />
+      <h1>Sushinaa Restaurant</h1>
+      <p className="thermal-branch">
+        {branchPhone ? `${branchName} - ${branchPhone}` : branchName}
+      </p>
+    </header>
+  );
 }
-export function ThermalWho({ number, numberAttr, customer, phone, car, brand, vehicle, fulfilment, note, channel = 'Website order' }: {
+export function ThermalWho({
+  number,
+  numberAttr,
+  customer,
+  phone,
+  car,
+  brand,
+  vehicle,
+  fulfilment,
+  note,
+  channel = "Website order",
+}: {
   number: string;
   numberAttr?: string;
   customer: string;
@@ -101,35 +154,107 @@ export function ThermalWho({ number, numberAttr, customer, phone, car, brand, ve
   channel?: string;
 }) {
   const who = Boolean(customer || phone);
-  return <section className="thermal-who">
-    <p className="ticket-number-label">Order number · <span lang="ar">رقم الطلب</span></p>
-    <p className="ticket-number" data-order-number={numberAttr}>{number}</p>
-    <div className="thermal-customer">
-      {who && <p className="thermal-who-row"><span>{customer}</span><span dir="ltr">{phone}</span></p>}
-      {(car || brand) && <p className="thermal-who-row thermal-car"><strong>Car Number:{car ? ` ${car}` : ''}</strong>{brand && <span>{brand}</span>}</p>}
-      {vehicle && <p className="thermal-car">{vehicle}</p>}
-      {note && <p className="thermal-note" dir="auto">{note}</p>}
-    </div>
-    <p className="thermal-source">{channel ? <span>{channel}</span> : null}<span>{fulfilment}</span></p>
-  </section>;
+  return (
+    <section className="thermal-who">
+      <p className="ticket-number-label">
+        Order number · <span lang="ar">رقم الطلب</span>
+      </p>
+      <p className="ticket-number" data-order-number={numberAttr}>
+        {number}
+      </p>
+      <div className="thermal-customer">
+        {who && (
+          <p className="thermal-who-row">
+            <span>{customer}</span>
+            <span dir="ltr">{phone}</span>
+          </p>
+        )}
+        {(car || brand) && (
+          <p className="thermal-who-row thermal-car">
+            <strong>Car Number:{car ? ` ${car}` : ""}</strong>
+            {brand && <span>{brand}</span>}
+          </p>
+        )}
+        {vehicle && <p className="thermal-car">{vehicle}</p>}
+        {note && (
+          <p className="thermal-note" dir="auto">
+            {note}
+          </p>
+        )}
+      </div>
+      <p className="thermal-source">
+        {channel ? <span>{channel}</span> : null}
+        <span>{fulfilment}</span>
+      </p>
+    </section>
+  );
 }
 export function ThermalColumns() {
-  return <div className="thermal-columns"><div><span lang="ar">الكمية</span>Qty</div><div><span lang="ar">الاسم</span>Name</div><div><span lang="ar">المجموع</span>Amount</div></div>;
+  return (
+    <div className="thermal-columns">
+      <div>
+        <span lang="ar">الكمية</span>Qty
+      </div>
+      <div>
+        <span lang="ar">الاسم</span>Name
+      </div>
+      <div>
+        <span lang="ar">المجموع</span>Amount
+      </div>
+    </div>
+  );
 }
 
 // Code 39 digit patterns; a barcode is an order reference, never customer contact.
-const bars: Record<string, string> = { '0':'nnnwwnwnn', '1':'wnnwnnnnw', '2':'nnwwnnnnw', '3':'wnwwnnnnn', '4':'nnnwwnnnw', '5':'wnnwwnnnn', '6':'nnwwwnnnn', '7':'nnnwnnwnw', '8':'wnnwnnwnn', '9':'nnwwnnwnn', '*':'nwnnwnwnn' };
+const bars: Record<string, string> = {
+  "0": "nnnwwnwnn",
+  "1": "wnnwnnnnw",
+  "2": "nnwwnnnnw",
+  "3": "wnwwnnnnn",
+  "4": "nnnwwnnnw",
+  "5": "wnnwwnnnn",
+  "6": "nnwwwnnnn",
+  "7": "nnnwnnwnw",
+  "8": "wnnwnnwnn",
+  "9": "nnwwnnwnn",
+  "*": "nwnnwnwnn",
+};
 export function OrderBarcode({ value }: { value: string }) {
   if (!/^\d+$/.test(value)) return null;
   let x = 10;
   const rects: ReactNode[] = [];
-  for (const [characterIndex, character] of Array.from(`*${value}*`).entries()) {
+  for (const [characterIndex, character] of Array.from(
+    `*${value}*`,
+  ).entries()) {
     Array.from(bars[character]).forEach((bar, index) => {
-      const width = bar === 'w' ? 2.5 : 1;
-      if (index % 2 === 0) rects.push(<rect key={`${characterIndex}-${index}`} x={x} y="0" width={width} height="40" />);
+      const width = bar === "w" ? 2.5 : 1;
+      if (index % 2 === 0)
+        rects.push(
+          <rect
+            key={`${characterIndex}-${index}`}
+            x={x}
+            y="0"
+            width={width}
+            height="40"
+          />,
+        );
       x += width;
     });
     x += 1;
   }
-  return <><svg className="thermal-barcode" role="img" aria-label={`Order reference ${value}`} viewBox={`0 0 ${x+10} 40`} preserveAspectRatio="none" fill="var(--color-black)">{rects}</svg><p className="thermal-reference">{value}</p></>;
+  return (
+    <>
+      <svg
+        className="thermal-barcode"
+        role="img"
+        aria-label={`Order reference ${value}`}
+        viewBox={`0 0 ${x + 10} 40`}
+        preserveAspectRatio="none"
+        fill="var(--color-black)"
+      >
+        {rects}
+      </svg>
+      <p className="thermal-reference">{value}</p>
+    </>
+  );
 }

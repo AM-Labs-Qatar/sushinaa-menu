@@ -1,16 +1,23 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { prepareTestDb } from './helpers/test-db';
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { prepareTestDb } from "./helpers/test-db";
 
-test('coupon preview quotes a code for the session and does not claim it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sn-coupon-preview-'));
+test("coupon preview quotes a code for the session and does not claim it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sn-coupon-preview-"));
   const dbUrl = `file:${dir}/coupons.db`;
   await prepareTestDb(dbUrl);
-  const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--import', 'tsx', '--eval', `
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--experimental-test-module-mocks",
+      "--import",
+      "tsx",
+      "--eval",
+      `
     const assert = (await import('node:assert/strict')).default;
     const { mock } = await import('node:test');
     delete process.env.CMS_PUBLIC_MENU_SOURCE_URL;
@@ -48,17 +55,20 @@ test('coupon preview quotes a code for the session and does not claim it', async
     assert.equal(denied.status, 401);
     assert.deepEqual(await denied.json(), { code: 'SESSION_REQUIRED' });
     db.close();
-  `], {
-    encoding: 'utf8',
-    timeout: 20000,
-    env: {
-      ...process.env,
-      CMS_DATABASE_URL: dbUrl,
-      CMS_DATABASE_AUTH_TOKEN: '',
-      VERCEL: '',
-      VERCEL_ENV: 'preview',
+  `,
+    ],
+    {
+      encoding: "utf8",
+      timeout: 20000,
+      env: {
+        ...process.env,
+        CMS_DATABASE_URL: dbUrl,
+        CMS_DATABASE_AUTH_TOKEN: "",
+        VERCEL: "",
+        VERCEL_ENV: "preview",
+      },
     },
-  });
+  );
   rmSync(dir, { recursive: true, force: true });
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });

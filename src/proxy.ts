@@ -31,7 +31,11 @@ function safeRelativePath(path: string): string {
   return collapsed.startsWith("/") ? collapsed : `/${collapsed}`;
 }
 
-function sameOriginUrl(path: string, search: string, request: NextRequest): URL {
+function sameOriginUrl(
+  path: string,
+  search: string,
+  request: NextRequest,
+): URL {
   const origin = request.nextUrl.origin;
   const dest = new URL(safeRelativePath(path) + search, origin);
   if (dest.origin !== origin) return new URL(`${origin}/`);
@@ -56,7 +60,10 @@ export function proxy(request: NextRequest) {
   if (host === ADMIN_HOST) {
     if (pathname === "/admin" || pathname.startsWith("/admin/")) {
       const stripped = pathname.slice("/admin".length) || "/";
-      return NextResponse.redirect(sameOriginUrl(stripped, search, request), 308);
+      return NextResponse.redirect(
+        sameOriginUrl(stripped, search, request),
+        308,
+      );
     }
     if (pathname === "/" || pathname === "/login") {
       const url = request.nextUrl.clone();
@@ -67,7 +74,10 @@ export function proxy(request: NextRequest) {
 
   const canonical = pageTrailingSlashTarget(pathname);
   if (canonical) {
-    return NextResponse.redirect(sameOriginUrl(canonical, search, request), 308);
+    return NextResponse.redirect(
+      sameOriginUrl(canonical, search, request),
+      308,
+    );
   }
 
   return NextResponse.next();

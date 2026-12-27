@@ -18,7 +18,8 @@ export async function GET() {
   return NextResponse.json({
     username: user.username,
     role: user.role,
-    branchId: user.branchScope.kind === "branch" ? user.branchScope.branchId : null,
+    branchId:
+      user.branchScope.kind === "branch" ? user.branchScope.branchId : null,
     allowedBranches: user.allowedBranches,
     needsBranch: needsBranchSelection(user),
   });
@@ -40,8 +41,15 @@ export async function POST(request: Request) {
         { status: 429, headers: { "Retry-After": String(wait) } },
       );
     const password = typeof body.password === "string" ? body.password : null;
-    const envOk = username !== null && password !== null && validCredentials(username, password);
-    const staffOk = !envOk && username !== null && password !== null && await staffPasswordMatches(username, password);
+    const envOk =
+      username !== null &&
+      password !== null &&
+      validCredentials(username, password);
+    const staffOk =
+      !envOk &&
+      username !== null &&
+      password !== null &&
+      (await staffPasswordMatches(username, password));
     if (!envOk && !staffOk) {
       await db.batch(
         [
@@ -58,9 +66,11 @@ export async function POST(request: Request) {
         { status: 401 },
       );
     }
-    const result = await login(auditContext(request, username), [
-      clearFailures(audit.ip, username),
-    ], username!);
+    const result = await login(
+      auditContext(request, username),
+      [clearFailures(audit.ip, username)],
+      username!,
+    );
     return NextResponse.json({ ok: true, ...result });
   } catch {
     return NextResponse.json({ error: "Unable to sign in" }, { status: 400 });

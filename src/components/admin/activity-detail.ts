@@ -52,7 +52,12 @@ const show = (v: unknown) => {
 };
 
 export function changes(row: ActivityRow) {
-  if (!row.diff || row.action === "media.upload" || "after" in row.diff || "before" in row.diff)
+  if (
+    !row.diff ||
+    row.action === "media.upload" ||
+    "after" in row.diff ||
+    "before" in row.diff
+  )
     return [];
   // Diff values are normally { from, to } objects, but some writers store
   // plain values too — e.g. an order.edited row written without a note had
@@ -65,10 +70,13 @@ export function changes(row: ActivityRow) {
 
 export function detailLine(row: ActivityRow) {
   const bits: string[] = [];
-  if (row.action !== "session.sign_in_failed" && row.actor) bits.push(row.actor);
-  if (row.orderNumber != null) bits.push(`#${formatOrderNumber(row.orderNumber)}`);
+  if (row.action !== "session.sign_in_failed" && row.actor)
+    bits.push(row.actor);
+  if (row.orderNumber != null)
+    bits.push(`#${formatOrderNumber(row.orderNumber)}`);
   if (row.paymentReference) bits.push(row.paymentReference);
-  for (const [key, change] of changes(row)) bits.push(`${field(key)}: ${show(change.from)}→${show(change.to)}`);
+  for (const [key, change] of changes(row))
+    bits.push(`${field(key)}: ${show(change.from)}→${show(change.to)}`);
   if (row.ip) bits.push(row.ip);
   return bits.join(" · ");
 }

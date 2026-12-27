@@ -21,7 +21,10 @@ export type { PaymentCorrectionInput } from "./contracts";
 function sameTenders(a: TenderLine[], b: TenderLine[]): boolean {
   return (
     a.length === b.length &&
-    a.every((line, i) => line.kind === b[i].kind && line.amountMinor === b[i].amountMinor)
+    a.every(
+      (line, i) =>
+        line.kind === b[i].kind && line.amountMinor === b[i].amountMinor,
+    )
   );
 }
 
@@ -52,7 +55,8 @@ export async function correctPaymentMethod(
     if (!current) throw new OrderError("NOT_FOUND", 404);
     const paidAt = typeof current.paid_at === "string" ? current.paid_at : null;
     const method = String(current.payment_method);
-    if (!paidAt || !isCounterPaymentMethod(method)) throw new OrderError("INVALID", 409);
+    if (!paidAt || !isCounterPaymentMethod(method))
+      throw new OrderError("INVALID", 409);
     const totalMinor = Number(current.total_minor);
     const tenders = validateTenders(input.tenders, totalMinor);
     const nextMethod = paymentMethodFromTenders(tenders);

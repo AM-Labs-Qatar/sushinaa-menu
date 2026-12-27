@@ -7,9 +7,13 @@ async function main() {
   try {
     if (databaseUrl.startsWith("file:")) {
       await migrate(databaseUrl, process.env.CMS_DATABASE_AUTH_TOKEN);
-      const row = (await db.execute("SELECT environment FROM env_marker WHERE id = 1")).rows[0];
+      const row = (
+        await db.execute("SELECT environment FROM env_marker WHERE id = 1")
+      ).rows[0];
       if (row && String(row.environment) !== "development") {
-        throw new Error(`Refusing to seed: env_marker is ${String(row.environment)}.`);
+        throw new Error(
+          `Refusing to seed: env_marker is ${String(row.environment)}.`,
+        );
       }
       if (!row) {
         await db.execute(

@@ -38,12 +38,15 @@ test("appEnv is strict on Vercel and local off Vercel", () => {
     process.env.APP_ENV = " dev ";
     assert.equal(appEnv(), "dev");
     process.env.APP_ENV = "PROD";
-    assert.throws(() => appEnv(), (error: unknown) => {
-      assert.ok(error instanceof Error);
-      assert.match(error.message, /APP_ENV must be prod, dev, or local/);
-      assert.equal(error.message.includes("PROD"), false);
-      return true;
-    });
+    assert.throws(
+      () => appEnv(),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /APP_ENV must be prod, dev, or local/);
+        assert.equal(error.message.includes("PROD"), false);
+        return true;
+      },
+    );
     assert.equal(appEnvOrNull(), null);
 
     process.env.VERCEL = "1";

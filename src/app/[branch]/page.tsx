@@ -40,8 +40,8 @@ export default async function BranchMenu({ params }: Props) {
   const { menu } = await getMenu();
   const published = publicMenu(menu, storefront.channel);
   const canOrder =
-    storefront.mode === "pickup"
-    && menuHasOrderingMode(menu.branches, branch.slug, "pickup");
+    storefront.mode === "pickup" &&
+    menuHasOrderingMode(menu.branches, branch.slug, "pickup");
   if (canOrder) {
     return (
       <MenuProvider menu={published}>
@@ -57,8 +57,9 @@ export default async function BranchMenu({ params }: Props) {
       <MenuProvider menu={published}>
         <MenuFeed
           branch={
-            configuredBranches(menu.branches).find((b) => b.slug === branch.slug)!
-              .name
+            configuredBranches(menu.branches).find(
+              (b) => b.slug === branch.slug,
+            )!.name
           }
         />
       </MenuProvider>

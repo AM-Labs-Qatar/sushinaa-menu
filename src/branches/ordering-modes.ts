@@ -38,7 +38,10 @@ export function hasOrderingMode(
 
 /** Resolve mode membership from the menu document by branch slug. */
 export function menuHasOrderingMode(
-  branches: readonly (Pick<BranchSettings, "slug" | "orderingModes"> | { slug: string; orderingModes?: unknown })[],
+  branches: readonly (
+    | Pick<BranchSettings, "slug" | "orderingModes">
+    | { slug: string; orderingModes?: unknown }
+  )[],
   branchId: string,
   mode: BranchOrderMode,
 ): boolean {

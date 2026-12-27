@@ -6,15 +6,20 @@ if (!databaseUrl.startsWith("file:")) process.exit(0);
 
 const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
-const file = path.resolve(databaseUrl.slice("file:".length).replace(/^\/\//, ""));
+const file = path.resolve(
+  databaseUrl.slice("file:".length).replace(/^\/\//, ""),
+);
 const db = new DatabaseSync(file);
 try {
   db.exec("PRAGMA foreign_keys = OFF");
   db.exec("PRAGMA busy_timeout = 5000");
-  const triggers = db.prepare(
-    "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%DELETE%'",
-  ).all();
-  for (const trigger of triggers) db.exec(`DROP TRIGGER IF EXISTS "${trigger.name}"`);
+  const triggers = db
+    .prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%DELETE%'",
+    )
+    .all();
+  for (const trigger of triggers)
+    db.exec(`DROP TRIGGER IF EXISTS "${trigger.name}"`);
   for (const table of [
     "shift_cash_movements",
     "cashier_shifts",
@@ -30,10 +35,22 @@ try {
     "coupon_redemptions",
     "coupons",
   ]) {
-    try { db.exec(`DELETE FROM ${table}`); } catch { /* Table is created on first use. */ }
+    try {
+      db.exec(`DELETE FROM ${table}`);
+    } catch {
+      /* Table is created on first use. */
+    }
   }
-  try { db.exec("DELETE FROM audit WHERE entity_type = 'order'"); } catch { /* Audit may be append-only. */ }
-  try { db.exec("DELETE FROM orders"); } catch { /* No orders table yet. */ }
+  try {
+    db.exec("DELETE FROM audit WHERE entity_type = 'order'");
+  } catch {
+    /* Audit may be append-only. */
+  }
+  try {
+    db.exec("DELETE FROM orders");
+  } catch {
+    /* No orders table yet. */
+  }
   for (const trigger of triggers) if (trigger.sql) db.exec(trigger.sql);
   db.exec("PRAGMA foreign_keys = ON");
 } finally {
