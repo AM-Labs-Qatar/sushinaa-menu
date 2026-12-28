@@ -76,3 +76,30 @@ test('pay-at-pickup hold is kitchen-visible on active Orders', () => {
     { section: 'orders', view: 'active', orderId: 'SU-pickup' },
   );
 });
+
+test('unpaid POS counter hold is kitchen-visible on active Orders', () => {
+  assert.deepEqual(
+    couponOrderOpen({
+      orderId: 'SU-counter',
+      status: 'preparing',
+      paymentMethod: 'counter',
+      paidAt: null,
+    }),
+    { section: 'orders', view: 'active', orderId: 'SU-counter' },
+  );
+});
+
+test('settled POS methods open Orders, not Payments', () => {
+  for (const paymentMethod of ['cash', 'card', 'split', 'sadad_app'] as const) {
+    assert.deepEqual(
+      couponOrderOpen({
+        orderId: `SU-${paymentMethod}`,
+        status: 'completed',
+        paymentMethod,
+        paidAt: '2026-11-06T12:00:00.000Z',
+      }),
+      { section: 'orders', view: 'history', orderId: `SU-${paymentMethod}` },
+      paymentMethod,
+    );
+  }
+});

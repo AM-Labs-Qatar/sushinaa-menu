@@ -19,8 +19,8 @@ export type CouponLinkedOrder = {
  */
 export function couponOrderOpen(link: CouponLinkedOrder | null): CouponOrderOpen | null {
   if (!link) return null;
-  const kitchenVisible = link.paymentMethod === 'pay_at_pickup' || link.paidAt != null;
-  if (!kitchenVisible) return { section: 'payments', orderId: link.orderId };
+  const unpaidOnlineHold = (link.paymentMethod === 'sadad' || link.paymentMethod === 'mock') && link.paidAt == null;
+  if (unpaidOnlineHold) return { section: 'payments', orderId: link.orderId };
   if ((terminalStatuses as readonly string[]).includes(link.status)) {
     return { section: 'orders', view: 'history', orderId: link.orderId };
   }

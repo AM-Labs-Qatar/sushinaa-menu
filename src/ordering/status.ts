@@ -1,14 +1,16 @@
 export const statuses = ['placed', 'paid', 'accepted', 'preparing', 'ready', 'completed', 'cancelled', 'refunded'] as const;
 export type OrderStatus = typeof statuses[number];
-export type PaymentMethod =
-  | 'pay_at_pickup'
-  | 'mock'
-  | 'sadad'
-  | 'sadad_app'
-  | 'counter'
-  | 'cash'
-  | 'card'
-  | 'split';
+export const paymentMethods = [
+  'pay_at_pickup',
+  'mock',
+  'sadad',
+  'sadad_app',
+  'counter',
+  'cash',
+  'card',
+  'split',
+] as const;
+export type PaymentMethod = typeof paymentMethods[number];
 const next: Record<OrderStatus, readonly OrderStatus[]> = {
   placed: ['accepted', 'cancelled'], paid: ['accepted', 'cancelled'],
   accepted: ['preparing', 'cancelled'],
