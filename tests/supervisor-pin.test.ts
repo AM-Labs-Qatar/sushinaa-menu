@@ -268,3 +268,27 @@ test('five failures lock the PIN for fifteen minutes; the window expiry clears i
     (error: { code: string }) => error.code === 'APPROVAL_INVALID',
   );
 });
+
+test('concurrent wrong supervisor PINs cannot bypass the 5-failure lock', async () => {
+  installStaffCookie(ADMIN_TOKEN);
+  assert.equal((await manageRoute.POST(post('http://localhost/api/admin/supervisor-pin', { branchId: 'west-bay', pin: '2468' }))).status, 200);
+  const ctx = { actor: 'supervisor-staff', ip: '10.0.0.77', userAgent: 'test' };
+  const attempts = await Promise.all(Array.from({ length: 8 }, () =>
+    approval.verifySupervisorPin({
+      branchId: 'west-bay', pin: '0000', action: 'discount', ctx, ip: ctx.ip,
+    }).then(
+      () => ({ ok: true as const, code: '' }),
+      (error: { code: string }) => ({ ok: false as const, code: error.code }),
+    ),
+  ));
+  const invalid = attempts.filter((row) => row.code === 'PIN_INVALID');
+  const locked = attempts.filter((row) => row.code === 'PIN_LOCKED');
+  assert.equal(invalid.length, 5, JSON.stringify(attempts));
+  assert.equal(locked.length, 3, JSON.stringify(attempts));
+  await assert.rejects(
+    approval.verifySupervisorPin({
+      branchId: 'west-bay', pin: '2468', action: 'discount', ctx, ip: ctx.ip,
+    }),
+    (error: { code: string }) => error.code === 'PIN_LOCKED',
+  );
+});

@@ -352,3 +352,33 @@ test('the cashier PIN locks one account after 5 wrong tries in 15 minutes, even 
   assert.equal((await attempt('cashier-staff', '1357')).status, 200, 'another account on the same device is not locked');
   assert.equal((await staffFromToken(ADMIN_TOKEN))?.cashier, 'cashier-staff');
 });
+
+test('concurrent wrong cashier PINs cannot bypass the 5-failure lock', async () => {
+  installStaffCookie(ADMIN_TOKEN);
+  const set = await pinRoute.POST(
+    post('http://localhost/api/admin/staff/US-cashier-two/pin', { pin: '2468' }),
+    { params: Promise.resolve({ id: 'US-cashier-two' }) },
+  );
+  assert.equal(set.status, 200, JSON.stringify(await set.json()));
+  await db.execute({ sql: 'DELETE FROM login_attempts WHERE key=?', args: ['cashier-pin:cashier-two'] });
+
+  const attempts = await Promise.all(Array.from({ length: 8 }, async () => {
+    installStaffCookie(ADMIN_TOKEN);
+    const response = await switchRoute.POST(post('http://localhost/api/admin/cashier-switch', { username: 'cashier-two', pin: '0000' }));
+    return { status: response.status, code: (await response.json() as { code?: string }).code };
+  }));
+  const refused = attempts.filter((row) => row.status === 403);
+  const locked = attempts.filter((row) => row.status === 429 && row.code === 'PIN_LOCKED');
+  assert.equal(refused.length, 5, JSON.stringify(attempts));
+  assert.equal(locked.length, 3, JSON.stringify(attempts));
+  const failures = Number((await db.execute({
+    sql: 'SELECT failures FROM login_attempts WHERE key=?',
+    args: ['cashier-pin:cashier-two'],
+  })).rows[0]?.failures ?? 0);
+  assert.equal(failures, 5);
+
+  installStaffCookie(ADMIN_TOKEN);
+  const right = await switchRoute.POST(post('http://localhost/api/admin/cashier-switch', { username: 'cashier-two', pin: '2468' }));
+  assert.equal(right.status, 429);
+  assert.equal((await right.json() as { code?: string }).code, 'PIN_LOCKED');
+});
