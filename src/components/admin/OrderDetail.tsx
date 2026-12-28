@@ -27,6 +27,7 @@ import type { SettlementPrintMode } from '@/ordering/printing';
 import { printKitchenCopies, printSettlementReceipt } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
+import { fetchAdminOrderDetail } from './admin-order-detail';
 import { cancellationReasons, voidNeedsRefundAttestation, voidReasonCodes, type OrderDetailData } from '@/ordering/contracts';
 import type { Role } from '@/cms/permissions';
 import type { MenuData } from '@/cms/schema';
@@ -353,24 +354,24 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
   const collectSplit = useSplitTenderDraft(data?.totalMinor ?? null, tenderMode === 'split', text);
   const correctSplit = useSplitTenderDraft(data?.totalMinor ?? null, correctMode === 'split', text);
   async function load() {
-    const response = await fetch(`/api/admin/orders/${id}`, { cache: 'no-store', ...(approvalToken ? { headers: { 'x-supervisor-approval': approvalToken } } : {}) });
+    const response = await fetchAdminOrderDetail(id, approvalToken);
     const body = await response.json();
     if (!response.ok) throw new Error('LOAD_FAILED');
     setData(body);
   }
   useEffect(() => { let live = true;
-    fetch(`/api/admin/orders/${id}`, { cache: 'no-store', ...(approvalToken ? { headers: { 'x-supervisor-approval': approvalToken } } : {}) }).then(async r => { const b = await r.json(); if (!r.ok) throw new Error(b.code); if (live) setData(b); }).catch(() => live && setError('LOAD_FAILED'));
+    fetchAdminOrderDetail(id, approvalToken).then(async r => { const b = await r.json(); if (!r.ok) throw new Error(b.code); if (live) setData(b); }).catch(() => live && setError('LOAD_FAILED'));
     return () => { live = false; };
   }, [id, lang, approvalToken]);
   useEffect(()=>{
     if(!refreshKey)return;let live=true;
-    fetch(`/api/admin/orders/${id}`,{cache:'no-store'}).then(async response=>{
+    fetchAdminOrderDetail(id, approvalToken).then(async response=>{
       if(!response.ok)throw Error('LOAD_FAILED');const latest=await response.json() as OrderDetailData;
       if(!live)return;
       if(closeLiveDetailOnRefresh(latest.status,closeOnTerminal,holdCloseForPrintFailure.current)){onBack();return;}
       setData(latest);
     }).catch(()=>{if(live)setError('LOAD_FAILED');});return()=>{live=false;};
-  },[id,refreshKey]);
+  },[id,refreshKey,approvalToken]);
   useEffect(() => {
     if (data?.status !== 'accepted') return;
     let stop = false;
