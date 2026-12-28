@@ -35,7 +35,6 @@ const PAYMENT_METHODS = ['pay_at_pickup', 'mock', 'sadad'] as const;
 export const HOLD_TTL_MS = 2 * 60 * 60 * 1000;
 
 const COLUMNS = 'id, code, kind, value, expires_at, status, held_order_id, held_at, redeemed_order_id, redeemed_at, disabled_at, created_at, updated_at, usage_mode, max_uses, uses_count, one_per_customer, min_order_minor, max_discount_minor, branch_ids_json, channels, starts_at, paused_at';
-export { redeemHeld, releaseHeld, canCouponTransition } from './lifecycle';
 
 type Queryable = {
   execute(statement: SqlStatement): Promise<{ rows: DbRow[]; rowsAffected: number }>;

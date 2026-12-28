@@ -52,7 +52,8 @@ export function voidOrderStatements(
 }
 
 /**
- * Void an invoice with a reason. Admin only. The order stays in the
+ * Void an invoice with a reason. Admins can void any eligible order; other
+ * staff can void only a completed order, with supervisor approval. The order stays in the
  * database with void metadata, is hidden from lists, sales and exports by
  * default, and is visible in the admin voided view and the audit log.
  * Sadad-paid orders must have the money handled first: a Sadad payment

@@ -17,10 +17,6 @@ import {
   ledgerCsv, sharePercent, sortMenuPerformance, splitPaidTenders,
 } from './operations-expand-helpers';
 
-export {
-  filterMenuPerformance, ledgerCsv, sharePercent, sortMenuPerformance, splitPaidTenders,
-} from './operations-expand-helpers';
-
 const DAY = 86400000;
 const n = (row: DbRow | undefined, key: string) => Number(row?.[key] ?? 0);
 const minutes = (row: DbRow | undefined, key: string) => row?.[key] == null ? null : Math.round(Number(row[key]) * 10) / 10;
