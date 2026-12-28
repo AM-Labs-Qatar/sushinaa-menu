@@ -3,6 +3,7 @@
 import { useLocale } from "@/i18n/locale";
 import { formatQar as money } from "@/lib/money";
 import { useMenu } from "@/cms/context";
+import type { Lang } from "@/i18n/localize";
 import type { ShownPrice } from "@/ordering/price";
 
 const WAS = { en: "Was", ar: "قبل" } as const;
@@ -49,7 +50,7 @@ export function PriceShown({
 /** Spoken price for aria-label. Charge first; was-clause after when on sale. */
 export function priceSpoken(
   price: ShownPrice,
-  lang: "en" | "ar",
+  lang: Lang,
   format: (n: number) => string,
   from?: string,
 ) {

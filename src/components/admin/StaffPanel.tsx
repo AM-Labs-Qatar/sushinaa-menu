@@ -2,12 +2,14 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { configuredBranches, type BranchId } from '@/branches/branches';
 import type { MenuData } from '@/cms/schema';
+import type { Role } from '@/cms/permissions';
+import type { StaffListRow } from '@/cms/staff';
 import { useLocale } from '@/i18n/locale';
 import { useModal } from './Fields';
 import { useNotify } from './Notices';
 
-type StaffRow = { id: string; username: string; role: string; branchId: string | null; branchIds?: string[]; disabled: boolean };
-type StaffRole = 'admin' | 'branch_staff';
+type StaffRow = StaffListRow;
+type StaffRole = Role;
 
 function rowBranches(row: StaffRow): string[] {
   if (row.branchIds?.length) return row.branchIds;

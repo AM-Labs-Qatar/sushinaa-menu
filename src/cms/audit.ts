@@ -1,5 +1,6 @@
 import type { SqlStatement } from "./sql";
 import type { MenuData } from "./schema";
+import type { Lang } from "@/i18n/localize";
 
 export type AuditContext = { actor: string | null; ip: string | null; userAgent: string | null };
 export type AuditEntry = {
@@ -99,7 +100,7 @@ export function menuChanges(before: MenuData, after: MenuData): AuditEntry[] {
     ...entityChanges("filter", before.filters, after.filters),
     ...entityChanges("branch", before.branches.map(b=>({...b,id:b.slug})), after.branches.map(b=>({...b,id:b.slug}))),
   ];
-  const prefixed = (lang: "en" | "ar") => Object.fromEntries(
+  const prefixed = (lang: Lang) => Object.fromEntries(
     Object.entries(fieldDiff(before.copy[lang], after.copy[lang])).map(([k, v]) => [`${lang}.${k}`, v]),
   );
   const sections: [string, Diff][] = [

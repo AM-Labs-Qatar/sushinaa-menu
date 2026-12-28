@@ -4,9 +4,10 @@ import { configuredBranches, type BranchId } from '@/branches/branches';
 import { useMenu } from '@/cms/context';
 import type { Role } from '@/cms/permissions';
 import { useLocale } from '@/i18n/locale';
+import type { Lang } from '@/i18n/localize';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
-import { denominationTotalMinor, exceedsVarianceAlert, parseShiftMoneyMinor } from '@/ordering/shift-math';
+import { denominationTotalMinor, exceedsVarianceAlert, parseShiftMoneyMinor, type ShiftCashMovementKind } from '@/ordering/shift-math';
 import { formatOrderNumber } from '@/ordering/order-number';
 import { staffLabels, staffStatus, statuses, type OrderStatus } from '@/ordering/status';
 import type { ShiftCashMovementLine } from '@/ordering/shift-math';
@@ -29,7 +30,7 @@ type ShiftApiResponse = ShiftState & {
   dayHistory?: BusinessDayClose[];
 };
 
-function orderStatusLabel(status: string, lang: 'en' | 'ar'): string {
+function orderStatusLabel(status: string, lang: Lang): string {
   if ((statuses as readonly string[]).includes(status)) {
     return staffLabels[staffStatus(status as OrderStatus)][lang];
   }
@@ -116,7 +117,7 @@ function XReportStage({
   report: XReport;
   logo?: string;
   branches: Parameters<typeof configuredBranches>[0];
-  lang: 'en' | 'ar';
+  lang: Lang;
   closeLabel: string;
   onClose: () => void;
   onPrintError: () => void;
@@ -369,13 +370,13 @@ export function ShiftsPanel({
   const [selectedHistory, setSelectedHistory] = useState<ShiftRecord | null>(null);
   const [confirmCloseDay, setConfirmCloseDay] = useState(false);
   const [movements, setMovements] = useState<ShiftCashMovementLine[]>([]);
-  const [movementKind, setMovementKind] = useState<'pay_in' | 'pay_out' | 'safe_drop'>('pay_in');
+  const [movementKind, setMovementKind] = useState<ShiftCashMovementKind>('pay_in');
   const [movementAmount, setMovementAmount] = useState('');
   const [movementReason, setMovementReason] = useState('');
   const [voidingId, setVoidingId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [pendingApproval, setPendingApproval] = useState<
-    | { kind: 'record'; payload: { kind: 'pay_in' | 'pay_out' | 'safe_drop'; amountMinor: number; reason: string } }
+    | { kind: 'record'; payload: { kind: ShiftCashMovementKind; amountMinor: number; reason: string } }
     | { kind: 'void'; movementId: string; reason: string }
     | null
   >(null);
@@ -537,7 +538,7 @@ export function ShiftsPanel({
   }
 
   async function submitRecordMovement(
-    payload: { kind: 'pay_in' | 'pay_out' | 'safe_drop'; amountMinor: number; reason: string },
+    payload: { kind: ShiftCashMovementKind; amountMinor: number; reason: string },
     approvalToken?: string,
   ) {
     if (busy || !data?.openShift) return;

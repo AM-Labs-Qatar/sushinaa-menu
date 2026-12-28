@@ -68,6 +68,8 @@ export async function listStaff() {
   });
 }
 
+export type StaffListRow = Awaited<ReturnType<typeof listStaff>>[number];
+
 export async function createStaff(
   actor: StaffPrincipal,
   input: { username: string; password: string; role: Role; branchIds?: BranchId[]; branchId?: BranchId | null },

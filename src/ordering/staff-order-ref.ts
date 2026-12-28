@@ -1,10 +1,11 @@
+import type { Lang } from '@/i18n/localize';
 import { formatOrderNumber } from '@/ordering/order-number';
 
 export function staffOrderRef(
   orderNumber: number | null | undefined,
   paymentReference: string | null | undefined,
   fallbackId: string | null | undefined,
-  lang: 'en' | 'ar' = 'en',
+  lang: Lang = 'en',
 ) {
   const kitchen = orderNumber != null ? `#${formatOrderNumber(orderNumber)}` : null;
   const sadad = paymentReference

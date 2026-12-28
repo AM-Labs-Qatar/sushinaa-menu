@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, type Client } from "@libsql/client";
+import type { AppEnv } from "../src/lib/runtime-env";
 
 const MIGRATIONS = join(process.cwd(), "db/migrations");
 
@@ -14,7 +15,7 @@ const MIGRATION_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
 
 export class MigrateRefused extends Error {}
 
-function resolveMigrateAppEnv(url: string, rawAppEnv: string | undefined): "prod" | "dev" | "local" {
+function resolveMigrateAppEnv(url: string, rawAppEnv: string | undefined): AppEnv {
   const trimmed = rawAppEnv?.trim().toLowerCase() ?? "";
   if (!trimmed) {
     if (url.startsWith("file:")) return "local";

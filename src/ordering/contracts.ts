@@ -4,6 +4,7 @@ import { statuses, type OrderStatus, type PaymentMethod } from './status';
 import type { OrderSnapshot } from './checkout/quote';
 import { isCardLast4, TENDER_KINDS, type TenderLine } from './counter-tender';
 import { SUPERVISOR_PIN_ACTIONS } from './supervisor-actions';
+import type { OrderSurface } from './surface';
 export const orderId = z.string().regex(/^SU-[0-9a-f-]{36}$/);
 export const branchId = z.custom<BranchId>((v) => typeof v === 'string' && BRANCHES.some(b => b.slug === v));
 const date = z.iso.date();
@@ -139,7 +140,7 @@ export const voidCashMovementBody = z.object({
 export type OrderSummary = { id: string; orderNumber: number | null; branchId: BranchId; status: OrderStatus; paymentMethod: PaymentMethod;
   paidAt: string | null; totalMinor: number; currency: 'QAR'; createdAt: string; name: string; phone: string; plate: string;
   printCount: number; printedAt: string | null; arrivedAt: string | null; amendedAt?: string | null; updatedAt?: string; statusAt?:string; brandId?: string;
-  orderSurface?: 'pickup' | 'staff'; createdBy?: string | null;
+  orderSurface?: OrderSurface; createdBy?: string | null;
   voidedAt: string | null; voidReason: VoidReasonCode | string | null; voidNote: string | null;
   items?: {dishId:string;name:string;nameAr:string;quantity:number;selection?:OrderSnapshot['lines'][number]['selection']}[]; itemCount?:number; hasNotes?:boolean };
 export type OrderDetailData = OrderSummary & { customer: { name: string; phone: string; plate: string; colour: string; brand: string; car: string; instructions: string };

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Selection } from '@/catalog/types';
+import type { Lang } from '@/i18n/localize';
 import { cloneSelection } from '@/catalog/choice-group';
 import { selectionSchema } from './checkout/validation';
 import { applyOrderDiscount, type CouponOffer } from './coupons/discount';
@@ -250,7 +251,7 @@ export const editReasonLabels: Record<EditReason, { en: string; ar: string }> = 
   other: { en: 'Other', ar: 'أخرى' },
 };
 
-export function editReasonLabel(code: string, lang: 'en' | 'ar') {
+export function editReasonLabel(code: string, lang: Lang) {
   return editReasonLabels[code as EditReason]?.[lang] ?? code.replaceAll('_', ' ');
 }
 

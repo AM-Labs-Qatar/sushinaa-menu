@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import type { dishSchema, menuSchema } from "@/cms/schema";
+import type { CmsDish, menuSchema } from "@/cms/schema";
 
-export type Dish = z.infer<typeof dishSchema>;
+export type Dish = CmsDish;
 export type DishKind = Dish["kind"];
 export type Section = Dish["section"];
 export type Tag = Dish["tags"][number];

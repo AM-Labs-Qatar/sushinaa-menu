@@ -1,9 +1,7 @@
+import type { CheckoutLaunch } from '@/ordering/payment-gateway/types';
+
 /** Opaque hosted-gateway launch (Sadad form POST). No card fields. */
-export type HostedLaunch = {
-  action: string;
-  method: 'POST';
-  fields: Record<string, string>;
-};
+export type HostedLaunch = CheckoutLaunch;
 
 /**
  * Build a one-shot HTML form and submit it. Keeps PCI surface at zero and

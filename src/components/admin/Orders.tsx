@@ -5,7 +5,7 @@ import { useLocale } from '@/i18n/locale';
 import { configuredBranches } from '@/branches/branches';
 import { nationalPhone } from '@/ordering/checkout/validation';
 import { staffLabels,staffStatus,type StaffStatus } from '@/ordering/status';
-import type { OrderSummary } from '@/ordering/contracts';
+import type { OrderListResult } from '@/ordering/orders';
 import { OrderDetail } from './OrderDetail';
 import { StatusBadge } from './StatusBadge';
 import type { Role } from '@/cms/permissions';
@@ -24,7 +24,7 @@ import type { OrderIntent } from './Dashboard';
 import { HISTORY_DISPLAY_DAYS, historyEarliestDate, historyLatestDate, historyRangeAllowed } from '@/ordering/history-window';
 import { createLiveRefetchGate } from './live-refetch';
 
-type List={rows:OrderSummary[];more:boolean;newCount:number;arrivedCount?:number;amendedCount?:number;unprintedCount?:number;autoPrint?:OrderSummary[];amendedAutoPrint?:OrderSummary[];amendedPendingCount?:number;version?:string};
+type List=OrderListResult&{version?:string};
 const AUTO_PRINT=AUTO_PRINT_STORAGE_KEY;
 type Props={active:boolean;onUnread:(n:number)=>void;onPoll?:(body:List)=>void;role:Role;menu:MenuData;branch?:string;view?:'active'|'history'|'voided';intent?:OrderIntent&{key?:number};approvalToken?:string};
 export function Orders({active,onUnread,onPoll,role,menu,branch='',view='active',intent={},approvalToken}:Props){

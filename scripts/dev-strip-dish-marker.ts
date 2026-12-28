@@ -1,7 +1,8 @@
 import { assertDevDatabase, assertDevelopmentMarker } from "./dev-database";
 import { CONFIRMED_DISH_ID, CONFIRMED_NAME, CONFIRMED_NAME_AR, hasDevMarker } from "./dish-marker";
+import type { CmsDish } from "../src/cms/schema";
 
-type Dish = { id: string; name: string; nameAr: string };
+type Dish = Pick<CmsDish, "id" | "name" | "nameAr">;
 
 assertDevDatabase();
 
