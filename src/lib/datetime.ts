@@ -22,12 +22,6 @@ function qatarParts(at: Date | string | number) {
   };
 }
 
-/** Calendar day in Qatar: dd-mm-yyyy */
-export function formatQatarDate(at: Date | string | number) {
-  const { day, month, year } = qatarParts(at);
-  return `${day}-${month}-${year}`;
-}
-
 /** Date and time in Qatar: dd-mm-yyyy h:mm am/pm */
 export function formatQatarDateTime(at: Date | string | number) {
   const { day, month, year, hour, minute, dayPeriod } = qatarParts(at);
