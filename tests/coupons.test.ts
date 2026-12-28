@@ -336,3 +336,22 @@ test('releaseHeldCoupon leaves a paid order in place and disable of an available
   assert.equal((await coupons.listCoupons()).find((row) => row.id === open.id)?.status, 'disabled');
   await assert.rejects(coupons.releaseHeldCoupon('missing-coupon', NOW), (error) => codeOf(error) === 'NOT_FOUND');
 });
+
+test('listCoupons keeps POS payment methods on the linked order', async () => {
+  const methods = ['counter', 'cash', 'card', 'split', 'sadad_app'] as const;
+  for (const method of methods) {
+    const created = await coupons.createCoupon({
+      code: `POS${method.replace('_', '').toUpperCase()}`,
+      kind: 'amount',
+      value: 50,
+      expiresAt: LATER,
+    }, NOW);
+    const orderId = `order-pos-${method}`;
+    await coupons.claimCoupon(created.code, orderId, { ...ORDER, channel: 'pos' }, NOW);
+    await insertOrder(orderId, method, method === 'counter' ? { status: 'preparing' } : { status: 'completed', paidAt: AT });
+    if (method !== 'counter') await coupons.redeemCouponForOrder(orderId, NOW);
+    const listed = (await coupons.listCoupons()).find((row) => row.id === created.id);
+    assert.equal(listed?.orderPaymentMethod, method, method);
+    assert.equal(listed?.orderStatus, method === 'counter' ? 'preparing' : 'completed', method);
+  }
+});

@@ -21,7 +21,11 @@ export type { PaymentCorrectionInput } from "./contracts";
 function sameTenders(a: TenderLine[], b: TenderLine[]): boolean {
   return (
     a.length === b.length &&
-    a.every((line, i) => line.kind === b[i].kind && line.amountMinor === b[i].amountMinor)
+    a.every((line, i) =>
+      line.kind === b[i].kind
+      && line.amountMinor === b[i].amountMinor
+      && (line.cardLast4 ?? null) === (b[i].cardLast4 ?? null)
+    )
   );
 }
 

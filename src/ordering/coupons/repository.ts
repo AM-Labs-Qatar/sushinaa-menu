@@ -6,7 +6,7 @@ import { validateManualCode } from './code';
 import { couponOffer } from './discount';
 import { evaluateCoupon, rejectionError } from './evaluate';
 import { sadadTxnSql } from '@/ordering/ledger';
-import { statuses, type OrderStatus, type PaymentMethod } from '@/ordering/status';
+import { paymentMethods, statuses, type OrderStatus, type PaymentMethod } from '@/ordering/status';
 import {
   CouponError,
   isCouponChannels,
@@ -29,8 +29,6 @@ import {
   releaseHeld,
 } from './lifecycle';
 import { cancelOpenAttemptsStatement } from '@/ordering/payment-attempt';
-
-const PAYMENT_METHODS = ['pay_at_pickup', 'mock', 'sadad'] as const;
 
 export const HOLD_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -74,7 +72,7 @@ function nullableOrderStatus(row: DbRow, key: string): OrderStatus | null {
 function nullablePaymentMethod(row: DbRow, key: string): PaymentMethod | null {
   const value = nullableText(row, key);
   if (!value) return null;
-  return (PAYMENT_METHODS as readonly string[]).includes(value) ? value as PaymentMethod : null;
+  return (paymentMethods as readonly string[]).includes(value) ? value as PaymentMethod : null;
 }
 
 function branchIdsFrom(raw: string | null): string[] | null {

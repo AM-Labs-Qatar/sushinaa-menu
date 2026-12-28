@@ -3,6 +3,7 @@ import { db, initDb } from '@/cms/db';
 import type { DbTransaction } from '@/cms/sql';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { hashPassword, verifyPassword } from '@/cms/passwords';
+import { clearPinAttemptsStatement, reservePinAttempt } from '@/cms/pin-attempts';
 import { BRANCHES, type BranchId } from '@/branches/branches';
 import type { Role } from '@/cms/permissions';
 import { OrderError } from './errors';
@@ -20,8 +21,6 @@ import { SUPERVISOR_PIN_ACTIONS, type SupervisorPinAction } from './supervisor-a
  * per branch and address in login_attempts (same table and window as sign-in
  * failures, 5 per 15 minutes); a success clears the count.
  */
-const PIN_WINDOW_MS = 15 * 60 * 1000;
-const PIN_FAILURE_LIMIT = 5;
 const APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 /** Exactly 4 digits. */
@@ -31,14 +30,6 @@ export function isSupervisorPin(pin: string): boolean {
 
 function pinAttemptKey(branchId: string, ip: string | null): string {
   return `supervisor-pin:${branchId}:${createHash('sha256').update(ip ?? 'unknown').digest('hex')}`;
-}
-
-async function pinFailures(branchId: string, ip: string | null, now: number): Promise<number> {
-  const row = (await db.execute({
-    sql: 'SELECT failures FROM login_attempts WHERE key=? AND started>?',
-    args: [pinAttemptKey(branchId, ip), now - PIN_WINDOW_MS],
-  })).rows[0];
-  return row ? Number(row.failures) : 0;
 }
 
 export async function setSupervisorPin(branchId: string, pin: string, ctx: AuditContext): Promise<void> {
@@ -80,31 +71,24 @@ export async function verifySupervisorPin(input: {
   const branch = BRANCHES.find((item) => item.slug === input.branchId);
   if (!branch) throw new OrderError('INVALID', 400);
   if (!(SUPERVISOR_PIN_ACTIONS as readonly string[]).includes(input.action)) throw new OrderError('INVALID', 400);
-  if (await pinFailures(branch.slug, input.ip, now) >= PIN_FAILURE_LIMIT) throw new OrderError('PIN_LOCKED', 429);
   const stored = (await db.execute({
     sql: 'SELECT pin_hash FROM supervisor_pins WHERE branch_id=?',
     args: [branch.slug],
   })).rows[0];
   if (!stored) throw new OrderError('PIN_NOT_SET', 409);
+  const key = pinAttemptKey(branch.slug, input.ip);
+  await reservePinAttempt(key, now);
   if (!await verifyPassword(input.pin, String(stored.pin_hash))) {
-    const key = pinAttemptKey(branch.slug, input.ip);
-    await db.batch([
-      { sql: 'DELETE FROM login_attempts WHERE started<=?', args: [now - PIN_WINDOW_MS] },
-      {
-        sql: 'INSERT INTO login_attempts(key,failures,started) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET failures=failures+1',
-        args: [key, now],
-      },
-      auditInsert(input.ctx, {
-        action: 'supervisor.pin_failed', entityType: 'branch', entityId: branch.slug,
-        label: 'Supervisor PIN failed', diff: { action: input.action },
-      }),
-    ], 'write');
+    await db.execute(auditInsert(input.ctx, {
+      action: 'supervisor.pin_failed', entityType: 'branch', entityId: branch.slug,
+      label: 'Supervisor PIN failed', diff: { action: input.action },
+    }));
     throw new OrderError('PIN_INVALID', 401);
   }
   const token = randomBytes(24).toString('hex');
   const expiresAt = now + APPROVAL_TTL_MS;
   await db.batch([
-    { sql: 'DELETE FROM login_attempts WHERE key=?', args: [pinAttemptKey(branch.slug, input.ip)] },
+    clearPinAttemptsStatement(key),
     {
       sql: `INSERT INTO supervisor_approvals
         (id, token_hash, staff_username, action, order_id, branch_id, expires_at, used_at, created_at)

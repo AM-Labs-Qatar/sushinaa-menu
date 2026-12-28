@@ -1,12 +1,13 @@
 import type { SqlStatement } from "@/cms/sql";
 import { db } from "@/cms/db";
+import { withWriteTransaction } from "@/cms/transaction";
 import { auditInsert, type AuditContext } from "@/cms/audit";
 import type { Role } from "@/cms/permissions";
 import { OrderError } from "./http";
 import { initOrders } from "./checkout/repository";
 import type { VoidOrderInput, VoidReasonCode } from "./contracts";
 import { voidNeedsRefundAttestation, voidReasonCodes } from "./contracts";
-import { consumeSupervisorApproval } from "./supervisor-approval";
+import { assertSupervisorApprovalOn, markSupervisorApprovalUsedOn } from "./supervisor-approval";
 import { branchClause, type BranchScope } from "./scope";
 import { CMS_KITCHEN, NOT_VOIDED } from "./visibility";
 import { afterChange, throwStaleOrNotFound } from "./write";
@@ -92,18 +93,20 @@ export async function voidOrder(
   if (voidNeedsRefundAttestation({ paymentMethod: String(current.payment_method), paidAt, status: String(current.status) }) && !refundHandled) {
     throw new OrderError("REFUND_REQUIRED", 409);
   }
-  if (role !== "admin") {
-    await consumeSupervisorApproval({
-      token: approvalToken,
-      action: "void_completed",
-      orderId: id,
-      branchId: scope.kind === "branch" ? scope.branchId : "",
-      actor: approvalActor ?? ctx.actor ?? "",
-    });
-  }
-  const result = await db.batch(
-    voidOrderStatements(id, reason, note, refundHandled, ctx, branch.sql, branch.args),
-    "write",
-  );
-  if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(db, scope, id);
+  await withWriteTransaction(async (tx) => {
+    const approvalId = role !== "admin"
+      ? await assertSupervisorApprovalOn(tx, {
+        token: approvalToken,
+        action: "void_completed",
+        orderId: id,
+        branchId: scope.kind === "branch" ? scope.branchId : "",
+        actor: approvalActor ?? ctx.actor ?? "",
+      })
+      : null;
+    const result = await tx.batch(
+      voidOrderStatements(id, reason, note, refundHandled, ctx, branch.sql, branch.args),
+    );
+    if (result[0].rowsAffected !== 1) await throwStaleOrNotFound(tx, scope, id);
+    if (approvalId) await markSupervisorApprovalUsedOn(tx, approvalId, Date.now());
+  });
 }

@@ -136,19 +136,6 @@ export async function changeStaff(actor: StaffPrincipal, userId: string, input: 
     await deny(actor, ctx);
     throw new OrderError('CANNOT_DISABLE_SELF', 403);
   }
-  // Last active admin: disabling the only active admin would leave the CMS
-  // with nobody able to manage staff. Only an active admin being disabled
-  // counts; re-disabling an already disabled admin removes no one.
-  if (input.disabled === true && current.role === 'admin' && current.disabled_at == null) {
-    const others = (await db.execute({
-      sql: "SELECT COUNT(*) AS n FROM staff_users WHERE role='admin' AND disabled_at IS NULL AND id != ?",
-      args: [userId],
-    })).rows[0];
-    if (Number(others?.n ?? 0) === 0) {
-      await deny(actor, ctx);
-      throw new OrderError('LAST_ACTIVE_ADMIN', 403);
-    }
-  }
   const role = input.role ?? (current.role === 'admin' ? 'admin' : 'branch_staff');
   const currentBranches = await assignedBranches(userId);
   const branchTouched = input.branchIds !== undefined || input.branchId !== undefined || input.role !== undefined;
@@ -168,20 +155,42 @@ export async function changeStaff(actor: StaffPrincipal, userId: string, input: 
   if (input.password) diff.password = { from: 'set', to: 'reset' };
   if ((disabledAt == null) !== (current.disabled_at == null)) diff.disabled = { from: current.disabled_at != null, to: disabledAt != null };
   const now = new Date().toISOString();
-  await withWriteTransaction(async (tx) => {
-    const updated = await tx.execute({
-      sql: `UPDATE staff_users SET role=?, branch_id=?, password_hash=COALESCE(?, password_hash), disabled_at=?, auth_version=auth_version+1, updated_at=? WHERE id=?`,
-      args: [role, primary, passwordHash, disabledAt, now, userId],
-    });
-    if (updated.rowsAffected !== 1) throw new OrderError('NOT_FOUND', 404);
-    await tx.execute({ sql: 'DELETE FROM staff_user_branches WHERE user_id=?', args: [userId] });
-    for (const branchId of branchIds) {
-      await tx.execute({
-        sql: 'INSERT INTO staff_user_branches (user_id, branch_id) VALUES (?,?)',
-        args: [userId, branchId],
+  try {
+    await withWriteTransaction(async (tx) => {
+      // Last active admin: disabling or demoting the only active admin would
+      // leave the CMS with nobody able to manage staff. Count inside this
+      // write so concurrent disables cannot both observe a spare admin.
+      const live = (await tx.execute({
+        sql: 'SELECT role, disabled_at FROM staff_users WHERE id=?',
+        args: [userId],
+      })).rows[0];
+      if (!live) throw new OrderError('NOT_FOUND', 404);
+      const liveActiveAdmin = live.role === 'admin' && live.disabled_at == null;
+      const remainsActiveAdmin = role === 'admin' && disabledAt == null;
+      if (liveActiveAdmin && !remainsActiveAdmin) {
+        const others = (await tx.execute({
+          sql: "SELECT COUNT(*) AS n FROM staff_users WHERE role='admin' AND disabled_at IS NULL AND id != ?",
+          args: [userId],
+        })).rows[0];
+        if (Number(others?.n ?? 0) === 0) throw new OrderError('LAST_ACTIVE_ADMIN', 403);
+      }
+      const updated = await tx.execute({
+        sql: `UPDATE staff_users SET role=?, branch_id=?, password_hash=COALESCE(?, password_hash), disabled_at=?, auth_version=auth_version+1, updated_at=? WHERE id=?`,
+        args: [role, primary, passwordHash, disabledAt, now, userId],
       });
-    }
-    await tx.execute({ sql: 'DELETE FROM staff_sessions WHERE user_id=?', args: [userId] });
-    await tx.execute(auditInsert(ctx, { action: 'user.changed', entityType: 'user', entityId: userId, diff }));
-  });
+      if (updated.rowsAffected !== 1) throw new OrderError('NOT_FOUND', 404);
+      await tx.execute({ sql: 'DELETE FROM staff_user_branches WHERE user_id=?', args: [userId] });
+      for (const branchId of branchIds) {
+        await tx.execute({
+          sql: 'INSERT INTO staff_user_branches (user_id, branch_id) VALUES (?,?)',
+          args: [userId, branchId],
+        });
+      }
+      await tx.execute({ sql: 'DELETE FROM staff_sessions WHERE user_id=?', args: [userId] });
+      await tx.execute(auditInsert(ctx, { action: 'user.changed', entityType: 'user', entityId: userId, diff }));
+    });
+  } catch (error) {
+    if (error instanceof OrderError && error.code === 'LAST_ACTIVE_ADMIN') await deny(actor, ctx);
+    throw error;
+  }
 }

@@ -88,4 +88,40 @@ describe('staff disable guards', { concurrency: false }, () => {
     await staff.changeStaff(adminActor, created.id, { disabled: true }, ctx);
     assert.notEqual((await staffRow(created.id)).disabled_at, null);
   });
+
+  test('the last active admin cannot be demoted to branch staff', async () => {
+    const last = await makeAdmin(`demote-${uniq()}`);
+    const actives = (await db.execute({ sql: "SELECT id FROM staff_users WHERE role='admin' AND disabled_at IS NULL" })).rows;
+    for (const row of actives) {
+      if (String(row.id) !== last.id) await staff.changeStaff(adminActor, String(row.id), { disabled: true }, ctx);
+    }
+    await rejected(
+      staff.changeStaff(adminActor, last.id, { role: 'branch_staff', branchIds: ['down-town'] }, { ...ctx, actor: adminActor.username }),
+      'LAST_ACTIVE_ADMIN',
+    );
+    const row = await staffRow(last.id);
+    assert.equal(String(row.role), 'admin');
+    assert.equal(row.disabled_at, null);
+  });
+
+  test('concurrent disables cannot remove the last active admin', async () => {
+    const first = await makeAdmin(`race-a-${uniq()}`);
+    const second = await makeAdmin(`race-b-${uniq()}`);
+    const actives = (await db.execute({ sql: "SELECT id FROM staff_users WHERE role='admin' AND disabled_at IS NULL" })).rows;
+    for (const row of actives) {
+      const id = String(row.id);
+      if (id !== first.id && id !== second.id) await staff.changeStaff(adminActor, id, { disabled: true }, ctx);
+    }
+    const results = await Promise.allSettled([
+      staff.changeStaff(adminActor, first.id, { disabled: true }, ctx),
+      staff.changeStaff(adminActor, second.id, { disabled: true }, ctx),
+    ]);
+    const remaining = Number((await db.execute({
+      sql: "SELECT COUNT(*) AS n FROM staff_users WHERE role='admin' AND disabled_at IS NULL",
+    })).rows[0].n);
+    assert.equal(remaining, 1);
+    const rejectedLast = results.filter((result) => result.status === 'rejected');
+    assert.equal(rejectedLast.length, 1);
+    assert.equal(rejectedLast[0].status === 'rejected' && rejectedLast[0].reason instanceof Error ? rejectedLast[0].reason.message : '', 'LAST_ACTIVE_ADMIN');
+  });
 });
