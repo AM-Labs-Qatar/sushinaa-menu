@@ -312,3 +312,40 @@ test('void with Other and a note succeeds', async () => {
   })).rows;
   assert.deepEqual(JSON.parse(String(audit[0].diff)), { void: { reason: 'other', note: 'manager asked' } });
 });
+
+test('a stale staff void does not burn the supervisor approval token', async () => {
+  const approval = await import('../src/ordering/supervisor-approval');
+  await approval.setSupervisorPin('down-town', '1234', { actor: 'void-admin', ip: null, userAgent: null });
+  const placed = await place('VOID11');
+  await collectCash(placed.id);
+
+  async function issueToken() {
+    installStaffCookie(STAFF_TOKEN);
+    const issued = await approval.verifySupervisorPin({
+      branchId: 'down-town', pin: '1234', action: 'void_completed', orderId: placed.id,
+      ctx: { actor: 'void-staff', ip: '10.0.0.11', userAgent: 'test' }, ip: '10.0.0.11',
+    });
+    return issued.token;
+  }
+  const winnerToken = await issueToken();
+  const loserToken = await issueToken();
+
+  installStaffCookie(STAFF_TOKEN);
+  const [first, second] = await Promise.all([
+    voidIt(placed.id, { reason: 'duplicate', approvalToken: winnerToken }),
+    voidIt(placed.id, { reason: 'duplicate', approvalToken: loserToken }),
+  ]);
+  const statuses = [first.status, second.status].sort();
+  assert.deepEqual(statuses, [200, 409], `${first.status} ${second.status}`);
+  const failed = first.status === 409 ? first : second;
+  assert.equal((await failed.json() as { code: string }).code, 'STALE_STATUS');
+  const leftover = first.status === 409 ? winnerToken : loserToken;
+  const used = (await db.execute({
+    sql: 'SELECT used_at FROM supervisor_approvals WHERE token_hash=?',
+    args: [createHash('sha256').update(leftover).digest('hex')],
+  })).rows[0];
+  assert.equal(used.used_at, null);
+  await approval.consumeSupervisorApproval({
+    token: leftover, action: 'void_completed', orderId: placed.id, branchId: 'down-town', actor: 'void-staff',
+  });
+});
