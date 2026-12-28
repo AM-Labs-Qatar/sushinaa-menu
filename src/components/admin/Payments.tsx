@@ -5,47 +5,12 @@ import { BRANCHES } from '@/branches/branches';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { nationalPhone } from '@/ordering/checkout/validation';
 import { formatOrderNumber } from '@/ordering/order-number';
+import type { PaymentDetail, PaymentListResult } from '@/ordering/ledger';
 import { useModal } from './Fields';
 import { StatusBadge } from './StatusBadge';
 
-type PaymentRow = {
-  orderId: string;
-  orderNumber: number | null;
-  branchId: string;
-  status: string;
-  amountMinor: number;
-  currency: string;
-  provider: string;
-  reference: string | null;
-  recordedAt: string;
-  customerName: string;
-  customerPhone: string;
-  paymentAttention: string | null;
-};
-
-type List = { rows: PaymentRow[]; more: boolean; stuckSadadCount: number };
-type Detail = {
-  orderId: string;
-  orderNumber: number | null;
-  branchId: string;
-  status: string;
-  amountMinor: number;
-  currency: string;
-  provider: string;
-  reference: string | null;
-  recordedAt: string;
-  customerName: string;
-  customerPhone: string;
-  paymentAttention: string | null;
-  history: Array<{
-    kind: string;
-    status: string;
-    reference: string | null;
-    amountMinor: number | null;
-    at: string;
-    provider: string;
-  }>;
-};
+type List = PaymentListResult;
+type Detail = PaymentDetail;
 
 function money(minor: number) {
   return `${(minor / 100).toFixed(2)} QAR`;

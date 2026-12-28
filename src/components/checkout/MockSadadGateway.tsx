@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import type { Lang } from '@/i18n/localize';
 
 type Method = 'card' | 'debit' | 'sadad' | 'gpay';
 type Phase = 'choose' | 'processing' | 'confirmed';
 
 export function MockSadadGateway({ amount, lang, onBack, onComplete, onPay }: {
   amount: string;
-  lang: 'en' | 'ar';
+  lang: Lang;
   onBack: () => void;
   onComplete: () => void;
   onPay: () => Promise<void>;

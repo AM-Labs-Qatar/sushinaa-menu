@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useLocale } from "@/i18n/locale";
+import type { Lang } from "@/i18n/localize";
 import { formatQatarDateTime } from "@/lib/datetime";
 import { staffOrderRef } from "@/ordering/staff-order-ref";
 import { detailLine, field, type ActivityRow as Row } from "./activity-detail";
@@ -29,7 +30,7 @@ const SECTIONS: Record<string, string> = {
   fields: "Changed field names",
 };
 
-export function describe(row: Row, lang: "en" | "ar" = "en") {
+export function describe(row: Row, lang: Lang = "en") {
   const [, verb] = row.action.split(".");
   const name = `“${row.label ?? row.entityId}”`;
   const changed = row.diff ? Object.keys(row.diff).map(field).join(", ") : "";

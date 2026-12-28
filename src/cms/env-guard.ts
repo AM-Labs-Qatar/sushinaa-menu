@@ -2,8 +2,9 @@ import type { DbClient } from "./sql";
 import { databaseHost, isValidFingerprint, sadadKeyFingerprint } from "@/lib/deploy-env";
 import { resolveAppEnv, type AppEnv } from "@/lib/runtime-env";
 import { OrderError } from "@/ordering/errors";
+import type { PaymentProviderName } from "@/ordering/payment-gateway/resolve";
 
-export type EffectivePaymentProvider = "mock" | "pay_at_pickup" | "sadad";
+export type EffectivePaymentProvider = PaymentProviderName;
 export type SadadMode = "live" | "test";
 
 export type EnvMarkerRow = {

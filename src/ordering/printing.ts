@@ -30,7 +30,7 @@ const printableSql = statusInSql(printableStatuses);
 const activePrintableSql = statusInSql(activePrintableStatuses);
 
 export type PrintClaimMode = 'auto' | 'manual' | 'reprint' | 'amended';
-export type SettlementPrintMode = 'auto' | 'manual' | 'reprint';
+export type SettlementPrintMode = Exclude<PrintClaimMode, 'amended'>;
 
 export async function claimPrint(scope: BranchScope, id: string, mode: PrintClaimMode, now = new Date()) {
   await initOrders();

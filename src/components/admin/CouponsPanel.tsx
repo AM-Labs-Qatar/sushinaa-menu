@@ -7,13 +7,14 @@ import { couponOrderOpen, type CouponOrderOpen } from '@/ordering/coupons/linked
 import { formatMinor } from '@/lib/money';
 import { formatQatarDateTime, isoFromQatarDateTime, qatarDateTimeParts, qatarEndOfDay } from '@/lib/datetime';
 import { formatOrderNumber } from '@/ordering/order-number';
+import type { Branch } from '@/branches/branches';
 import { useLocale } from '@/i18n/locale';
 import { useModal } from './Fields';
 import { useNotify } from './Notices';
 import { StatusBadge } from './StatusBadge';
 
 type Text = (en: string, ar: string) => string;
-export type CouponBranch = { slug: string; name: string; nameAr: string };
+export type CouponBranch = Pick<Branch, 'slug' | 'name' | 'nameAr'>;
 
 const STATES: Record<CouponListState, [string, string]> = {
   active: ['Active', 'نشط'],

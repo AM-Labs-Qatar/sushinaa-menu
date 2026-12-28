@@ -6,6 +6,7 @@ import type { Role } from '@/cms/permissions';
 import type { Dish, Selection } from '@/catalog/types';
 import { cloneSelection } from '@/catalog/choice-group';
 import { useLocale } from '@/i18n/locale';
+import type { Lang } from '@/i18n/localize';
 import { useNotify } from './Notices';
 import { applyEdits, editableStatuses, editPreview, editReasonLabels, editReasons, orderTotals, type EditReason, type EditPreview, type OrderTotals, type ResolvedEdit, type WorkingLine } from '@/ordering/edits';
 import { couponFromSnapshot } from '@/ordering/coupons/discount';
@@ -186,7 +187,7 @@ export function OrderEditPanel({ id, data, role, menu, onSaved, onReprint }: {
   </div>;
 }
 
-function reasonLabels(lang: 'en' | 'ar'): Record<EditReason, string> {
+function reasonLabels(lang: Lang): Record<EditReason, string> {
   return Object.fromEntries(editReasons.map((reason) => [reason, editReasonLabels[reason][lang]])) as Record<EditReason, string>;
 }
 
@@ -276,7 +277,7 @@ function EditSheet({ kind, line, dish, dishes, categories, data, totals, busy, e
   error: string;
   reasons: Record<EditReason, string>;
   text: (en: string, ar: string) => string;
-  lang: 'en' | 'ar';
+  lang: Lang;
   money: (minor: number) => string;
   onClose: () => void;
   onApply: (body: Record<string, unknown>) => void;
@@ -416,7 +417,7 @@ function EditSheet({ kind, line, dish, dishes, categories, data, totals, busy, e
 }
 
 /** Live totals for a sheet or confirm. Every row describes the order after the change; "was" sits under the new total only when it moves. */
-function TotalsRows({ preview, text, money, lang }: { preview: EditPreview; text: (en: string, ar: string) => string; money: (minor: number) => string; lang: 'en' | 'ar' }) {
+function TotalsRows({ preview, text, money, lang }: { preview: EditPreview; text: (en: string, ar: string) => string; money: (minor: number) => string; lang: Lang }) {
   return <>
     <p><span>{text('Subtotal', 'المجموع الفرعي')}</span><span dir="ltr">{money(preview.subtotalMinor)}</span></p>
     <p><span>{text('Change', 'التغيير')}</span><span dir="ltr">{signedMinorAmount(preview.changeMinor)} {text('QAR', 'ر.ق')}</span></p>
@@ -434,7 +435,7 @@ function ConfirmEdit({ kind, line, data, totals, busy, error, reasons, text, lan
   error: string;
   reasons: Record<EditReason, string>;
   text: (en: string, ar: string) => string;
-  lang: 'en' | 'ar';
+  lang: Lang;
   money: (minor: number) => string;
   onCancel: () => void;
   onApply: (reason: EditReason, note: string) => void;

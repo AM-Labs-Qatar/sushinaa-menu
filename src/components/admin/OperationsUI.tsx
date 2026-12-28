@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createOrderPoller } from './order-poller';
+import type { Lang } from '@/i18n/localize';
 import type { OperationsData } from '@/ordering/operations-contracts';
 
 const paths={
@@ -48,6 +49,6 @@ export function useOperations(branch:string,period='7d',from='',to='',active=tru
   return {data:result?.key===key?result.data:null,failed,valid,refresh:reload};
 }
 export function useAdminClock(){const [now,setNow]=useState(0);useEffect(()=>{const first=setTimeout(()=>setNow(Date.now()),0);const timer=setInterval(()=>setNow(Date.now()),30000);return()=>{clearTimeout(first);clearInterval(timer);};},[]);return now;}
-export function ago(at:string|null|undefined,now:number,lang:'en'|'ar'){
+export function ago(at:string|null|undefined,now:number,lang:Lang){
   if(!at)return '—';const m=Math.max(0,Math.floor((now-Date.parse(at))/60000));const num=new Intl.NumberFormat(lang).format(m);return lang==='ar'?`${num} د`:`${num} min`;
 }

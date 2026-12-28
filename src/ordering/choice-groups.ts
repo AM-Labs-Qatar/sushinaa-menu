@@ -1,4 +1,5 @@
 import type { ChoiceValue, Dish, Selection } from "@/catalog/types";
+import type { Lang } from "@/i18n/localize";
 import {
   choiceGroupForKey,
   cloneSelection,
@@ -18,7 +19,7 @@ export type ChoiceGroup = {
 };
 
 /** Option groups for staff punch / order edits — one shape for every dish kind. */
-export function choiceGroups(dish: Dish, sel: Selection, lang: "en" | "ar"): ChoiceGroup[] {
+export function choiceGroups(dish: Dish, sel: Selection, lang: Lang): ChoiceGroup[] {
   const n = (en?: string, ar?: string) => (lang === "ar" ? ar || en || "" : en || "");
   const kind = dish.kind;
   const groups: ChoiceGroup[] = [];

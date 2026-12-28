@@ -21,6 +21,7 @@ import {
   readStaffPunchCart,
   rehydratePunchLines,
   writeStaffPunchCart,
+  type StoredPunchAttempt,
 } from '@/ordering/staff-punch-cart';
 import { isSimplePunchDish } from '@/ordering/staff-punch-simple';
 
@@ -46,7 +47,7 @@ type Props = {
 
 type PlacedCue = { orderNumber: number; plate: string };
 
-type PunchAttempt = { body: string; key: string };
+type PunchAttempt = StoredPunchAttempt;
 
 function newIdempotencyKey() {
   const bytes = new Uint8Array(16);

@@ -1,4 +1,5 @@
 import type { Metadata, MetadataRoute } from "next";
+import type { Lang } from "@/i18n/localize";
 
 export type PwaSurface = "menu" | "pickup" | "admin";
 
@@ -45,7 +46,7 @@ export const ADMIN_PWA_ICONS: NonNullable<Metadata["icons"]> = {
 
 export function buildPwaManifest(input: {
   surface: PwaSurface;
-  lang: "en" | "ar";
+  lang: Lang;
   brand: string;
   startUrl: string;
   scope: string;

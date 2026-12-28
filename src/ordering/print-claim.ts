@@ -64,7 +64,7 @@ export function claimStillLive(claimedAtMs: number, nowMs: number, claimMs: numb
   return Boolean(claimedAtMs) && nowMs - claimedAtMs < claimMs;
 }
 
-export type SettlementPrintPhase = 'unprinted' | 'claimed' | 'printed';
+export type SettlementPrintPhase = PrintPhase;
 
 export function settlementPhase(row: {
   settlement_printed_at?: unknown;

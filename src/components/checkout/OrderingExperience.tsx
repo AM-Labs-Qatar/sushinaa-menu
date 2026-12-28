@@ -16,6 +16,7 @@ import { formatOrderNumber } from '@/ordering/order-number';
 import type { CustomerReceiptDetails } from '@/ordering/contracts';
 import { selectionLabel } from '@/ordering/price';
 import { pickName } from '@/i18n/localize';
+import type { PaymentProviderName } from '@/ordering/payment-gateway/resolve';
 import type { PaymentStatus } from '@/ordering/payment-gateway/types';
 import { MockSadadGateway } from './MockSadadGateway';
 import { submitHostedCheckout } from './submit-hosted-checkout';
@@ -36,7 +37,7 @@ import { cartMatchesPlaced } from '@/ordering/checkout/cart-matches-placed';
 
 const emptyCustomer: Customer = { name: '', phone: '', plate: 'Q', brand: '', colour: '', car: '', instructions: '' };
 type Step = 'menu' | 'details' | 'review' | 'payment' | 'receipt';
-type PaymentMethodUi = 'mock' | 'pay_at_pickup' | 'sadad';
+type PaymentMethodUi = PaymentProviderName;
 type Receipt = { id: string; orderNumber?: number | null; paymentStatus: PaymentStatus; totalMinor: number; paymentMethod: PaymentMethodUi; status: string; arrivedAt?: string | null; updatedAt?: string | null; resumable?: boolean; details?: CustomerReceiptDetails; failedPaymentCount?: number };
 function resumeReceipt(order: { status: string; updatedAt?: string | null; resumable?: boolean }) {
   return typeof order.resumable === 'boolean' ? order.resumable : shouldResumeCustomerReceipt(order);
@@ -216,7 +217,7 @@ function Experience({
     const timer = window.setInterval(() => setNow(new Date()), 15000);
     void fetch('/api/orders').then(async r => {
       if (!r.ok) return;
-      const data = await r.json() as { paymentProvider?: 'mock' | 'pay_at_pickup' | 'sadad' };
+      const data = await r.json() as { paymentProvider?: PaymentProviderName };
       if (data.paymentProvider === 'pay_at_pickup' || data.paymentProvider === 'sadad' || data.paymentProvider === 'mock') {
         setPaymentProvider(data.paymentProvider);
         setPaymentMethod(data.paymentProvider);

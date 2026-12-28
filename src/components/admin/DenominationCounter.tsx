@@ -1,5 +1,6 @@
 'use client';
 
+import type { Lang } from '@/i18n/localize';
 import { formatMinor } from '@/lib/money';
 import {
   QAR_DENOMINATIONS,
@@ -45,7 +46,7 @@ export function DenominationCounter({
   totalInput: string;
   totalLabel: string;
   disabled: boolean;
-  lang: 'en' | 'ar';
+  lang: Lang;
   text: (en: string, ar: string) => string;
   onModeChange: (mode: CountMode) => void;
   onQuantitiesChange: (quantities: Record<string, string>) => void;

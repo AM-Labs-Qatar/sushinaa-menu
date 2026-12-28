@@ -1,6 +1,7 @@
 'use client';
 import Image from 'next/image';
 import { useLocale } from '@/i18n/locale';
+import type { Lang } from '@/i18n/localize';
 import { stageTimes } from '@/ordering/operations-time';
 import { carBrandName,findCarBrand } from '@/ordering/car-brands';
 import { CarBrandLogo } from '@/components/checkout/CarBrandPicker';
@@ -22,6 +23,7 @@ import { orderTotals, editReasonLabel, editReasons, percentOff, type EditReason 
 import { imageFor,selectionLabel } from '@/ordering/price';
 import type { Dish } from '@/catalog/types';
 import { printClaimError, printErrorCode } from '@/ordering/print-claim-error';
+import type { SettlementPrintMode } from '@/ordering/printing';
 import { printKitchenCopies, printSettlementReceipt } from './print-ticket';
 import { OrderEditPanel } from './OrderEditPanel';
 import { SupervisorPinPrompt } from './SupervisorPinPrompt';
@@ -33,7 +35,7 @@ function spacedPhone(phone: string) {
   const local = nationalPhone(phone);
   return local.length === 8 ? `${local.slice(0, 4)} ${local.slice(4)}` : local;
 }
-function lineChoices(line: OrderDetailData['currentLines'][number], menu: MenuData, lang: 'en' | 'ar', t: Parameters<typeof selectionLabel>[3]) {
+function lineChoices(line: OrderDetailData['currentLines'][number], menu: MenuData, lang: Lang, t: Parameters<typeof selectionLabel>[3]) {
   const stored = line as OrderDetailData['currentLines'][number] & Partial<Pick<Dish, 'kind' | 'freeDips' | 'extras'>>;
   const dish = stored.kind ? stored : menu.dishes.find((item) => item.id === line.dishId);
   if (!dish?.kind) return [];
@@ -170,7 +172,7 @@ function SplitPortionField({ totalMinor, firstKind, secondKind, onKindChange, va
   idPrefix: string;
   autoFocus?: boolean;
   text: (en: string, ar?: string) => string;
-  lang: 'en' | 'ar';
+  lang: Lang;
   firstLast4: string;
   secondLast4: string;
   onLast4Change: (portion: 0 | 1, value: string) => void;
@@ -260,7 +262,7 @@ function SplitPortionField({ totalMinor, firstKind, secondKind, onKindChange, va
   );
 }
 
-function cashReceivedHintFor(parse: CashReceivedParse | null, value: string, totalMinor: number, text: (en: string, ar?: string) => string, lang: 'en' | 'ar'): string {
+function cashReceivedHintFor(parse: CashReceivedParse | null, value: string, totalMinor: number, text: (en: string, ar?: string) => string, lang: Lang): string {
   if (!parse || parse.ok || !value.trim()) return '';
   if (parse.reason === 'invalid') return text('Enter a valid amount (up to 2 decimals).', 'أدخل مبلغاً صحيحاً (حتى منزلتين عشريتين).');
   return text(
@@ -279,7 +281,7 @@ function CashReceivedField({ label, idPrefix, value, onChange, busy, parse, hint
   parse: CashReceivedParse | null;
   hint: string;
   text: (en: string, ar?: string) => string;
-  lang: 'en' | 'ar';
+  lang: Lang;
   autoFocus?: boolean;
 }) {
   return (
@@ -398,7 +400,7 @@ export function OrderDetail({ id, onBack, onChange, role, menu, refreshKey=0, cl
     await load(); onChange();
   }
   async function sendSettlementPrint(
-    mode: 'auto' | 'manual' | 'reprint',
+    mode: SettlementPrintMode,
     extras?: { receivedMinor?: number; changeMinor?: number },
     opts?: { refresh?: boolean },
   ) {

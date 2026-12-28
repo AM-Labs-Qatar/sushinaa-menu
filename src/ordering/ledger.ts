@@ -222,3 +222,5 @@ export async function paymentDetail(orderId: string) {
     })),
   };
 }
+
+export type PaymentDetail = NonNullable<Awaited<ReturnType<typeof paymentDetail>>>;

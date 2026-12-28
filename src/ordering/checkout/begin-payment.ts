@@ -8,6 +8,7 @@ import { gateway } from '@/ordering/payment-gateway/resolve';
 import type { CheckoutIntent, CheckoutLaunch } from '@/ordering/payment-gateway/types';
 import { appendPaymentEvent, latestAttempt } from '@/ordering/ledger';
 import { callbackHost, paymentLog } from '@/ordering/payment-log';
+import type { Lang } from '@/i18n/localize';
 
 /**
  * Start hosted payment for a pickup order that is awaiting online pay.
@@ -16,7 +17,7 @@ import { callbackHost, paymentLog } from '@/ordering/payment-log';
 export async function beginHostedCheckout(
   orderId: string,
   session: string | null,
-  language: 'en' | 'ar' = 'en',
+  language: Lang = 'en',
   now = new Date(),
 ): Promise<CheckoutLaunch> {
   await assertRuntimeIdentity();

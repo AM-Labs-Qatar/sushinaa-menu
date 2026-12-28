@@ -251,6 +251,8 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   return { rows: summaries, more: rows.rows.length > query.limit, page, newCount: count, arrivedCount, amendedCount, unprintedCount: backlog, autoPrint, amendedAutoPrint, amendedPendingCount };
 }
 
+export type OrderListResult = Awaited<ReturnType<typeof listOrders>>;
+
 export async function detailOrder(scope: BranchScope, id: string): Promise<OrderDetailData> {
   await initOrders();
   const branch = branchClause(scope);
