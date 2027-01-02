@@ -8,7 +8,14 @@ import { db } from '@/cms/db';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { minorAmount } from '@/lib/money';
 import { receiptBranchPhone } from './ticket';
-import type { SalesReport } from './sales-report';
+import type { ReportPaymentKey, SalesReport } from './sales-report';
+
+const RECONCILIATION_LABEL: Record<ReportPaymentKey, string> = {
+  cash: 'Cash',
+  card: 'Card',
+  sadad: 'Sadad',
+  pay_at_pickup: 'Pay at pickup',
+};
 
 const PAGE = { width: 595.28, height: 841.89 };
 const MARGIN = 40;
@@ -46,26 +53,35 @@ function pair(draw: Draw, label: string, value: string) {
   draw.y -= 16;
 }
 
+async function asPdfImage(bytes: Uint8Array, type: string): Promise<{ bytes: Uint8Array; type: 'png' | 'jpg' } | null> {
+  if (type.includes('png')) return { bytes, type: 'png' };
+  if (type.includes('jpeg') || type.includes('jpg')) return { bytes, type: 'jpg' };
+  try {
+    const sharp = (await import('sharp')).default;
+    const png = await sharp(bytes).png().toBuffer();
+    return { bytes: png, type: 'png' };
+  } catch {
+    return null;
+  }
+}
+
 async function logoBytes(path: string | undefined): Promise<{ bytes: Uint8Array; type: 'png' | 'jpg' } | null> {
   if (!path) return null;
   try {
     if (path.startsWith('/api/media/')) {
       const row = (await db.execute({ sql: 'SELECT content, type FROM media WHERE id=?', args: [path.slice('/api/media/'.length)] })).rows[0];
       if (!row) return null;
-      const type = String(row.type);
       const bytes = row.content instanceof Uint8Array ? row.content : new Uint8Array(row.content as ArrayBuffer);
-      if (type.includes('png')) return { bytes, type: 'png' };
-      if (type.includes('jpeg') || type.includes('jpg')) return { bytes, type: 'jpg' };
-      return null;
+      return asPdfImage(bytes, String(row.type));
     }
-    if (path.endsWith('.png') || path.endsWith('.jpg') || path.endsWith('.jpeg')) {
-      const bytes = readFileSync(join(process.cwd(), 'public', path.replace(/^\//, '')));
-      return { bytes, type: path.endsWith('.png') ? 'png' : 'jpg' };
-    }
+    const bytes = readFileSync(join(process.cwd(), 'public', path.replace(/^\//, '')));
+    const lower = path.toLowerCase();
+    if (lower.endsWith('.png')) return { bytes, type: 'png' };
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return { bytes, type: 'jpg' };
+    return asPdfImage(bytes, lower.endsWith('.svg') ? 'image/svg+xml' : 'image');
   } catch {
     return null;
   }
-  return null;
 }
 
 export async function salesReportPdf(
@@ -163,7 +179,7 @@ export async function salesReportPdf(
   text(draw, 'Reconciliation', 12);
   for (const line of report.reconciliation.lines) {
     if (line.key === 'pay_at_pickup' && !report.totals.payments.some((item) => item.key === 'pay_at_pickup')) continue;
-    text(draw, `${line.key}: saved ${money(line.savedClosedMinor)} + open ${money(line.openShiftMinor)} + outside ${money(line.outsideShiftMinor)} + crossing ${money(line.crossingBoundaryMinor)} + after close ${money(line.afterCloseMinor)} = ${money(line.reportMinor)}`, 8);
+    text(draw, `${RECONCILIATION_LABEL[line.key]}: saved ${money(line.savedClosedMinor)} + open ${money(line.openShiftMinor)} + outside ${money(line.outsideShiftMinor)} + crossing ${money(line.crossingBoundaryMinor)} + after close ${money(line.afterCloseMinor)} = ${money(line.reportMinor)}`, 8);
   }
 
   draw.y -= 6;

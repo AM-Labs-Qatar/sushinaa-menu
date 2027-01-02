@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { inflateSync } from 'node:zlib';
 import { prepareTestDb } from './helpers/test-db';
 import { menuSchema } from '../src/cms/schema';
 import { csvNumber, salesReportCsv } from '../src/ordering/sales-report-csv';
@@ -71,6 +72,62 @@ after(() => {
 
 const url = 'http://localhost/api/admin/sales-report?period=month&month=2026-12';
 
+function pdfStreams(bytes: Uint8Array) {
+  const raw = Buffer.from(bytes);
+  const streams: Buffer[] = [];
+  const marker = Buffer.from('stream');
+  let from = 0;
+  while (from < raw.length) {
+    const start = raw.indexOf(marker, from);
+    if (start < 0) break;
+    let dataStart = start + marker.length;
+    if (raw[dataStart] === 0x0d) dataStart += 1;
+    if (raw[dataStart] === 0x0a) dataStart += 1;
+    const end = raw.indexOf(Buffer.from('endstream'), dataStart);
+    if (end < 0) break;
+    try {
+      streams.push(inflateSync(raw.subarray(dataStart, end)));
+    } catch {
+      streams.push(raw.subarray(dataStart, end));
+    }
+    from = end + 9;
+  }
+  return streams;
+}
+
+function pdfText(bytes: Uint8Array) {
+  const streams = pdfStreams(bytes);
+  let cmap = new Map<string, string>();
+  let latin = 0;
+  for (const stream of streams) {
+    const text = stream.toString('latin1');
+    const block = text.match(/beginbfchar([\s\S]*?)endbfchar/);
+    if (!block) continue;
+    const next = new Map<string, string>();
+    let score = 0;
+    for (const match of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+      const code = parseInt(match[2], 16);
+      next.set(match[1].toUpperCase(), String.fromCharCode(code));
+      if (code >= 0x20 && code <= 0x7e) score += 1;
+    }
+    if (score > latin) {
+      cmap = next;
+      latin = score;
+    }
+  }
+  const decoded: string[] = [];
+  for (const stream of streams) {
+    const text = stream.toString('latin1');
+    for (const match of text.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) {
+      const hex = match[1].toUpperCase();
+      let line = '';
+      for (let i = 0; i + 4 <= hex.length; i += 4) line += cmap.get(hex.slice(i, i + 4)) ?? '';
+      decoded.push(line);
+    }
+  }
+  return decoded.join('\n');
+}
+
 test('numeric CSV negatives stay numbers and formula text stays protected', () => {
   assert.equal(csvNumber(-480), '-480');
   assert.equal(csvCell('-4.80'), '"\'-4.80"');
@@ -134,4 +191,35 @@ test('invalid branch is rejected and CSV agrees with the shared report', async (
   const csv = salesReportCsv(report, menu, true);
   assert.match(csv, /Business day/);
   assert.equal(report.branchDays.length, report.days.length * report.branches.length);
+});
+
+test('PDF embeds the logo, report wording avoids SQL, and print HTML is an 80mm receipt', async () => {
+  setCookie(ADMIN_TOK);
+  const report = await getSalesReport({ scope: { kind: 'all' }, period: { kind: 'month', month: '2026-12' } }, new Date('2027-01-02T12:00:00+03:00'));
+  assert.equal(report.refunds.basis.includes('COALESCE'), false);
+  assert.equal(JSON.stringify(report).includes('COALESCE'), false);
+  assert.match(report.refunds.basis, /Full refunds counted on refund date/);
+
+  const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
+  assert.equal(pdf.status, 200);
+  const pdfBytes = new Uint8Array(await pdf.arrayBuffer());
+  const pdfRaw = Buffer.from(pdfBytes).toString('latin1');
+  assert.match(pdfRaw, /\/Subtype\s*\/Image/);
+  const text = pdfText(pdfBytes);
+  assert.equal(text.includes('COALESCE'), false);
+  assert.match(text, /Full refunds counted on refund date/);
+  assert.match(text, /Cash:/);
+  assert.match(text, /Card:/);
+  assert.match(text, /Sadad:/);
+  assert.equal(/\bcash:/.test(text), false);
+  assert.equal(/\bcard:/.test(text), false);
+  assert.equal(/\bsadad:/.test(text), false);
+
+  const printed = await printPage.GET(new Request('http://localhost/admin/sales-report?period=month&month=2026-12'));
+  const html = await printed.text();
+  assert.match(html, /@page \{ size: 80mm auto/);
+  assert.match(html, /\.thermal-row > :first-child \{[^}]*text-align: left/);
+  assert.match(html, /\.thermal-row > :last-child \{[^}]*text-align: right/);
+  assert.match(html, /font: 10\.5pt\/1\.3 Arial, Helvetica, sans-serif/);
+  assert.match(html, /class="thermal-row"/);
 });

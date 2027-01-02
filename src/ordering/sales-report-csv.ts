@@ -114,7 +114,7 @@ export function salesReportCsv(report: SalesReport, menu: MenuData, allBranches:
   for (const line of report.reconciliation.lines) {
     if (line.key === 'pay_at_pickup' && !includePickup) continue;
     lines.push(row([
-      line.key,
+      line.key === 'cash' ? 'Cash' : line.key === 'card' ? 'Card' : line.key === 'sadad' ? 'Sadad' : 'Pay at pickup',
       money(line.savedClosedMinor),
       money(line.openShiftMinor),
       money(line.outsideShiftMinor),

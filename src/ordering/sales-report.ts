@@ -759,7 +759,7 @@ export async function getSalesReport(
     refunds: {
       count: refundCount,
       amountMinor: refundMinor,
-      basis: 'Full refunds counted on COALESCE(refunded_at, updated_at).',
+      basis: 'Full refunds counted on refund date.',
     },
     unpaid: {
       count: Number(unpaidRows.rows[0]?.n ?? 0),
