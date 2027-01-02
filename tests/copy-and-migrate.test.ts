@@ -157,7 +157,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-migrate-"));
   try {
     const url = `file:${dir}/menu.db`;
-    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 37);
+    assert.equal(await migrate(url, undefined, { appEnv: "local" }), 38);
     assert.equal(await migrate(url, undefined, { appEnv: "local" }), 0);
 
     const db = createClient({ url });
@@ -187,8 +187,8 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
       assert.ok(names.includes(table), `missing table ${table}`);
     }
     const applied = await db.execute("SELECT id FROM schema_migrations ORDER BY id");
-    assert.equal(applied.rows.length, 37);
-    assert.equal(String(applied.rows[36]!.id), "0037");
+    assert.equal(applied.rows.length, 38);
+    assert.equal(String(applied.rows[37]!.id), "0038");
     const triggers = await db.execute(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'orders' ORDER BY name",
     );
@@ -227,7 +227,7 @@ test("migrations apply once on a file database, enforce marker against APP_ENV, 
   }
 });
 
-test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0037", async () => {
+test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 0024-0038", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sushinaa-baseline-"));
   try {
     const url = `file:${dir}/legacy-prod.db`;
@@ -261,8 +261,8 @@ test("baseline verifies 0001-0023 via PRAGMA, records them, and migrate runs 002
     await checkBefore.execute("INSERT INTO env_marker (id, environment) VALUES (1, 'production')");
     checkBefore.close();
 
-    // Now migrate runs 0024 through 0037
-    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 14);
+    // Now migrate runs 0024 through 0038
+    assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 15);
     assert.equal(await migrate(url, undefined, { appEnv: "prod" }), 0);
 
     const checkAfter = createClient({ url });
