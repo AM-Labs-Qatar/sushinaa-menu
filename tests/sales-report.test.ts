@@ -167,13 +167,10 @@ test('line discounts, complimentary items, replaced discounts, order discounts a
     args: ['e-21', id(21), 'compliment', 'L0', JSON.stringify({ kind: 'compliment', lineId: 'L0' }), 'goodwill', 4000, 0, at('2026-12-12T12:55:00+03:00')],
   });
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-12', to: '2026-12-12' } }, new Date('2026-12-13T12:00:00+03:00'));
+  assert.equal(result.totals.grossSalesMinor, 8000);
   assert.equal(result.totals.itemDiscountMinor, 4500);
-  assert.equal(result.totals.complimentaryMinor, 4000);
-  assert.equal(result.totals.complimentaryCount, 1);
-  assert.equal(result.totals.netSalesMinor, 3500);
   assert.equal(result.totals.orderDiscountMinor, 500);
   assert.equal(result.totals.couponMinor, 500);
-  assert.equal(result.totals.discountMinor, 1000);
   assert.equal(result.totals.finalSalesMinor, 2500);
   assert.equal(result.warnings.length, 0);
 });
@@ -190,7 +187,7 @@ test('voided lines are removed items, not discounts', async () => {
   });
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-13', to: '2026-12-13' } }, new Date('2026-12-14T12:00:00+03:00'));
   assert.equal(result.totals.itemDiscountMinor, 0);
-  assert.equal(result.totals.netSalesMinor, 4000);
+  assert.equal(result.totals.grossSalesMinor, 4000);
   assert.equal(result.totals.finalSalesMinor, 4000);
 });
 

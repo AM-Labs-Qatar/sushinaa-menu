@@ -9,6 +9,7 @@ import { formatQatarDateTime } from '@/lib/datetime';
 import { minorAmount } from '@/lib/money';
 import { receiptBranchPhone } from './ticket';
 import type { ReportPaymentKey, SalesReport } from './sales-report';
+import { salesReportSummary } from './sales-report-summary';
 
 const RECONCILIATION_LABEL: Record<ReportPaymentKey, string> = {
   cash: 'Cash',
@@ -132,15 +133,9 @@ export async function salesReportPdf(
   text(draw, report.period.convention, 9);
   draw.y -= 6;
 
-  pair(draw, 'A. Net sales', money(report.totals.netSalesMinor));
-  pair(draw, 'Item discounts', money(report.totals.itemDiscountMinor));
-  pair(draw, 'Complimentary items', money(report.totals.complimentaryMinor));
-  pair(draw, 'B. Tax', 'Not recorded');
-  pair(draw, 'C. Discount', money(report.totals.discountMinor));
-  pair(draw, 'D. Surcharge', 'Not recorded');
-  pair(draw, 'E. Round off', 'Not recorded');
-  pair(draw, 'F. Gratuity', 'Not recorded');
-  pair(draw, 'G. Final sales (QAR)', money(report.totals.finalSalesMinor));
+  for (const line of salesReportSummary(report.totals)) {
+    pair(draw, line.label, line.count != null ? String(line.count) : money(line.amountMinor ?? 0));
+  }
   draw.y -= 8;
 
   text(draw, 'Payment method', 12);
@@ -148,9 +143,6 @@ export async function salesReportPdf(
   for (const line of report.totals.payments) {
     pair(draw, line.label, `${line.count}    ${money(line.amountMinor)}`);
   }
-  pair(draw, 'Number of sales', String(report.totals.salesCount));
-  pair(draw, 'Complimentary orders', String(report.totals.complimentaryCount));
-  pair(draw, 'Average per sale', money(report.totals.averagePerSaleMinor));
   draw.y -= 6;
   text(draw, `Final sales ${money(report.totals.finalSalesMinor)} plus the difference between recorded payments and current order totals equals total recorded payments ${money(report.totals.recordedPaymentsMinor)}.`, 9);
   pair(draw, 'Payment bridge', money(report.totals.paymentBridgeMinor));
@@ -168,6 +160,7 @@ export async function salesReportPdf(
 
   if (options.allBranches) {
     draw.y -= 6;
+    ensure(draw, 18 + report.branches.length * 16);
     text(draw, 'Branch summary', 12);
     for (const row of report.branches) {
       const branch = branches.find((item) => item.slug === row.branchId);

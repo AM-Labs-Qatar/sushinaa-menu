@@ -41,13 +41,10 @@ export type ReportPaymentLine = {
 export type SalesReportDay = {
   date: string;
   salesCount: number;
-  complimentaryCount: number;
+  grossSalesMinor: number;
   itemDiscountMinor: number;
-  complimentaryMinor: number;
-  netSalesMinor: number;
   orderDiscountMinor: number;
   couponMinor: number;
-  discountMinor: number;
   finalSalesMinor: number;
   payments: ReportPaymentLine[];
   recordedPaymentsMinor: number;
@@ -69,17 +66,10 @@ export type SalesReportBranchDay = SalesReportDay & { branchId: BranchId };
 
 export type SalesReportTotals = {
   salesCount: number;
-  complimentaryCount: number;
+  grossSalesMinor: number;
   itemDiscountMinor: number;
-  complimentaryMinor: number;
-  netSalesMinor: number;
-  taxRecorded: false;
   orderDiscountMinor: number;
   couponMinor: number;
-  discountMinor: number;
-  surchargeRecorded: false;
-  roundOffRecorded: false;
-  gratuityRecorded: false;
   finalSalesMinor: number;
   averagePerSaleMinor: number;
   payments: ReportPaymentLine[];
@@ -306,12 +296,9 @@ function replayMoney(order: CountedOrder, edits: ResolvedEdit[]) {
   };
   const projection = applyEdits(linesFromSnapshot(snapshot.lines ?? []), edits);
   let fullPrice = 0;
-  let complimentaryMinor = 0;
   for (const line of projection.lines) {
     if (line.voided) continue;
-    const gross = line.unitMinor * line.quantity;
-    fullPrice += gross;
-    if (line.compliment) complimentaryMinor += gross;
+    fullPrice += line.unitMinor * line.quantity;
   }
   const itemDiscountMinor = projection.discounts
     .filter((line) => line.scope === 'line')
@@ -320,16 +307,12 @@ function replayMoney(order: CountedOrder, edits: ResolvedEdit[]) {
     .filter((line) => line.scope === 'order')
     .reduce((sum, line) => sum + line.amountMinor, 0);
   const couponMinor = Number.isSafeInteger(snapshot.coupon?.discountMinor) ? Number(snapshot.coupon?.discountMinor) : 0;
-  const netSalesMinor = fullPrice - itemDiscountMinor;
-  const discountMinor = orderDiscountMinor + couponMinor;
-  const replayedTotalMinor = netSalesMinor - discountMinor;
+  const replayedTotalMinor = fullPrice - itemDiscountMinor - orderDiscountMinor - couponMinor;
   return {
+    grossSalesMinor: fullPrice,
     itemDiscountMinor,
-    complimentaryMinor,
-    netSalesMinor,
     orderDiscountMinor,
     couponMinor,
-    discountMinor,
     replayedTotalMinor,
   };
 }
@@ -432,13 +415,10 @@ function emptyDay(date: string, includePickup: boolean): SalesReportDay {
   return {
     date,
     salesCount: 0,
-    complimentaryCount: 0,
+    grossSalesMinor: 0,
     itemDiscountMinor: 0,
-    complimentaryMinor: 0,
-    netSalesMinor: 0,
     orderDiscountMinor: 0,
     couponMinor: 0,
-    discountMinor: 0,
     finalSalesMinor: 0,
     payments: paymentLines(emptyBag(), includePickup),
     recordedPaymentsMinor: 0,
@@ -477,13 +457,10 @@ export async function getSalesReport(
   const warnings: SalesReportWarning[] = [];
   const unexplainedBridge: SalesReportBridgeGap[] = [];
   let salesCount = 0;
-  let complimentaryCount = 0;
+  let grossSalesMinor = 0;
   let itemDiscountMinor = 0;
-  let complimentaryMinor = 0;
-  let netSalesMinor = 0;
   let orderDiscountMinor = 0;
   let couponMinor = 0;
-  let discountMinor = 0;
   let finalSalesMinor = 0;
 
   const facts: ShiftOrderFact[] = loaded.orders.map((order) => ({
@@ -521,23 +498,15 @@ export async function getSalesReport(
 
     salesCount += 1;
     day.salesCount += 1;
-    if (stored === 0) {
-      complimentaryCount += 1;
-      day.complimentaryCount += 1;
-    }
+    grossSalesMinor += money.grossSalesMinor;
     itemDiscountMinor += money.itemDiscountMinor;
-    complimentaryMinor += money.complimentaryMinor;
-    netSalesMinor += money.netSalesMinor;
     orderDiscountMinor += money.orderDiscountMinor;
     couponMinor += money.couponMinor;
-    discountMinor += money.discountMinor;
     finalSalesMinor += stored;
+    day.grossSalesMinor += money.grossSalesMinor;
     day.itemDiscountMinor += money.itemDiscountMinor;
-    day.complimentaryMinor += money.complimentaryMinor;
-    day.netSalesMinor += money.netSalesMinor;
     day.orderDiscountMinor += money.orderDiscountMinor;
     day.couponMinor += money.couponMinor;
-    day.discountMinor += money.discountMinor;
     day.finalSalesMinor += stored;
 
     const branch = branchBags.get(order.branchId) ?? { salesCount: 0, finalSalesMinor: 0, bag: emptyBag() };
@@ -549,13 +518,10 @@ export async function getSalesReport(
     const branchDayKey = `${order.branchId}:${order.businessDate}`;
     const branchDay = branchDayBags.get(branchDayKey) ?? { day: emptyDay(order.businessDate, includePickupProbe), bag: emptyBag() };
     branchDay.day.salesCount += 1;
-    if (stored === 0) branchDay.day.complimentaryCount += 1;
+    branchDay.day.grossSalesMinor += money.grossSalesMinor;
     branchDay.day.itemDiscountMinor += money.itemDiscountMinor;
-    branchDay.day.complimentaryMinor += money.complimentaryMinor;
-    branchDay.day.netSalesMinor += money.netSalesMinor;
     branchDay.day.orderDiscountMinor += money.orderDiscountMinor;
     branchDay.day.couponMinor += money.couponMinor;
-    branchDay.day.discountMinor += money.discountMinor;
     branchDay.day.finalSalesMinor += stored;
     addBag(branchDay.bag, bagFromAllocation(orderAlloc, [order]));
     branchDayBags.set(branchDayKey, branchDay);
@@ -700,17 +666,10 @@ export async function getSalesReport(
     },
     totals: {
       salesCount,
-      complimentaryCount,
+      grossSalesMinor,
       itemDiscountMinor,
-      complimentaryMinor,
-      netSalesMinor,
-      taxRecorded: false,
       orderDiscountMinor,
       couponMinor,
-      discountMinor,
-      surchargeRecorded: false,
-      roundOffRecorded: false,
-      gratuityRecorded: false,
       finalSalesMinor,
       averagePerSaleMinor: salesCount ? Math.round(finalSalesMinor / salesCount) : 0,
       payments: paymentLines(totalsBag, includePickup),
@@ -754,7 +713,7 @@ export async function getSalesReport(
     voids: {
       count: voidCount,
       amountMinor: voidMinor,
-      basis: 'Paid voids counted on voided_at. An order that is both refunded and voided counts as a refund.',
+      basis: 'Paid voids counted on void date. An order that is both refunded and voided counts as a refund.',
     },
     refunds: {
       count: refundCount,

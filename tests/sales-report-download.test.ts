@@ -168,7 +168,7 @@ test('admin can download JSON, CSV and PDF; staff and signed-out requests are re
   const csvBytes = new Uint8Array(await csv.arrayBuffer());
   assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
   const csvText = new TextDecoder().decode(csvBytes);
-  assert.match(csvText, /G\. Final sales \(QAR\)/);
+  assert.match(csvText, /Final sales \(QAR\)/);
   assert.match(csvText, /Test environment, not live sales/);
 
   const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
@@ -222,4 +222,45 @@ test('PDF embeds the logo, report wording avoids SQL, and print HTML is an 80mm 
   assert.match(html, /\.thermal-row > :last-child \{[^}]*text-align: right/);
   assert.match(html, /font: 10\.5pt\/1\.3 Arial, Helvetica, sans-serif/);
   assert.match(html, /class="thermal-row"/);
+});
+
+const FORBIDDEN_OUTPUT = /Not recorded|voided_at|refunded_at|updated_at|paid_at|created_at|COALESCE/;
+const EMPTY_RECEIPT = /\b(Tax|Surcharge|Delivery charge|Table charge|Round off|Gratuity)\b/;
+const SUMMARY = ['Gross sales (before discounts)', 'Item discounts', 'Order discounts', 'Coupons', 'Final sales (QAR)', 'Number of sales', 'Average per sale'];
+
+function assertSummaryOrder(output: string) {
+  let cursor = -1;
+  for (const label of SUMMARY) {
+    const at = output.indexOf(label);
+    assert.ok(at > cursor, label);
+    cursor = at;
+  }
+}
+
+test('sales report outputs omit empty receipt rows, letter labels, and database column names', async () => {
+  setCookie(ADMIN_TOK);
+  const report = await getSalesReport({ scope: { kind: 'all' }, period: { kind: 'month', month: '2026-12' } }, new Date('2027-01-02T12:00:00+03:00'));
+  const menu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
+  const csv = salesReportCsv(report, menu, true);
+  const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
+  const printed = await printPage.GET(new Request('http://localhost/admin/sales-report?period=month&month=2026-12'));
+  const json = await jsonRoute.GET(new Request(url));
+  const operations = await import('../src/app/api/admin/operations/route');
+  const expand = await import('../src/app/api/admin/operations/expand/route');
+  const dashboard = await operations.GET(new Request('http://localhost/api/admin/operations?period=30d'));
+  const payments = await expand.GET(new Request('http://localhost/api/admin/operations/expand?view=payments&period=30d'));
+  const pdfDecoded = pdfText(new Uint8Array(await pdf.arrayBuffer()));
+  const html = await printed.text();
+  const outputs = [JSON.stringify(report), await json.text(), csv, pdfDecoded, html, await dashboard.text(), await payments.text()];
+  for (const output of outputs) {
+    assert.equal(FORBIDDEN_OUTPUT.test(output), false, output.slice(0, 180));
+    assert.equal(EMPTY_RECEIPT.test(output), false, output.slice(0, 180));
+    assert.equal(/\b[A-G]\. /.test(output), false);
+  }
+  assertSummaryOrder(csv);
+  assertSummaryOrder(pdfDecoded);
+  assertSummaryOrder(html);
+  assert.match(report.voids.basis, /Paid voids counted on void date/);
+  assert.equal('taxRecorded' in report.totals, false);
+  assert.equal('netSalesMinor' in report.totals, false);
 });

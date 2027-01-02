@@ -3,6 +3,7 @@ import type { MenuData } from '@/cms/schema';
 import { minorAmount } from '@/lib/money';
 import { csvCell } from './order-export';
 import type { SalesReport, SalesReportDay } from './sales-report';
+import { salesReportSummary } from './sales-report-summary';
 
 /** Numeric CSV cells stay numbers, including negatives. Text still uses csvCell. */
 export function csvNumber(value: number): string {
@@ -39,20 +40,9 @@ export function salesReportCsv(report: SalesReport, menu: MenuData, allBranches:
   lines.push(row(['Start', report.period.startAt]));
   lines.push(row(['End', report.period.endAt]));
   lines.push(row(['Convention', report.period.convention]));
-  lines.push(row(['A. Net sales', money(report.totals.netSalesMinor)]));
-  lines.push(row(['Item discounts', money(report.totals.itemDiscountMinor)]));
-  lines.push(row(['Complimentary items', money(report.totals.complimentaryMinor)]));
-  lines.push(row(['B. Tax', 'Not recorded']));
-  lines.push(row(['C. Discount', money(report.totals.discountMinor)]));
-  lines.push(row(['Order discounts', money(report.totals.orderDiscountMinor)]));
-  lines.push(row(['Coupons', money(report.totals.couponMinor)]));
-  lines.push(row(['D. Surcharge', 'Not recorded']));
-  lines.push(row(['E. Round off', 'Not recorded']));
-  lines.push(row(['F. Gratuity', 'Not recorded']));
-  lines.push(row(['G. Final sales (QAR)', money(report.totals.finalSalesMinor)]));
-  lines.push(row(['Number of sales', report.totals.salesCount]));
-  lines.push(row(['Complimentary orders', report.totals.complimentaryCount]));
-  lines.push(row(['Average per sale', money(report.totals.averagePerSaleMinor)]));
+  for (const line of salesReportSummary(report.totals)) {
+    lines.push(row([line.label, line.count != null ? line.count : money(line.amountMinor ?? 0)]));
+  }
   lines.push(row(['Recorded payments', money(report.totals.recordedPaymentsMinor)]));
   lines.push(row(['Payment bridge', money(report.totals.paymentBridgeMinor)]));
   lines.push(row(['Settled adjustments', money(report.totals.settledAdjustmentMinor)]));

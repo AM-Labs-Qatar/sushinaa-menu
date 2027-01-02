@@ -4,6 +4,7 @@ import { formatQatarDateTime } from '@/lib/datetime';
 import { formatMinor } from '@/lib/money';
 import { receiptBranchPhone } from './ticket';
 import type { SalesReport } from './sales-report';
+import { salesReportSummary } from './sales-report-summary';
 
 function escapeHtml(value: string) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -49,18 +50,9 @@ export function salesReportPrintHtml(report: SalesReport, menu: MenuData, branch
       return `<p>${escapeHtml(branchPhone ? `${branch.name} ${branchPhone}` : branch.name)}</p>`;
     }) : []),
     '<hr class="thermal-rule" />',
-    row('A. Net sales', money(report.totals.netSalesMinor)),
-    row('Item discounts', money(report.totals.itemDiscountMinor)),
-    row('B. Tax', 'Not recorded'),
-    row('C. Discount', money(report.totals.discountMinor)),
-    row('D. Surcharge', 'Not recorded'),
-    row('E. Round off', 'Not recorded'),
-    row('F. Gratuity', 'Not recorded'),
-    row('G. Final sales (QAR)', money(report.totals.finalSalesMinor)),
+    ...salesReportSummary(report.totals).map((line) => row(line.label, line.count != null ? String(line.count) : money(line.amountMinor ?? 0))),
     '<hr class="thermal-rule" />',
     ...report.totals.payments.map((line) => row(`${line.label} ${line.count}`, money(line.amountMinor))),
-    row('Number of sales', String(report.totals.salesCount)),
-    row('Average per sale', money(report.totals.averagePerSaleMinor)),
     `<p>Printed ${escapeHtml(formatQatarDateTime(report.generatedAt))} Qatar</p>`,
     '</article>',
   ];
