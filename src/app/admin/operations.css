@@ -668,6 +668,12 @@
 .ops-expand-filter select { min-width:var(--space-160); }
 .ops-expand-stack { display:grid; gap:var(--space-16); }
 .ops-expand-stack h3 { margin:0 0 var(--space-8); font-size:var(--text-13); font-weight:650; }
+.ops-daily-sales-panel { margin-top:var(--space-12); }
+.ops-daily-sales-panel header small { display:block; margin-top:var(--space-3); color:var(--muted); font-size:var(--text-12); }
+.ops-daily-sales-table { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+.ops-daily-sales-table table { min-width:40rem; }
+.ops-daily-sales-table td small, .ops-daily-sales-table th small { display:block; color:var(--muted); font-weight:500; }
+.ops-daily-sales-table tfoot th { background:var(--admin-c-f9f7f2); font-weight:650; }
 .ops-expand-table { overflow:auto; border:1px solid var(--line); border-radius:var(--radius-10); background:var(--color-white); }
 .admin-workspace .ops-expand-table table { width:100%; border-collapse:collapse; }
 .admin-workspace .ops-expand-table th { background:var(--admin-c-f9f7f2); text-align:start; font-size:var(--text-12); padding:var(--space-8) var(--space-10); color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); white-space:nowrap; }

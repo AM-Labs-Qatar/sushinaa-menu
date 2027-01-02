@@ -45,12 +45,12 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
 
     <section className="ops-layer" aria-labelledby="ops-layer-performance">
       <div className="ops-section-heading"><h2 id="ops-layer-performance">{text('Performance','الأداء')}</h2><div className="ops-expand-head-actions">{role==='admin'&&<SalesReportDownload branch={branch}/>}{dateControls}</div></div>
-      {!valid&&<p className="ops-inline-message" role="status">{text('Choose a date range of up to 92 days.','اختر فترة لا تتجاوز ٩٢ يوماً.')}</p>}
+      {!valid&&<p className="ops-inline-message" role="status">{text('Choose a valid date range.','اختر فترة صحيحة.')}</p>}
       {failed&&<div className="ops-inline-message ops-message-error" role="alert">{text('Could not refresh figures. Showing the last available data.','تعذّر تحديث الأرقام. تُعرض آخر البيانات المتاحة.')}<button onClick={refresh}>{text('Retry','إعادة المحاولة')}</button></div>}
       <div className="ops-metrics">
-        {[{label:text('Sales','المبيعات'),value:metrics?money(metrics.paidSalesMinor):'—',icon:'money' as const,note:text('Paid','مدفوعة')},
-          {label:text('Orders','الطلبات'),value:metrics?num(metrics.orders):'—',icon:'orders' as const,note:metrics?`${num(metrics.completed)} ${text('completed','مكتملة')}`:'—'},
-          {label:text('Average order','متوسط الطلب'),value:metrics?money(metrics.averageMinor):'—',icon:'menu' as const,note:text('Paid','مدفوعة')}].map(metric=><article className="ops-metric" key={metric.label}><div><span>{metric.label}</span><OpsIcon name={metric.icon}/></div><strong>{metric.value}</strong><small>{metric.note}</small></article>)}
+        {[{label:text('Sales','المبيعات'),value:metrics?money(metrics.paidSalesMinor):'—',icon:'money' as const,note:text('Paid on the business day','مدفوعة في يوم العمل')},
+          {label:text('Orders','الطلبات'),value:metrics?num(metrics.orders):'—',icon:'orders' as const,note:text('Created in this period','أُنشئت في هذه الفترة')},
+          {label:text('Average order','متوسط الطلب'),value:metrics?money(metrics.averageMinor):'—',icon:'menu' as const,note:text('Paid on the business day','مدفوعة في يوم العمل')}].map(metric=><article className="ops-metric" key={metric.label}><div><span>{metric.label}</span><OpsIcon name={metric.icon}/></div><strong>{metric.value}</strong><small>{metric.note}</small></article>)}
       </div>
       <div className="ops-insight-grid ops-performance-grid">
         <section className="ops-panel ops-trend-panel"><header><div><h2>{text('Orders over time','الطلبات مع الوقت')}</h2><small>{data?`${data.range.from} ${text('to','إلى')} ${data.range.to}`:text('Loading…','جارٍ التحميل…')}</small></div><div className="ops-expand-head-actions"><button type="button" className="ops-link" onClick={()=>setExpand('ledger')}>{text('Expand','توسيع')}</button><div className="ops-segment" aria-label={text('Chart measure','مقياس الرسم')}><button type="button" aria-pressed={chart==='orders'} aria-label={text('Chart: order count','عدد في الرسم')} onClick={()=>setChart('orders')}>{text('Orders','الطلبات')}</button><button type="button" aria-pressed={chart==='sales'} aria-label={text('Chart: sales','المبيعات في الرسم')} onClick={()=>setChart('sales')}>{text('Sales','المبيعات')}</button></div></div></header>
@@ -71,6 +71,18 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
           })()}
         </section>
       </div>
+      {role==='admin'&&<section className="ops-panel ops-daily-sales-panel">
+        <header><div><h2>{text('Daily sales by payment type','المبيعات اليومية حسب طريقة الدفع')}</h2><small>{data?.salesConvention??text('Business day runs from 06:00 Asia/Qatar to 06:00 the next day.','يوم العمل من الساعة ٦:٠٠ بتوقيت قطر حتى ٦:٠٠ في اليوم التالي.')}</small></div><button type="button" className="ops-link" onClick={()=>setExpand('payments')}>{text('Expand','توسيع')}</button></header>
+        <div className="ops-expand-table ops-daily-sales-table">
+          <table>
+            <thead><tr><th>{text('Business day','يوم العمل')}</th>{(data?.salesPayments??[{key:'cash',label:'Cash',labelAr:'نقد'},{key:'card',label:'Card',labelAr:'بطاقة'},{key:'sadad',label:'Sadad',labelAr:'سداد'}]).map(line=><th key={line.key} className="ops-num">{ar?line.labelAr:line.label}</th>)}<th className="ops-num">{text('Number of sales','عدد المبيعات')}</th><th className="ops-num">{text('Total','الإجمالي')}</th></tr></thead>
+            <tbody>
+              {(data?.dailySales??[]).map(day=><tr key={day.date}><td>{day.date}</td>{day.payments.map(line=><td key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></td>)}<td className="ops-num">{num(day.salesCount)}</td><td className="ops-num">{money(day.finalSalesMinor)}</td></tr>)}
+            </tbody>
+            {data&&<tfoot><tr><th>{text('Total','الإجمالي')}</th>{data.salesPayments.map(line=><th key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></th>)}<th className="ops-num">{num(data.dailySales.reduce((sum,day)=>sum+day.salesCount,0))}</th><th className="ops-num">{money(data.metrics.paidSalesMinor)}</th></tr></tfoot>}
+          </table>
+        </div>
+      </section>}
     </section>
 
     <section className="ops-layer" aria-labelledby="ops-layer-service">

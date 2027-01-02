@@ -6,9 +6,10 @@ import { CMS_KITCHEN, NOT_CANCELLED, NOT_VOIDED } from './visibility';
 import type { BranchId } from '@/branches/branches';
 import type { OperationsCountsData, OperationsData, OperationsQuery } from './operations-contracts';
 import { activeStatuses, staffGroups, statusInSql } from './status';
-import { operationRange, operationScope, qatarDate } from './operations-calendar';
+import { dashboardRange, operationScope, qatarDate } from './operations-calendar';
+import { cachedSalesReport, dashboardSalesPeriod } from './sales-report-cache';
 
-export { operationRange, operationScope, qatarDate } from './operations-calendar';
+export { dashboardRange, operationRange, operationScope, qatarDate } from './operations-calendar';
 
 const DAY = 86400000;
 const n=(row:DbRow|undefined,key:string)=>Number(row?.[key]??0);
@@ -27,7 +28,7 @@ export async function operationsCounts(
   await initOrders();
   const selected = operationScope(scope, query.branch);
   const branch = branchClause(selected);
-  const range = operationRange(query, now);
+  const range = dashboardRange(query, now);
   const live = `${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED}`;
   const liveRows = await db.execute({
     sql: `SELECT ${LIVE_COUNTS_SQL} FROM orders WHERE ${live}`,
@@ -49,7 +50,7 @@ export async function operationsCounts(
 
 export async function operations(scope:BranchScope,query:OperationsQuery,now=new Date()):Promise<OperationsData>{
   await initOrders();
-  const selected=operationScope(scope,query.branch),branch=branchClause(selected),range=operationRange(query,now);
+  const selected=operationScope(scope,query.branch),branch=branchClause(selected),range=dashboardRange(query,now);
   // Voided orders are out of net sales, live counts, series, branch sales
   // and popular items; they live in the admin voided view instead.
   const live=`${CMS_KITCHEN} AND ${branch.sql} AND ${NOT_VOIDED}`;
@@ -94,12 +95,15 @@ export async function operations(scope:BranchScope,query:OperationsQuery,now=new
   for(const row of liveRows.rows)for(const key of Object.keys(counts) as (keyof typeof counts)[])counts[key]+=n(row,key);
   const keys=range.hourly?Array.from({length:24},(_,i)=>String(i).padStart(2,'0')):
     Array.from({length:Math.round((Date.parse(range.end)-Date.parse(range.start))/DAY)},(_,i)=>qatarDate(new Date(Date.parse(range.start)+i*DAY)));
-  const series=keys.map(key=>{const row=seriesRows.rows.find(r=>r.bucket===key);return {key,orders:n(row,'orders'),salesMinor:n(row,'sales')};});
+  const report=await cachedSalesReport({scope,branch:query.branch,period:dashboardSalesPeriod(query,now)},now);
+  const series=keys.map(key=>{const row=seriesRows.rows.find(r=>r.bucket===key);const sales=range.hourly?(report.hours??[]).find(item=>item.key===key)?.salesMinor??0:report.days.find(day=>day.date===key)?.finalSalesMinor??0;return {key,orders:n(row,'orders'),salesMinor:sales};});
   const branches=liveRows.rows.map(row=>({id:String(row.branch_id) as BranchId,received:n(row,'received'),preparing:n(row,'preparing'),ready:n(row,'ready'),active:n(row,'active'),unprinted:n(row,'unprinted'),orders:0,salesMinor:0}));
-  for(const row of branchRows.rows){let b=branches.find(b=>b.id===row.branch_id);if(!b){b={id:String(row.branch_id) as BranchId,received:0,preparing:0,ready:0,active:0,unprinted:0,orders:0,salesMinor:0};branches.push(b);}b.orders=n(row,'orders');b.salesMinor=n(row,'sales');}
+  for(const row of branchRows.rows){let b=branches.find(b=>b.id===row.branch_id);if(!b){b={id:String(row.branch_id) as BranchId,received:0,preparing:0,ready:0,active:0,unprinted:0,orders:0,salesMinor:0};branches.push(b);}b.orders=n(row,'orders');}
+  for(const row of report.branches){let b=branches.find(b=>b.id===row.branchId);if(!b){b={id:row.branchId,received:0,preparing:0,ready:0,active:0,unprinted:0,orders:0,salesMinor:0};branches.push(b);}b.salesMinor=row.finalSalesMinor;}
   const oldest=(key:string)=>liveRows.rows.map(r=>r[key]).filter((v):v is string=>typeof v==='string').sort()[0]??null;
   return {generatedAt:now.toISOString(),range:{from:range.from,to:range.to},counts,series,hourly:range.hourly,branches,
-    metrics:{orders:n(stats.rows[0],'orders'),completed:n(stats.rows[0],'completed'),cancelled:n(stats.rows[0],'cancelled'),paidSalesMinor:n(stats.rows[0],'sales'),unpaidMinor:n(stats.rows[0],'unpaid'),averageMinor:Math.round(n(stats.rows[0],'average')),prepMinutes:minutes(timing.rows[0],'prep'),acceptMinutes:minutes(timing.rows[0],'acceptance'),collectionMinutes:minutes(timing.rows[0],'collection'),timedOrders:n(timing.rows[0],'timed')},
+    metrics:{orders:n(stats.rows[0],'orders'),completed:n(stats.rows[0],'completed'),cancelled:n(stats.rows[0],'cancelled'),paidSalesMinor:report.totals.finalSalesMinor,unpaidMinor:n(stats.rows[0],'unpaid'),averageMinor:report.totals.averagePerSaleMinor,prepMinutes:minutes(timing.rows[0],'prep'),acceptMinutes:minutes(timing.rows[0],'acceptance'),collectionMinutes:minutes(timing.rows[0],'collection'),timedOrders:n(timing.rows[0],'timed')},
+    dailySales:report.days,salesPayments:report.totals.payments,salesConvention:report.period.convention,
     popular:popular.rows.map(r=>({dishId:String(r.dish_id),name:String(r.name??''),nameAr:String(r.name_ar??r.name??''),quantity:n(r,'quantity')})),
     attention:[{kind:'received',count:counts.received,oldestAt:oldest('oldest_received')},{kind:'ready',count:counts.ready,oldestAt:oldest('oldest_ready')},{kind:'unprinted',count:counts.unprinted,oldestAt:null}]};
 }

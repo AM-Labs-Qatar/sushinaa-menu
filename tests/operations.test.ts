@@ -17,7 +17,7 @@ before(async()=>{
  dir=mkdtempSync(join(tmpdir(),'sn-operations-'));process.env.CMS_DATABASE_URL=`file:${dir}/menu.db`;process.env.VERCEL='';process.env.VERCEL_ENV='';await prepareTestDb(process.env.CMS_DATABASE_URL);
  ({db}=await import('../src/cms/db'));const repo=await import('../src/ordering/checkout/repository');await repo.initOrders();ops=await import('../src/ordering/operations');orders=await import('../src/ordering/orders');
  async function order(n:number,branch:string,status:string,paid:boolean,total:number,created:string,lines:unknown[]){
-  await db.execute({sql:'INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',args:[id(n),branch,status,n===5?'mock':paid?'mock':'pay_at_pickup',paid?created:null,'session',String(n),'request',JSON.stringify({lines,customer:{brand:'toyota'}}),total,'QAR',`Guest ${n}`,'55551234',`Q${n}23`,created,created,101100000+n,n===3?1:0]});
+  await db.execute({sql:'INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',args:[id(n),branch,status,n===5?'mock':paid?'sadad':'pay_at_pickup',paid?created:null,'session',String(n),'request',JSON.stringify({lines,customer:{brand:'toyota'}}),total,'QAR',`Guest ${n}`,'55551234',`Q${n}23`,created,created,101100000+n,n===3?1:0]});
  }
  await order(1,'down-town','completed',true,5000,at('12:00'),[burger,{...calamari,dishId:'shrimp'}]);
  await order(2,'down-town','preparing',false,3000,at('13:00'),[{...burger,quantity:1}]);
@@ -34,10 +34,10 @@ before(async()=>{
 });
 after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
 test('report dates use Qatar boundaries and reject unbounded/custom invalid ranges',()=>{
- const range=ops.operationRange(operationsQuery.parse({period:'today'}),now);assert.equal(range.start,'2026-11-04T21:00:00.000Z');assert.equal(range.end,'2026-11-05T21:00:00.000Z');
- assert.equal(ops.operationRange(operationsQuery.parse({period:'7d'}),now).from,'2026-10-30');
+ const range=ops.dashboardRange(operationsQuery.parse({period:'today'}),now);assert.equal(range.start,'2026-11-05T03:00:00.000Z');assert.equal(range.end,'2026-11-06T03:00:00.000Z');
+ assert.equal(ops.dashboardRange(operationsQuery.parse({period:'7d'}),now).from,'2026-10-30');
  assert.equal(operationsQuery.safeParse({period:'custom',from:'2026-11-05'}).success,false);
- assert.throws(()=>ops.operationRange(operationsQuery.parse({period:'custom',from:'2020-01-01',to:'2026-11-05'})),/INVALID/);
+ assert.equal(ops.dashboardRange(operationsQuery.parse({period:'custom',from:'2020-01-01',to:'2026-11-05'})).from,'2020-01-01');
 });
 test('dashboard metrics exclude unpaid online attempts and cancelled sales; stages use actual audit times',async()=>{
  assert.equal(operationsQuery.parse({}).period,'7d');
@@ -45,10 +45,12 @@ test('dashboard metrics exclude unpaid online attempts and cancelled sales; stag
  assert.equal(result.metrics.orders,5);assert.equal(result.metrics.completed,2);assert.equal(result.metrics.cancelled,1);assert.equal(result.metrics.paidSalesMinor,15000);assert.equal(result.metrics.unpaidMinor,3000);
  assert.equal(result.metrics.prepMinutes,16.7);assert.equal(result.metrics.collectionMinutes,5);assert.equal(result.metrics.timedOrders,3);
  assert.equal(result.series.reduce((n,p)=>n+p.orders,0),5);assert.equal(result.series.length,24);assert.equal(result.counts.active,2);
+ assert.equal(result.dailySales.length,1);assert.equal(result.dailySales[0].date,'2026-11-05');assert.equal(result.dailySales[0].salesCount,3);assert.equal(result.dailySales[0].finalSalesMinor,15000);
+ assert.equal(result.series.reduce((n,p)=>n+p.salesMinor,0),15000);assert.equal(result.branches.reduce((n,b)=>n+b.salesMinor,0),15000);
 });
 test('branch permissions scope every metric and popular-item query, including amendments',async()=>{
  const result=await ops.operations(town,operationsQuery.parse({period:'today'}),now);
- assert.equal(result.metrics.orders,4);assert.equal(result.metrics.paidSalesMinor,9000);assert.equal(result.metrics.averageMinor,4000);assert.deepEqual(result.branches.map(b=>b.id),['down-town']);
+ assert.equal(result.metrics.orders,4);assert.equal(result.metrics.paidSalesMinor,9000);assert.equal(result.metrics.averageMinor,4500);assert.deepEqual(result.branches.map(b=>b.id),['down-town']);
  assert.deepEqual(Object.fromEntries(result.popular.map(p=>[p.dishId,p.quantity])),{'crispy-calamari':5,'sushinaa-burger':4});
  assert.equal(result.attention.find(a=>a.kind==='ready')?.oldestAt,at('14:21'));
  await assert.rejects(ops.operations(town,operationsQuery.parse({branch:'al-thumama'}),now),/FORBIDDEN/);

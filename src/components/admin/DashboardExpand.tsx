@@ -7,7 +7,7 @@ import { formatOrderNumber } from '@/ordering/order-number';
 import type { MenuData } from '@/cms/schema';
 import type {
   BranchComparisonData, ExpandView, LedgerExpandData, MenuPerformanceData,
-  OperationsExpandData, ServiceExpandData,
+  OperationsExpandData, PaymentsExpandData, ServiceExpandData,
 } from '@/ordering/operations-contracts';
 import { filterMenuPerformance, sortMenuPerformance } from '@/ordering/operations-expand-helpers';
 import { OpsIcon } from './OperationsUI';
@@ -51,6 +51,7 @@ export function DashboardExpand({
     branches: ['Branch comparison', 'مقارنة الفروع'],
     service: ['Speed and bottlenecks', 'السرعة والاختناقات'],
     ledger: ['Period ledger', 'سجل الفترة'],
+    payments: ['Daily sales by payment type', 'المبيعات اليومية حسب طريقة الدفع'],
   };
 
   useEffect(() => {
@@ -133,8 +134,73 @@ export function DashboardExpand({
         {data?.view === 'ledger' && (
           <LedgerExpand data={data} chart={chart} onChart={setChart} onExport={exportCsv} text={text} num={num} money={money} lang={lang} />
         )}
+        {data?.view === 'payments' && <PaymentsExpand data={data} text={text} num={num} money={money} ar={ar} branch={branch} />}
       </div>
     </dialog>
+  );
+}
+
+function PaymentsExpand({
+  data, text, num, money, ar, branch,
+}: {
+  data: PaymentsExpandData;
+  text: (en: string, arabic: string) => string;
+  num: (v: number) => string;
+  money: (v: number) => string;
+  ar: boolean;
+  branch: string;
+}) {
+  async function download(kind: 'pdf' | 'csv') {
+    const query = new URLSearchParams({ period: 'custom', from: data.range.from, to: data.range.to });
+    if (branch) query.set('branch', branch);
+    const response = await fetch(`/api/admin/sales-report/${kind}?${query}`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = `sushinaa-sales.${kind}`;
+    link.click();
+    URL.revokeObjectURL(href);
+  }
+  return (
+    <>
+      <p className="ops-inline-message">{data.convention}</p>
+      <div className="ops-expand-toolbar">
+        <button type="button" className="ops-quiet-button" onClick={() => void download('csv')}>{text('Download CSV', 'تنزيل CSV')}</button>
+        <button type="button" className="ops-quiet-button" onClick={() => void download('pdf')}>{text('Download PDF', 'تنزيل PDF')}</button>
+      </div>
+      <div className="ops-expand-table ops-daily-sales-table">
+        <table>
+          <thead>
+            <tr>
+              <th>{text('Business day', 'يوم العمل')}</th>
+              {data.totals.payments.map((line) => <th key={line.key} className="ops-num">{ar ? line.labelAr : line.label}</th>)}
+              <th className="ops-num">{text('Number of sales', 'عدد المبيعات')}</th>
+              <th className="ops-num">{text('Total', 'الإجمالي')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((row) => (
+              <tr key={row.date}>
+                <td>{row.date}</td>
+                {row.payments.map((line) => <td key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></td>)}
+                <td className="ops-num">{num(row.salesCount)}</td>
+                <td className="ops-num">{money(row.finalSalesMinor)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th>{text('Total', 'الإجمالي')}</th>
+              {data.totals.payments.map((line) => <th key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></th>)}
+              <th className="ops-num">{num(data.totals.salesCount)}</th>
+              <th className="ops-num">{money(data.totals.finalSalesMinor)}</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </>
   );
 }
 

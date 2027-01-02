@@ -130,6 +130,7 @@ export type SalesReport = {
   days: SalesReportDay[];
   branches: SalesReportBranch[];
   branchDays: SalesReportBranchDay[];
+  hours: { key: string; salesMinor: number; salesCount: number }[];
   voids: { count: number; amountMinor: number; basis: string };
   refunds: { count: number; amountMinor: number; basis: string };
   unpaid: { count: number; amountMinor: number };
@@ -727,6 +728,18 @@ export async function getSalesReport(
         finalSalesMinor: row.finalSalesMinor,
         payments: paymentLines(row.bag, includePickup),
         recordedPaymentsMinor: recordedMinor(row.bag),
+      };
+    }),
+    hours: Array.from({ length: 24 }, (_, hour) => {
+      const key = String(hour).padStart(2, '0');
+      const matched = loaded.orders.filter((order) => {
+        const qatarHour = new Date(Date.parse(order.paidAt) + 3 * 3600000).getUTCHours();
+        return String(qatarHour).padStart(2, '0') === key;
+      });
+      return {
+        key,
+        salesCount: matched.length,
+        salesMinor: matched.reduce((sum, order) => sum + order.totalMinor, 0),
       };
     }),
     branchDays: branchIds.flatMap((id) => period.dates.map((date) => {
