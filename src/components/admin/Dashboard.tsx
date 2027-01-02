@@ -48,7 +48,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
       {!valid&&<p className="ops-inline-message" role="status">{text('Choose a valid date range.','اختر فترة صحيحة.')}</p>}
       {failed&&<div className="ops-inline-message ops-message-error" role="alert">{text('Could not refresh figures. Showing the last available data.','تعذّر تحديث الأرقام. تُعرض آخر البيانات المتاحة.')}<button onClick={refresh}>{text('Retry','إعادة المحاولة')}</button></div>}
       <div className="ops-metrics">
-        {[{label:text('Sales','المبيعات'),value:metrics?money(metrics.paidSalesMinor):'—',icon:'money' as const,note:text('Paid on the business day','مدفوعة في يوم العمل')},
+        {[{label:text('Net sales','صافي المبيعات'),value:metrics?money(metrics.paidSalesMinor):'—',icon:'money' as const,note:text('Paid on the business day','مدفوعة في يوم العمل')},
           {label:text('Orders','الطلبات'),value:metrics?num(metrics.orders):'—',icon:'orders' as const,note:text('Created in this period','أُنشئت في هذه الفترة')},
           {label:text('Average order','متوسط الطلب'),value:metrics?money(metrics.averageMinor):'—',icon:'menu' as const,note:text('Paid on the business day','مدفوعة في يوم العمل')}].map(metric=><article className="ops-metric" key={metric.label}><div><span>{metric.label}</span><OpsIcon name={metric.icon}/></div><strong>{metric.value}</strong><small>{metric.note}</small></article>)}
       </div>
@@ -77,11 +77,15 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
           <table>
             <thead><tr><th>{text('Business day','يوم العمل')}</th>{(data?.salesPayments??[{key:'cash',label:'Cash',labelAr:'نقد'},{key:'card',label:'Card',labelAr:'بطاقة'},{key:'sadad',label:'Sadad',labelAr:'سداد'}]).map(line=><th key={line.key} className="ops-num">{ar?line.labelAr:line.label}</th>)}<th className="ops-num">{text('Number of sales','عدد المبيعات')}</th><th className="ops-num">{text('Total','الإجمالي')}</th></tr></thead>
             <tbody>
-              {(data?.dailySales??[]).map(day=><tr key={day.date}><td>{day.date}</td>{day.payments.map(line=><td key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></td>)}<td className="ops-num">{num(day.salesCount)}</td><td className="ops-num">{money(day.finalSalesMinor)}</td></tr>)}
+              {(data?.dailySales??[]).map(day=><tr key={day.date}><td>{day.date}</td>{day.payments.map(line=><td key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></td>)}<td className="ops-num">{num(day.salesCount)}</td><td className="ops-num">{money(day.netSalesMinor)}</td></tr>)}
             </tbody>
             {data&&<tfoot><tr><th>{text('Total','الإجمالي')}</th>{data.salesPayments.map(line=><th key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></th>)}<th className="ops-num">{num(data.dailySales.reduce((sum,day)=>sum+day.salesCount,0))}</th><th className="ops-num">{money(data.metrics.paidSalesMinor)}</th></tr></tfoot>}
           </table>
         </div>
+      </section>}
+      {role==='admin'&&<section className="ops-panel ops-channel-sales-panel">
+        <header><h2>{text('Sales by order channel','المبيعات حسب قناة الطلب')}</h2></header>
+        {data?.salesChannels?.length?<ol className="ops-branch-bars">{data.salesChannels.map(row=><li key={row.key}><div><strong>{ar?row.labelAr:row.label}</strong><span>{money(row.netSalesMinor)} · {num(row.salesCount)}</span></div><span className="ops-branch-bar" aria-hidden="true"><span style={{width:`${Math.max(4,row.shareBps/100)}%`}}/></span></li>)}</ol>:<div className="ops-empty-panel"><OpsIcon name="orders" size={24}/><p>{text('Channel sales will appear here.','ستظهر مبيعات القنوات هنا.')}</p></div>}
       </section>}
     </section>
 

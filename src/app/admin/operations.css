@@ -663,7 +663,9 @@
 .ops-expand-dialog .admin-dialog-head { align-items:flex-start; }
 .ops-expand-dialog .ops-icon-btn { display:inline-flex; align-items:center; justify-content:center; padding:0; }
 .ops-expand-dialog .admin-dialog-head small { display:block; margin-top:var(--space-3); color:var(--muted); font-size:var(--text-12); font-variant-numeric:tabular-nums; }
-.ops-expand-body { overflow:auto; min-height:0; display:grid; gap:var(--space-12); padding-bottom:var(--space-20); }
+.ops-expand-body { overflow:auto; min-height:0; min-width:0; display:grid; gap:var(--space-12); padding-bottom:var(--space-20); }
+.ops-report-section { min-width:0; max-width:100%; }
+.ops-report-section .ops-expand-table { max-width:100%; }
 .ops-expand-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-8); }
 .ops-expand-filter select { min-width:var(--space-160); }
 .ops-expand-stack { display:grid; gap:var(--space-16); }

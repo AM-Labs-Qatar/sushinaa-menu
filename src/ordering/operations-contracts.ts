@@ -14,7 +14,7 @@ export type Performance = { orders:number; completed:number; cancelled:number; p
 export type DailySalesRow = {
   date: string;
   salesCount: number;
-  finalSalesMinor: number;
+  netSalesMinor: number;
   payments: { key: string; label: string; labelAr: string; count: number; amountMinor: number }[];
 };
 export type OperationsData = OperationsCountsData & {
@@ -26,6 +26,7 @@ export type OperationsData = OperationsCountsData & {
   dailySales: DailySalesRow[];
   salesPayments: DailySalesRow['payments'];
   salesConvention: string;
+  salesChannels: { key: string; label: string; labelAr: string; salesCount: number; netSalesMinor: number; shareBps: number }[];
 };
 export const expandViews = ['menu', 'branches', 'service', 'ledger', 'payments'] as const;
 export type ExpandView = (typeof expandViews)[number];
@@ -75,5 +76,6 @@ export type LedgerExpandData = {
 export type PaymentsExpandData = {
   view: 'payments'; generatedAt: string; range: { from: string; to: string };
   convention: string; rows: DailySalesRow[]; totals: DailySalesRow;
+  tables: { id: string; title: string; titleAr: string; note: string | null; noteAr: string | null; columns: { label: string; labelAr: string; kind: string }[]; rows: { values: Array<string | number>; total?: boolean; kinds?: string[] }[] }[];
 };
 export type OperationsExpandData = MenuPerformanceData | BranchComparisonData | ServiceExpandData | LedgerExpandData | PaymentsExpandData;

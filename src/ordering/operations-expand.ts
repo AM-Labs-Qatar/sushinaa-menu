@@ -148,7 +148,7 @@ async function branchComparison(scope: BranchScope, query: OperationsQuery, now:
   const rows: BranchComparisonRow[] = ids.map((id) => {
     const sale = sales.rows.find((row) => row.branch_id === id);
     const branchSales = report.branches.find((row) => row.branchId === id);
-    const paidSalesMinor = branchSales?.finalSalesMinor ?? 0;
+    const paidSalesMinor = branchSales?.netSalesMinor ?? 0;
     const paidCount = branchSales?.salesCount ?? 0;
     return {
       id,
@@ -293,7 +293,7 @@ async function paymentsExpand(scope: BranchScope, query: OperationsQuery, now: D
   const rows = report.days.map((day) => ({
     date: day.date,
     salesCount: day.salesCount,
-    finalSalesMinor: day.finalSalesMinor,
+    netSalesMinor: day.netSalesMinor,
     payments: day.payments,
   }));
   return {
@@ -305,9 +305,10 @@ async function paymentsExpand(scope: BranchScope, query: OperationsQuery, now: D
     totals: {
       date: 'total',
       salesCount: report.totals.salesCount,
-      finalSalesMinor: report.totals.finalSalesMinor,
+      netSalesMinor: report.totals.netSalesMinor,
       payments: report.totals.payments,
     },
+    tables: report.tables,
   };
 }
 

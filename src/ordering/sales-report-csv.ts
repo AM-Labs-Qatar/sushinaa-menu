@@ -2,8 +2,7 @@ import { configuredBranches } from '@/branches/branches';
 import type { MenuData } from '@/cms/schema';
 import { minorAmount } from '@/lib/money';
 import { csvCell } from './order-export';
-import type { SalesReport, SalesReportDay } from './sales-report';
-import { salesReportSummary } from './sales-report-summary';
+import type { SalesReport, SalesReportCellKind, SalesReportDay, SalesReportTable } from './sales-report';
 
 /** Numeric CSV cells stay numbers, including negatives. Text still uses csvCell. */
 export function csvNumber(value: number): string {
@@ -27,6 +26,23 @@ function row(cells: Array<string | number>): string {
   }).join(',');
 }
 
+function cell(value: string | number, kind: SalesReportCellKind | undefined): string | number {
+  if (typeof value !== 'number') return value;
+  if (kind === 'money') return money(value);
+  if (kind === 'share') return (value / 100).toFixed(1);
+  return value;
+}
+
+function writeTable(lines: string[], table: SalesReportTable) {
+  lines.push(row([table.title]));
+  if (table.note) lines.push(row([table.note]));
+  lines.push(table.columns.map((column) => csvCell(column.label)).join(','));
+  for (const item of table.rows) {
+    lines.push(row(item.values.map((value, index) => cell(value, item.kinds?.[index] ?? table.columns[index]?.kind))));
+  }
+  lines.push('');
+}
+
 export function salesReportCsv(report: SalesReport, menu: MenuData, allBranches: boolean): string {
   const branches = configuredBranches(menu.branches);
   const nameOf = (id: string) => branches.find((branch) => branch.slug === id)?.name ?? id;
@@ -34,45 +50,32 @@ export function salesReportCsv(report: SalesReport, menu: MenuData, allBranches:
   const lines: string[] = [];
   if (report.testEnvironment) lines.push(row(['Test environment, not live sales']));
   if (report.provisional) lines.push(row(['Provisional']));
-  lines.push(row(['Sales report']));
+  lines.push(row(['Sales summary']));
   lines.push(row(['From', report.period.from]));
   lines.push(row(['To', report.period.to]));
-  lines.push(row(['Start', report.period.startAt]));
-  lines.push(row(['End', report.period.endAt]));
   lines.push(row(['Convention', report.period.convention]));
-  for (const line of salesReportSummary(report.totals)) {
-    lines.push(row([line.label, line.count != null ? line.count : money(line.amountMinor ?? 0)]));
-  }
-  lines.push(row(['Recorded payments', money(report.totals.recordedPaymentsMinor)]));
-  lines.push(row(['Payment bridge', money(report.totals.paymentBridgeMinor)]));
-  lines.push(row(['Settled adjustments', money(report.totals.settledAdjustmentMinor)]));
-  lines.push(row(['Still owed back', money(report.totals.owedBackMinor)]));
-  lines.push(row(['Voids', report.voids.count, money(report.voids.amountMinor)]));
-  lines.push(row(['Refunds', report.refunds.count, money(report.refunds.amountMinor)]));
-  lines.push(row(['Unpaid', report.unpaid.count, money(report.unpaid.amountMinor)]));
-  lines.push(row(['Late or voided Sadad payments', report.latePayments.count, money(report.latePayments.amountMinor)]));
-  lines.push(row(['Mock payments excluded', report.mockExcluded.count, money(report.mockExcluded.amountMinor)]));
+  lines.push('');
+
+  for (const table of report.tables) writeTable(lines, table);
 
   const headers = [
     'Business day',
     ...(allBranches ? ['Branch'] : []),
-    'Sales count',
-    'Item discounts',
-    'Order discounts',
-    'Coupons',
-    'Final sales',
+    'Number of sales',
+    'Gross sales (QAR)',
+    'Discounts and comps (QAR)',
+    'Net sales (QAR)',
     'Cash count',
-    'Cash amount',
+    'Cash (QAR)',
     'Card count',
-    'Card amount',
+    'Card (QAR)',
     'Sadad count',
-    'Sadad amount',
-    ...(includePickup ? ['Pay at pickup count', 'Pay at pickup amount'] : []),
-    'Voids',
-    'Refunds',
+    'Sadad (QAR)',
+    ...(includePickup ? ['Pay at pickup count', 'Pay at pickup (QAR)'] : []),
+    'Payment adjustments (QAR)',
   ];
+  lines.push(row(['Daily sales by branch and day']));
   lines.push(headers.map(csvCell).join(','));
-
   const source = allBranches ? report.branchDays : report.days;
   for (const day of source) {
     const cash = pay(day, 'cash');
@@ -83,10 +86,9 @@ export function salesReportCsv(report: SalesReport, menu: MenuData, allBranches:
       day.date,
       ...(allBranches && 'branchId' in day ? [nameOf(String(day.branchId))] : []),
       day.salesCount,
-      money(day.itemDiscountMinor),
-      money(day.orderDiscountMinor),
-      money(day.couponMinor),
-      money(day.finalSalesMinor),
+      money(day.grossSalesMinor),
+      money(day.discountsAndCompsMinor),
+      money(day.netSalesMinor),
       cash.count,
       money(cash.amountMinor),
       card.count,
@@ -94,23 +96,7 @@ export function salesReportCsv(report: SalesReport, menu: MenuData, allBranches:
       sadad.count,
       money(sadad.amountMinor),
       ...(includePickup ? [pickup.count, money(pickup.amountMinor)] : []),
-      money(day.voidMinor),
-      money(day.refundMinor),
-    ]));
-  }
-
-  lines.push(row(['Reconciliation']));
-  lines.push(['Payment', 'Saved closed', 'Open shifts', 'Outside shifts', 'Crossing boundary', 'After close', 'Report'].map(csvCell).join(','));
-  for (const line of report.reconciliation.lines) {
-    if (line.key === 'pay_at_pickup' && !includePickup) continue;
-    lines.push(row([
-      line.key === 'cash' ? 'Cash' : line.key === 'card' ? 'Card' : line.key === 'sadad' ? 'Sadad' : 'Pay at pickup',
-      money(line.savedClosedMinor),
-      money(line.openShiftMinor),
-      money(line.outsideShiftMinor),
-      money(line.crossingBoundaryMinor),
-      money(line.afterCloseMinor),
-      money(line.reportMinor),
+      money(day.paymentAdjustmentsMinor),
     ]));
   }
   return `\uFEFF${lines.join('\r\n')}`;

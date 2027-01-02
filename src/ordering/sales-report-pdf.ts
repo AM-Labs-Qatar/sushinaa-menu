@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { configuredBranches } from '@/branches/branches';
 import type { MenuData } from '@/cms/schema';
@@ -8,50 +8,90 @@ import { db } from '@/cms/db';
 import { formatQatarDateTime } from '@/lib/datetime';
 import { minorAmount } from '@/lib/money';
 import { receiptBranchPhone } from './ticket';
-import type { ReportPaymentKey, SalesReport } from './sales-report';
-import { salesReportSummary } from './sales-report-summary';
-
-const RECONCILIATION_LABEL: Record<ReportPaymentKey, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  sadad: 'Sadad',
-  pay_at_pickup: 'Pay at pickup',
-};
+import type { SalesReport, SalesReportCellKind, SalesReportTable } from './sales-report';
 
 const PAGE = { width: 595.28, height: 841.89 };
-const MARGIN = 40;
+const MARGIN = 36;
+const FOOTER = 28;
+
+type Palette = { ink: RGB; muted: RGB; line: RGB; accent: RGB; wash: RGB };
+
+function token(css: string, name: string): RGB {
+  const match = css.match(new RegExp(`${name}:\\s*#([0-9a-fA-F]{6})`));
+  const hex = match?.[1] ?? '18212f';
+  return rgb(parseInt(hex.slice(0, 2), 16) / 255, parseInt(hex.slice(2, 4), 16) / 255, parseInt(hex.slice(4, 6), 16) / 255);
+}
+
+function palette(): Palette {
+  const css = readFileSync(join(process.cwd(), 'src/app/admin/admin.css'), 'utf8');
+  const line = token(css, '--color-admin-line');
+  return {
+    ink: token(css, '--color-admin-ink'),
+    muted: token(css, '--color-admin-muted'),
+    line,
+    accent: token(css, '--color-admin-accent'),
+    wash: rgb(line.red * 0.35 + 0.65, line.green * 0.35 + 0.65, line.blue * 0.35 + 0.65),
+  };
+}
+
+function grouped(minor: number) {
+  const raw = minorAmount(minor);
+  const sign = raw.startsWith('-') ? '-' : '';
+  const [whole, frac] = raw.replace('-', '').split('.');
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${frac}`;
+}
+
+function shown(value: string | number, kind: SalesReportCellKind | undefined) {
+  if (typeof value !== 'number') return value;
+  if (kind === 'money') return grouped(value);
+  if (kind === 'share') return `${(value / 100).toFixed(1)}%`;
+  return String(value);
+}
 
 type Draw = {
   doc: PDFDocument;
   page: PDFPage;
   font: PDFFont;
+  bold: PDFFont;
   arabic: PDFFont | null;
   y: number;
+  colors: Palette;
+  period: string;
 };
 
-function money(minor: number) {
-  return `${minorAmount(minor)} QAR`;
+function fontFor(draw: Draw, value: string, bold = false) {
+  if (/[\u0600-\u06FF]/.test(value) && draw.arabic) return draw.arabic;
+  return bold ? draw.bold : draw.font;
+}
+
+function newPage(draw: Draw) {
+  draw.page = draw.doc.addPage([PAGE.width, PAGE.height]);
+  draw.y = PAGE.height - MARGIN - 18;
+  draw.page.drawText('Sales summary', { x: MARGIN, y: PAGE.height - MARGIN, size: 9, font: draw.bold, color: draw.colors.ink });
+  const width = draw.font.widthOfTextAtSize(draw.period, 9);
+  draw.page.drawText(draw.period, { x: PAGE.width - MARGIN - width, y: PAGE.height - MARGIN, size: 9, font: draw.font, color: draw.colors.muted });
 }
 
 function ensure(draw: Draw, need: number) {
-  if (draw.y - need >= MARGIN) return;
-  draw.page = draw.doc.addPage([PAGE.width, PAGE.height]);
-  draw.y = PAGE.height - MARGIN;
+  if (draw.y - need >= MARGIN + FOOTER) return;
+  newPage(draw);
 }
 
-function text(draw: Draw, value: string, size = 10, x = MARGIN) {
-  ensure(draw, size + 6);
-  const font = /[\u0600-\u06FF]/.test(value) && draw.arabic ? draw.arabic : draw.font;
-  draw.page.drawText(value, { x, y: draw.y, size, font, color: rgb(0.1, 0.1, 0.1) });
-  draw.y -= size + 6;
-}
-
-function pair(draw: Draw, label: string, value: string) {
-  ensure(draw, 16);
-  draw.page.drawText(label, { x: MARGIN, y: draw.y, size: 10, font: draw.font, color: rgb(0.1, 0.1, 0.1) });
-  const width = draw.font.widthOfTextAtSize(value, 10);
-  draw.page.drawText(value, { x: PAGE.width - MARGIN - width, y: draw.y, size: 10, font: draw.font, color: rgb(0.1, 0.1, 0.1) });
-  draw.y -= 16;
+function wrap(font: PDFFont, value: string, size: number, width: number) {
+  const words = value.split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines: string[] = [];
+  let current = words[0];
+  for (const word of words.slice(1)) {
+    const next = `${current} ${word}`;
+    if (font.widthOfTextAtSize(next, size) <= width) current = next;
+    else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  lines.push(current);
+  return lines;
 }
 
 async function asPdfImage(bytes: Uint8Array, type: string): Promise<{ bytes: Uint8Array; type: 'png' | 'jpg' } | null> {
@@ -85,6 +125,130 @@ async function logoBytes(path: string | undefined): Promise<{ bytes: Uint8Array;
   }
 }
 
+function columnWidths(table: SalesReportTable) {
+  const usable = PAGE.width - MARGIN * 2;
+  const weights = table.columns.map((column) => (column.kind === 'text' ? 2.2 : 1));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => (usable * weight) / total);
+}
+
+function rowHeight(draw: Draw, table: SalesReportTable, values: Array<string | number>, kinds: SalesReportCellKind[] | undefined, widths: number[]) {
+  let lines = 1;
+  values.forEach((value, index) => {
+    const text = shown(value, kinds?.[index] ?? table.columns[index]?.kind);
+    lines = Math.max(lines, wrap(draw.font, text, 8, widths[index] - 6).length);
+  });
+  return lines * 11 + 4;
+}
+
+function headerLines(draw: Draw, table: SalesReportTable, widths: number[]) {
+  return table.columns.map((column, index) => wrap(draw.bold, column.label, 6.5, Math.max(12, widths[index] - 6)));
+}
+
+function headerHeight(draw: Draw, table: SalesReportTable, widths: number[]) {
+  const lines = Math.max(1, ...headerLines(draw, table, widths).map((item) => item.length));
+  return lines * 9 + 6;
+}
+
+function drawHeaderRow(draw: Draw, table: SalesReportTable, widths: number[]) {
+  const lines = headerLines(draw, table, widths);
+  const height = headerHeight(draw, table, widths);
+  draw.page.drawRectangle({ x: MARGIN, y: draw.y - height + 4, width: PAGE.width - MARGIN * 2, height, color: draw.colors.wash });
+  let x = MARGIN;
+  table.columns.forEach((column, index) => {
+    const right = column.kind !== 'text';
+    lines[index].forEach((label, lineIndex) => {
+      const textWidth = draw.bold.widthOfTextAtSize(label, 6.5);
+      draw.page.drawText(label, {
+        x: right ? x + widths[index] - 3 - textWidth : x + 3,
+        y: draw.y - 8 - lineIndex * 9,
+        size: 6.5,
+        font: draw.bold,
+        color: draw.colors.ink,
+      });
+    });
+    x += widths[index];
+  });
+  draw.y -= height;
+}
+
+function drawDataRow(draw: Draw, table: SalesReportTable, row: SalesReportTable['rows'][number], widths: number[], accent: boolean) {
+  const height = rowHeight(draw, table, row.values, row.kinds, widths);
+  if (row.total) {
+    draw.page.drawRectangle({ x: MARGIN, y: draw.y - height + 4, width: PAGE.width - MARGIN * 2, height, color: draw.colors.wash });
+  }
+  let x = MARGIN;
+  const font = row.total ? draw.bold : draw.font;
+  const color = accent ? draw.colors.accent : draw.colors.ink;
+  row.values.forEach((value, index) => {
+    const kind = row.kinds?.[index] ?? table.columns[index]?.kind;
+    const text = shown(value, kind);
+    const lines = wrap(fontFor(draw, text, row.total), text, 8, widths[index] - 6);
+    lines.forEach((line, lineIndex) => {
+      const face = fontFor(draw, line, row.total);
+      const textWidth = face.widthOfTextAtSize(line, 8);
+      const right = kind !== 'text';
+      draw.page.drawText(line, {
+        x: right ? x + widths[index] - 4 - textWidth : x + 3,
+        y: draw.y - 8 - lineIndex * 11,
+        size: 8,
+        font: face,
+        color,
+      });
+    });
+    x += widths[index];
+  });
+  void font;
+  draw.y -= height;
+}
+
+function sectionHeight(draw: Draw, table: SalesReportTable, rows: SalesReportTable['rows']) {
+  const widths = columnWidths(table);
+  let height = 22 + headerHeight(draw, table, widths);
+  if (table.note) height += wrap(draw.font, table.note, 8, PAGE.width - MARGIN * 2).length * 11 + 4;
+  for (const row of rows) height += rowHeight(draw, table, row.values, row.kinds, widths);
+  return height;
+}
+
+function visibleRows(report: SalesReport, table: SalesReportTable) {
+  if (table.id !== 'daily' || report.days.length <= 31) return table.rows;
+  return table.rows.filter((row) => row.total || Number(row.values[1]) > 0);
+}
+
+function drawSection(draw: Draw, report: SalesReport, table: SalesReportTable) {
+  const rows = visibleRows(report, table);
+  const widths = columnWidths(table);
+  const full = sectionHeight(draw, table, rows);
+  const pageRoom = PAGE.height - MARGIN - FOOTER - 18;
+  if (full <= pageRoom && draw.y - full < MARGIN + FOOTER) newPage(draw);
+  else ensure(draw, 40);
+
+  draw.page.drawText(table.title, { x: MARGIN, y: draw.y, size: 12, font: draw.bold, color: draw.colors.ink });
+  draw.y -= 16;
+  if (table.note) {
+    for (const line of wrap(draw.font, table.note, 8, PAGE.width - MARGIN * 2)) {
+      ensure(draw, 12);
+      draw.page.drawText(line, { x: MARGIN, y: draw.y, size: 8, font: draw.font, color: draw.colors.muted });
+      draw.y -= 11;
+    }
+  }
+  drawHeaderRow(draw, table, widths);
+  rows.forEach((row, index) => {
+    const height = rowHeight(draw, table, row.values, row.kinds, widths);
+    const next = rows[index + 1];
+    const keep = row.total || (next?.total && draw.y - height - rowHeight(draw, table, next.values, next.kinds, widths) < MARGIN + FOOTER);
+    if (draw.y - height < MARGIN + FOOTER || (keep && next?.total && index < rows.length - 1 && draw.y - height < MARGIN + FOOTER + 16)) {
+      newPage(draw);
+      draw.page.drawText(`${table.title} (continued)`, { x: MARGIN, y: draw.y, size: 11, font: draw.bold, color: draw.colors.ink });
+      draw.y -= 16;
+      drawHeaderRow(draw, table, widths);
+    }
+    const accent = row.total === true && (table.id === 'sales-summary' || table.id === 'key-figures');
+    drawDataRow(draw, table, row, widths, accent && String(row.values[0]) === 'Net sales');
+  });
+  draw.y -= 10;
+}
+
 export async function salesReportPdf(
   report: SalesReport,
   menu: MenuData,
@@ -93,103 +257,68 @@ export async function salesReportPdf(
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const latin = await doc.embedFont(readFileSync(join(process.cwd(), 'src/fonts/KautivaProC-Regular.otf')));
+  const bold = await doc.embedFont(readFileSync(join(process.cwd(), 'src/fonts/KautivaProC-Bold.otf')));
   let arabic: PDFFont | null = null;
   try {
     arabic = await doc.embedFont(readFileSync(join(process.cwd(), 'src/fonts/ArbFONTS-Greta-Arabic-Medium.woff2')));
   } catch {
     arabic = null;
   }
+  const colors = palette();
+  const period = `${report.period.from} to ${report.period.to}`;
   const page = doc.addPage([PAGE.width, PAGE.height]);
-  const draw: Draw = { doc, page, font: latin, arabic, y: PAGE.height - MARGIN };
+  const draw: Draw = { doc, page, font: latin, bold, arabic, y: PAGE.height - MARGIN, colors, period };
 
   const logo = await logoBytes(menu.settings.documentLogo || menu.settings.logo);
   if (logo) {
     const image = logo.type === 'png' ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes);
-    const height = 48;
+    const height = 42;
     const width = image.width * (height / image.height);
     draw.page.drawImage(image, { x: MARGIN, y: draw.y - height, width, height });
-    draw.y -= height + 12;
+    draw.y -= height + 10;
   }
+
+  draw.page.drawText('Sales summary', { x: MARGIN, y: draw.y, size: 18, font: bold, color: colors.ink });
+  draw.y -= 22;
 
   const branches = configuredBranches(menu.branches);
-  text(draw, 'Sushinaa Restaurant', 16);
-  if (options.allBranches) {
-    text(draw, 'All branches', 12);
-    for (const branch of branches) {
-      const phone = receiptBranchPhone(branch.slug, menu.branches);
-      text(draw, phone ? `${branch.name}  ${phone}` : branch.name, 10);
-    }
-  } else if (options.branchId) {
-    const branch = branches.find((item) => item.slug === options.branchId);
-    const phone = receiptBranchPhone(options.branchId, menu.branches);
-    text(draw, branch ? (phone ? `${branch.name}  ${phone}` : branch.name) : options.branchId, 12);
+  const branchName = options.allBranches
+    ? 'All branches'
+    : branches.find((item) => item.slug === options.branchId)?.name ?? 'Branch';
+  const phone = !options.allBranches && options.branchId ? receiptBranchPhone(options.branchId, menu.branches) : null;
+  const details: Array<[string, string]> = [
+    ['Branch', branchName],
+    ['Period', period],
+    ['Generated', `${formatQatarDateTime(report.generatedAt)} Qatar`],
+  ];
+  if (phone) details.push(['Phone', phone]);
+  details.forEach((pair, index) => {
+    const column = index % 2;
+    const x = MARGIN + column * 260;
+    if (column === 0 && index > 0) draw.y -= 14;
+    draw.page.drawText(pair[0], { x, y: draw.y, size: 8, font: latin, color: colors.muted });
+    draw.page.drawText(pair[1], { x: x + 62, y: draw.y, size: 9, font: latin, color: colors.ink });
+  });
+  draw.y -= 16;
+  draw.page.drawText(report.period.convention, { x: MARGIN, y: draw.y, size: 8, font: latin, color: colors.muted });
+  draw.y -= 12;
+  if (report.testEnvironment) {
+    draw.page.drawText('Test environment, not live sales', { x: MARGIN, y: draw.y, size: 9, font: bold, color: colors.ink });
+    draw.y -= 12;
   }
-
-  if (report.testEnvironment) text(draw, 'Test environment, not live sales', 11);
-  if (report.provisional) text(draw, 'Provisional', 11);
-  text(draw, `Sales date range: ${report.period.from} to ${report.period.to}`, 11);
-  text(draw, `Start: ${formatQatarDateTime(report.period.startAt)} Qatar`, 9);
-  text(draw, `End: ${formatQatarDateTime(report.period.endAt)} Qatar`, 9);
-  text(draw, report.period.convention, 9);
-  draw.y -= 6;
-
-  for (const line of salesReportSummary(report.totals)) {
-    pair(draw, line.label, line.count != null ? String(line.count) : money(line.amountMinor ?? 0));
-  }
-  draw.y -= 8;
-
-  text(draw, 'Payment method', 12);
-  pair(draw, 'Method', 'Count    Amount');
-  for (const line of report.totals.payments) {
-    pair(draw, line.label, `${line.count}    ${money(line.amountMinor)}`);
+  if (report.provisional) {
+    draw.page.drawText(`Provisional, includes sales up to ${formatQatarDateTime(report.period.dataEndAt)}`, { x: MARGIN, y: draw.y, size: 9, font: latin, color: colors.ink });
+    draw.y -= 12;
   }
   draw.y -= 6;
-  text(draw, `Final sales ${money(report.totals.finalSalesMinor)} plus the difference between recorded payments and current order totals equals total recorded payments ${money(report.totals.recordedPaymentsMinor)}.`, 9);
-  pair(draw, 'Payment bridge', money(report.totals.paymentBridgeMinor));
-  pair(draw, 'Settled adjustments', money(report.totals.settledAdjustmentMinor));
-  pair(draw, 'Still owed back', money(report.totals.owedBackMinor));
-  draw.y -= 6;
 
-  pair(draw, 'Voids', `${report.voids.count}    ${money(report.voids.amountMinor)}`);
-  text(draw, report.voids.basis, 8);
-  pair(draw, 'Refunds', `${report.refunds.count}    ${money(report.refunds.amountMinor)}`);
-  text(draw, report.refunds.basis, 8);
-  pair(draw, 'Unpaid orders', `${report.unpaid.count}    ${money(report.unpaid.amountMinor)}`);
-  pair(draw, 'Late or voided Sadad payments', `${report.latePayments.count}    ${money(report.latePayments.amountMinor)}`);
-  pair(draw, 'Mock payments excluded', `${report.mockExcluded.count}    ${money(report.mockExcluded.amountMinor)}`);
+  for (const table of report.tables) drawSection(draw, report, table);
 
-  if (options.allBranches) {
-    draw.y -= 6;
-    ensure(draw, 18 + report.branches.length * 16);
-    text(draw, 'Branch summary', 12);
-    for (const row of report.branches) {
-      const branch = branches.find((item) => item.slug === row.branchId);
-      pair(draw, branch?.name ?? row.branchId, `${row.salesCount}    ${money(row.finalSalesMinor)}`);
-    }
-  }
-
-  draw.y -= 6;
-  text(draw, 'Reconciliation', 12);
-  for (const line of report.reconciliation.lines) {
-    if (line.key === 'pay_at_pickup' && !report.totals.payments.some((item) => item.key === 'pay_at_pickup')) continue;
-    text(draw, `${RECONCILIATION_LABEL[line.key]}: saved ${money(line.savedClosedMinor)} + open ${money(line.openShiftMinor)} + outside ${money(line.outsideShiftMinor)} + crossing ${money(line.crossingBoundaryMinor)} + after close ${money(line.afterCloseMinor)} = ${money(line.reportMinor)}`, 8);
-  }
-
-  draw.y -= 6;
-  text(draw, 'Daily totals', 12);
-  for (const day of report.days) {
-    pair(draw, day.date, `${day.salesCount}    ${money(day.finalSalesMinor)}`);
-  }
-
-  if (report.warnings.length) {
-    draw.y -= 6;
-    text(draw, 'Data warnings', 12);
-    for (const warning of report.warnings) {
-      text(draw, `Order ${warning.orderNumber ?? warning.orderId}: stored ${money(warning.storedTotalMinor)}, replayed ${money(warning.replayedTotalMinor)}`, 8);
-    }
-  }
-
-  draw.y -= 10;
-  text(draw, `Printed ${formatQatarDateTime(report.generatedAt)} Qatar`, 9);
+  const pages = doc.getPages();
+  pages.forEach((item, index) => {
+    const label = `Page ${index + 1} of ${pages.length}`;
+    const width = latin.widthOfTextAtSize(label, 8);
+    item.drawText(label, { x: PAGE.width - MARGIN - width, y: 16, size: 8, font: latin, color: colors.muted });
+  });
   return doc.save();
 }

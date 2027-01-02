@@ -12,6 +12,28 @@ import type {
 import { filterMenuPerformance, sortMenuPerformance } from '@/ordering/operations-expand-helpers';
 import { OpsIcon } from './OperationsUI';
 
+function reportLabel(value: string, ar: boolean) {
+  if (!ar) return value;
+  const labels: Record<string, string> = {
+    'Net sales': 'صافي المبيعات', 'Number of sales': 'عدد المبيعات', 'Average sale': 'متوسط البيع', 'Items sold': 'الأصناف المباعة',
+    'Total discounts and comps': 'إجمالي الخصومات والمجاملات', Refunds: 'المبالغ المستردة', 'Gross sales': 'المبيعات الإجمالية',
+    'Less item discounts': 'خصومات الأصناف', 'Less complimentary items': 'الأصناف المجانية', 'Less order discounts': 'خصومات الطلب',
+    'Less coupons': 'القسائم', 'Legacy order adjustments': 'تسويات الطلبات القديمة', Cash: 'نقد', Card: 'بطاقة', Sadad: 'سداد',
+    'Pay at pickup': 'الدفع عند الاستلام', Total: 'الإجمالي', 'Total payments recorded': 'إجمالي المدفوعات المسجلة',
+    'Adjustments after payment': 'تسويات بعد الدفع', 'Staff orders': 'طلبات الموظفين', 'Website car pickup': 'استلام السيارة من الموقع',
+    'Website payments': 'مدفوعات الموقع', 'Earlier orders without a staff name': 'طلبات سابقة بلا اسم موظف',
+    'Earlier orders without a cashier': 'طلبات سابقة بلا أمين صندوق', 'Other items': 'أصناف أخرى', Other: 'أخرى',
+    'Customer request': 'طلب العميل', 'Wrong item': 'صنف خاطئ', 'Item unavailable': 'الصنف غير متوفر', 'Quality issue': 'مشكلة في الجودة',
+    'Staff error': 'خطأ الموظف', Goodwill: 'مجاملة', Loyalty: 'ولاء', 'Duplicate order': 'طلب مكرر', 'Test order': 'طلب تجريبي',
+    'Created in error': 'أُنشئ بالخطأ', Unavailable: 'غير متوفر', 'Branch closed': 'الفرع مغلق', Percentage: 'نسبة مئوية',
+    'Fixed amount': 'مبلغ ثابت', 'Shift totals match this report': 'إجمالي الورديات يطابق هذا التقرير',
+    'Money returned to customers': 'مبالغ أُعيدت للعملاء', 'Money still owed to customers': 'مبالغ ما زالت مستحقة للعملاء',
+    Spicy: 'حار', 'Not spicy': 'عادي', Sunday: 'الأحد', Monday: 'الاثنين', Tuesday: 'الثلاثاء', Wednesday: 'الأربعاء',
+    Thursday: 'الخميس', Friday: 'الجمعة', Saturday: 'السبت',
+  };
+  return labels[value] ?? value;
+}
+
 function expandQuery(view: ExpandView, branch: string, period: string, from: string, to: string) {
   const query = new URLSearchParams({ period, view });
   if (branch) query.set('branch', branch);
@@ -186,7 +208,7 @@ function PaymentsExpand({
                 <td>{row.date}</td>
                 {row.payments.map((line) => <td key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></td>)}
                 <td className="ops-num">{num(row.salesCount)}</td>
-                <td className="ops-num">{money(row.finalSalesMinor)}</td>
+                <td className="ops-num">{money(row.netSalesMinor)}</td>
               </tr>
             ))}
           </tbody>
@@ -195,11 +217,34 @@ function PaymentsExpand({
               <th>{text('Total', 'الإجمالي')}</th>
               {data.totals.payments.map((line) => <th key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></th>)}
               <th className="ops-num">{num(data.totals.salesCount)}</th>
-              <th className="ops-num">{money(data.totals.finalSalesMinor)}</th>
+              <th className="ops-num">{money(data.totals.netSalesMinor)}</th>
             </tr>
           </tfoot>
         </table>
       </div>
+      {(data.tables ?? []).filter((table) => table.id !== 'daily').map((table) => (
+        <section key={table.id} className="ops-report-section">
+          <h3>{ar ? table.titleAr : table.title}</h3>
+          {table.note && <p className="ops-inline-message">{ar ? table.noteAr || table.note : table.note}</p>}
+          <div className="ops-expand-table">
+            <table>
+              <thead><tr>{table.columns.map((column) => <th key={column.label} className={column.kind === 'text' ? undefined : 'ops-num'}>{ar ? column.labelAr : column.label}</th>)}</tr></thead>
+              <tbody>
+                {table.rows.map((row, index) => (
+                  <tr key={`${table.id}-${index}`}>
+                    {row.values.map((value, cell) => {
+                      const kind = row.kinds?.[cell] ?? table.columns[cell]?.kind;
+                      const textValue = typeof value !== 'number' ? reportLabel(value, ar) : kind === 'money' ? money(value) : kind === 'share' ? `${(value / 100).toFixed(1)}%` : num(value);
+                      const Tag = row.total ? 'th' : 'td';
+                      return <Tag key={cell} className={kind === 'text' || typeof value !== 'number' ? undefined : 'ops-num'}>{textValue}</Tag>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
     </>
   );
 }
