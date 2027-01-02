@@ -5,7 +5,7 @@ import { db } from '@/cms/db';
 import { withWriteTransaction } from '@/cms/transaction';
 import { auditInsert, type AuditContext } from '@/cms/audit';
 import { initOrders, hash, customerOrder } from './checkout/repository';
-import { activePrintableStatuses, activeStatuses, isPrintable, isTransitionEdge, printableStatuses, staffGroups, statusInSql, terminalStatuses, type OrderStatus, type StaffStatus } from './status';
+import { activePrintableStatuses, activeStatuses, isPrintable, isTransitionEdge, printableStatuses, statusInSql, terminalStatuses, type OrderStatus } from './status';
 import { amendedAutoClaimPredicate, amendedWaitingPredicate, autoClaimPredicate } from './print-claim';
 import { PRINT_CLAIM_MS } from './printing';
 import type { Role } from '@/cms/permissions';
@@ -14,7 +14,6 @@ import { voidNeedsRefundAttestation } from './contracts';
 import { OrderError } from './http';
 import type { BranchId } from '@/branches/branches';
 import { branchClause, type BranchScope } from './scope';
-import { operationScope } from './operations-calendar';
 import { counterSettlementStatements, mockProvider, settlePayment } from './payments';
 import { effectiveOrderTenders, tendersRequiredForCollect, validateTenders } from './counter-tender';
 import { counterTenderSettlementStatements } from './counter-tender-settle';
@@ -22,10 +21,10 @@ import { releaseCouponStatements } from './coupons/repository';
 import { assertSupervisorApprovalOn, markSupervisorApprovalUsedOn } from './supervisor-approval';
 import { AUTO_PRINT_WINDOW_MS, retentionCutoffIso } from './config';
 import { afterChange, throwStaleOrNotFound } from './write';
-import { CMS_KITCHEN, IS_VOIDED, NOT_VOIDED } from './visibility';
+import { CMS_KITCHEN, NOT_VOIDED } from './visibility';
 import { isOrderSurface, ORDER_SURFACE_PICKUP } from './surface';
-import { clampHistoryFrom, historyLatestDate } from './history-window';
 import { isProductionDeployment } from '@/lib/deploy-env';
+import { buildOrderListFilter, HISTORY_AT_SQL, LIVE_SORT_SQL as FILTER_LIVE_SORT_SQL } from './order-list-filter';
 
 export { CMS_KITCHEN } from './visibility';
 const text = (v: unknown) => typeof v === 'string' ? v : '';
@@ -66,7 +65,7 @@ const printableSql = statusInSql(printableStatuses);
 const activePrintableSql = statusInSql(activePrintableStatuses);
 /** Last kitchen status change; falls back to paid/created for rows without audit. */
 const STATUS_AT_SQL = `COALESCE((SELECT MAX(at) FROM audit WHERE entity_type='order' AND entity_id=orders.id AND action='order.status'),paid_at,created_at)`;
-const LIVE_SORT_SQL = 'COALESCE(paid_at, created_at)';
+const LIVE_SORT_SQL = FILTER_LIVE_SORT_SQL;
 const SUMMARY_COLUMNS = 'id,branch_id,status,payment_method,paid_at,total_minor,created_at,customer_name,customer_phone,car_plate,order_number,print_count,printed_at,amended_at,customer_arrived_at,order_surface,created_by';
 
 export function summary(row: DbRow): OrderSummary {
@@ -100,48 +99,11 @@ function unprintedCountStatement(scope: BranchScope): SqlStatement {
 
 export async function listOrders(scope: BranchScope, query: OrderQuery, actorUsername?: string, options?: { includeAllLines?: boolean; now?: Date }) {
   await initOrders();
-  // Branch staff keep their server scope; only owners may narrow via query.branch.
-  const selectedScope = operationScope(scope, scope.kind === 'all' ? query.branch : undefined);
-  const branch = branchClause(selectedScope);
-  const where = [CMS_KITCHEN, branch.sql];
-  // Voided orders are hidden from the live and history lists by default;
-  // the voided view shows only them.
-  if (query.view === 'voided') where.push(IS_VOIDED);
-  else where.push(NOT_VOIDED);
-  if (query.view === 'active') where.push(statusInSql(activeStatuses));
-  if (query.view === 'history') where.push(statusInSql(terminalStatuses));
-  const args: (string | number)[] = [...branch.args];
-  if (query.surface === 'pickup') where.push(`(COALESCE(order_surface, 'pickup') = 'pickup')`);
-  if (query.surface === 'staff') where.push(`(order_surface = 'staff')`);
-  // mine=1 is a view preference only; username always comes from the session, never the client.
-  if (query.mine === '1' && actorUsername) {
-    where.push('created_by=?');
-    args.push(actorUsername);
-  }
-  if (query.unprinted) where.push('print_count=0');
-  if (query.status) {
-    const states: readonly string[] = query.status in staffGroups ? staffGroups[query.status as StaffStatus] : [query.status];
-    where.push(`status IN (${states.map(() => '?').join(',')})`);
-    args.push(...states);
-  }
-  const dateColumn = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : 'created_at';
-  // History is a floor-ops window only; older closed rows stay in DB for audit.
-  // The voided view is an audit view too, so it uses the same 31-day window.
-  // The window is anchored to the caller's instant (real now by default) so
-  // tests can pass their fixture instant instead of the wall clock.
-  const windowNow = options?.now;
-  const historyFrom = query.view === 'history' || query.view === 'voided' ? clampHistoryFrom(query.from, windowNow) : query.from;
-  const historyTo = query.view === 'history' || query.view === 'voided' ? (query.to && query.to <= historyLatestDate(windowNow) ? query.to : historyLatestDate(windowNow)) : query.to;
-  if (historyFrom) { where.push(`${dateColumn}>=?`); args.push(new Date(`${historyFrom}T00:00:00+03:00`).toISOString()); }
-  if (historyTo) { where.push(`${dateColumn}<?`); args.push(new Date(Date.parse(`${historyTo}T00:00:00+03:00`) + 86400000).toISOString()); }
-  if (query.q) {
-    if (query.q.startsWith('SU-') && /^SU-[0-9a-f-]{36}$/.test(query.q)) { where.push('id=?'); args.push(query.q); }
-    else {
-      const number = /^\d+$/.test(query.q) && Number.isSafeInteger(Number(query.q)) ? Number(query.q) : -1;
-      where.push("(order_number=? OR instr(lower(COALESCE(customer_name,'')),lower(?))>0 OR instr(COALESCE(customer_phone,''),?)>0 OR instr(lower(COALESCE(car_plate,'')),lower(?))>0)");
-      args.push(number,query.q,query.q,query.q);
-    }
-  }
+  const filter = buildOrderListFilter(scope, query, actorUsername);
+  const selectedScope = filter.selectedScope;
+  const branch = { sql: filter.branchSql, args: filter.branchArgs };
+  const where = filter.where;
+  const args = filter.args;
   let page = query.page;
   let followCursor = false;
   let backlogFromPre: number | null = null;
@@ -168,7 +130,7 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   }
   const predicate = where.join(' AND ');
   // Live + history both newest-first. Live uses kitchen arrival (paid/created); history uses last status change; voided uses void time.
-  const orderBy = query.view === 'history' ? STATUS_AT_SQL : query.view === 'voided' ? 'voided_at' : LIVE_SORT_SQL;
+  const orderBy = filter.orderBy;
   const nowMs = Date.now();
   const stale = new Date(nowMs - PRINT_CLAIM_MS).toISOString();
   const cutoff = new Date(nowMs - AUTO_PRINT_WINDOW_MS).toISOString();
@@ -176,7 +138,7 @@ export async function listOrders(scope: BranchScope, query: OrderQuery, actorUse
   // (one round trip without a cursor; two total when resolving a cursor).
   const batchStatements: SqlStatement[] = [
     {
-      sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, ${STATUS_AT_SQL} status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
+      sql: `SELECT ${SUMMARY_COLUMNS},updated_at,snapshot,instructions,voided_at,void_reason,void_note, COALESCE(${HISTORY_AT_SQL}, ${STATUS_AT_SQL}) status_at FROM orders WHERE ${branch.sql} AND ${predicate} ORDER BY ${orderBy} DESC, order_number DESC, id DESC LIMIT ? OFFSET ?`,
       args: [...branch.args, ...args, query.limit + 1, (page - 1) * query.limit],
     },
   ];

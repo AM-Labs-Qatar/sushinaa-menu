@@ -100,7 +100,7 @@ test('mock payment does not change created_at or any non-payment order field', a
   const attemptBefore = (await db.execute({ sql: 'SELECT * FROM payment_attempts WHERE order_id=?', args: [order.id] })).rows[0];
   await orders.payMock(order.id, session, new Date(Date.parse(String(before.created_at)) + 1000));
   const after = await row(order.id);
-  assert.deepEqual(changedOrderColumns(before, after), ['paid_at', 'status', 'updated_at']);
+  assert.deepEqual(changedOrderColumns(before, after), ['history_at', 'paid_at', 'status', 'updated_at']);
   assert.equal(after.created_at, before.created_at);
   assert.equal(after.snapshot, before.snapshot);
   const attempt = (await db.execute({ sql: 'SELECT * FROM payment_attempts WHERE order_id=?', args: [order.id] })).rows[0];
