@@ -156,7 +156,7 @@ function drawHeaderRow(draw: Draw, table: SalesReportTable, widths: number[]) {
   draw.page.drawRectangle({ x: MARGIN, y: draw.y - height + 4, width: PAGE.width - MARGIN * 2, height, color: draw.colors.wash });
   let x = MARGIN;
   table.columns.forEach((column, index) => {
-    const right = column.kind !== 'text';
+    const right = column.kind !== 'text' || table.rows.some((row) => typeof row.values[index] === 'number');
     lines[index].forEach((label, lineIndex) => {
       const textWidth = draw.bold.widthOfTextAtSize(label, 6.5);
       draw.page.drawText(label, {
@@ -187,7 +187,7 @@ function drawDataRow(draw: Draw, table: SalesReportTable, row: SalesReportTable[
     lines.forEach((line, lineIndex) => {
       const face = fontFor(draw, line, row.total);
       const textWidth = face.widthOfTextAtSize(line, 8);
-      const right = kind !== 'text';
+      const right = kind !== 'text' || typeof value === 'number';
       draw.page.drawText(line, {
         x: right ? x + widths[index] - 4 - textWidth : x + 3,
         y: draw.y - 8 - lineIndex * 11,

@@ -228,7 +228,7 @@ function PaymentsExpand({
           {table.note && <p className="ops-inline-message">{ar ? table.noteAr || table.note : table.note}</p>}
           <div className="ops-expand-table">
             <table>
-              <thead><tr>{table.columns.map((column) => <th key={column.label} className={column.kind === 'text' ? undefined : 'ops-num'}>{ar ? column.labelAr : column.label}</th>)}</tr></thead>
+              <thead><tr>{table.columns.map((column, index) => <th key={column.label} className={column.kind === 'text' && !table.rows.some((row) => typeof row.values[index] === 'number') ? undefined : 'ops-num'}>{ar ? column.labelAr : column.label}</th>)}</tr></thead>
               <tbody>
                 {table.rows.map((row, index) => (
                   <tr key={`${table.id}-${index}`}>
@@ -236,7 +236,7 @@ function PaymentsExpand({
                       const kind = row.kinds?.[cell] ?? table.columns[cell]?.kind;
                       const textValue = typeof value !== 'number' ? reportLabel(value, ar) : kind === 'money' ? money(value) : kind === 'share' ? `${(value / 100).toFixed(1)}%` : num(value);
                       const Tag = row.total ? 'th' : 'td';
-                      return <Tag key={cell} className={kind === 'text' || typeof value !== 'number' ? undefined : 'ops-num'}>{textValue}</Tag>;
+                      return <Tag key={cell} className={typeof value === 'number' ? 'ops-num' : undefined}>{textValue}</Tag>;
                     })}
                   </tr>
                 ))}

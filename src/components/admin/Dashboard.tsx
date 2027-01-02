@@ -57,7 +57,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
           <div className="ops-chart" role="group" aria-label={text('Orders over time','الطلبات مع مرور الوقت')}>
             {(data?.series??Array.from({length:12},(_,i)=>({key:String(i),orders:0,salesMinor:0}))).map((point,i)=>{
               const value=chart==='orders'?point.orders:point.salesMinor;const label=!data?'':data.hourly?`${point.key}:00`:new Date(`${point.key}T12:00:00+03:00`).toLocaleDateString(lang,{day:'numeric',month:'short',timeZone:'Asia/Qatar'});
-              const description=`${label} · ${chart==='orders'?`${num(point.orders)} ${text('orders','طلبات')}`:money(point.salesMinor)}`;
+              const description=`${label}, ${chart==='orders'?`${num(point.orders)} ${text('orders','طلبات')}`:money(point.salesMinor)}`;
               return <div className="ops-chart-column" key={point.key}><button style={{height:`${value?Math.max(5,value/max*100):2}%`}} className={value?'':'is-zero'} aria-label={description} data-tooltip={description}/><span>{i===0||i===(data?.series.length??12)-1||i%Math.ceil((data?.series.length??12)/6)===0?label:''}</span></div>;
             })}
           </div>
@@ -67,7 +67,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
           {(()=>{
             const rows=branches.map(b=>({slug:b.slug,name:ar?b.nameAr:b.name,sales:data?.branches.find(row=>row.id===b.slug)?.salesMinor??0,orders:data?.branches.find(row=>row.id===b.slug)?.orders??0}));
             const peak=Math.max(1,...rows.map(r=>r.sales));
-            return rows.some(r=>r.sales||r.orders)?<ol className="ops-branch-bars">{rows.map(row=><li key={row.slug}><div><strong>{row.name}</strong><span>{money(row.sales)} · {num(row.orders)}</span></div><span className="ops-branch-bar" aria-hidden="true"><span style={{width:`${row.sales?Math.max(4,row.sales/peak*100):0}%`}}/></span></li>)}</ol>:<div className="ops-empty-panel"><OpsIcon name="branches" size={24}/><p>{text('Branch sales will appear here.','ستظهر مبيعات الفروع هنا.')}</p></div>;
+            return rows.some(r=>r.sales||r.orders)?<ol className="ops-branch-bars">{rows.map(row=><li key={row.slug}><div><strong>{row.name}</strong><span>{money(row.sales)}</span><span>{num(row.orders)} {text('sales','مبيعات')}</span></div><span className="ops-branch-bar" aria-hidden="true"><span style={{width:`${row.sales?Math.max(4,row.sales/peak*100):0}%`}}/></span></li>)}</ol>:<div className="ops-empty-panel"><OpsIcon name="branches" size={24}/><p>{text('Branch sales will appear here.','ستظهر مبيعات الفروع هنا.')}</p></div>;
           })()}
         </section>
       </div>
@@ -85,7 +85,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
       </section>}
       {role==='admin'&&<section className="ops-panel ops-channel-sales-panel">
         <header><h2>{text('Sales by order channel','المبيعات حسب قناة الطلب')}</h2></header>
-        {data?.salesChannels?.length?<ol className="ops-branch-bars">{data.salesChannels.map(row=><li key={row.key}><div><strong>{ar?row.labelAr:row.label}</strong><span>{money(row.netSalesMinor)} · {num(row.salesCount)}</span></div><span className="ops-branch-bar" aria-hidden="true"><span style={{width:`${Math.max(4,row.shareBps/100)}%`}}/></span></li>)}</ol>:<div className="ops-empty-panel"><OpsIcon name="orders" size={24}/><p>{text('Channel sales will appear here.','ستظهر مبيعات القنوات هنا.')}</p></div>}
+        {data?.salesChannels?.length?<ol className="ops-channel-sales">{data.salesChannels.map(row=><li key={row.key}><strong>{ar?row.labelAr:row.label}</strong><span><small>{text('Net sales','صافي المبيعات')}</small>{money(row.netSalesMinor)}</span><span><small>{text('Number of sales','عدد المبيعات')}</small>{num(row.salesCount)}</span><span className="ops-branch-bar" aria-hidden="true"><span style={{width:`${Math.max(4,row.shareBps/100)}%`}}/></span></li>)}</ol>:<div className="ops-empty-panel"><OpsIcon name="orders" size={24}/><p>{text('Channel sales will appear here.','ستظهر مبيعات القنوات هنا.')}</p></div>}
       </section>}
     </section>
 

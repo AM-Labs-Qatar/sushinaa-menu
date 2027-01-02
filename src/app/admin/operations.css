@@ -283,7 +283,8 @@
 .ops-branch-bars { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-12); }
 .ops-branch-bars li { display:grid; gap:var(--space-6); }
 .ops-branch-bars strong { display:block; font-size:var(--text-12); }
-.ops-branch-bars span { font-size:var(--text-10); color:var(--muted); }
+.ops-branch-bars div { display:flex; justify-content:space-between; gap:var(--space-8); align-items:baseline; }
+.ops-branch-bars span { font-size:var(--text-10); color:var(--muted); font-variant-numeric:tabular-nums; }
 .ops-branch-bar { display:block; height:8px; border-radius:var(--radius-pill); background:var(--admin-c-f3eee7); overflow:hidden; }
 .ops-branch-bar>span { display:block; height:100%; border-radius:inherit; background:var(--admin-c-bc4751); }
 .ops-chart-column { flex:1; height:100%; display:flex; justify-content:end; align-items:center; flex-direction:column; position:relative; min-width:0; }
@@ -670,6 +671,16 @@
 .ops-expand-filter select { min-width:var(--space-160); }
 .ops-expand-stack { display:grid; gap:var(--space-16); }
 .ops-expand-stack h3 { margin:0 0 var(--space-8); font-size:var(--text-13); font-weight:650; }
+.ops-channel-sales { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-12); }
+.ops-channel-sales li { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr); gap:var(--space-8); align-items:end; }
+.ops-channel-sales strong { font-size:var(--text-12); }
+.ops-channel-sales span { font-size:var(--text-12); font-variant-numeric:tabular-nums; text-align:end; }
+.ops-channel-sales small { display:block; color:var(--muted); font-size:var(--text-10); font-weight:500; }
+.ops-channel-sales .ops-branch-bar { grid-column:1 / -1; }
+@media (max-width: 600px) {
+  .ops-channel-sales li { grid-template-columns:1fr 1fr; }
+  .ops-channel-sales strong { grid-column:1 / -1; }
+}
 .ops-daily-sales-panel { margin-top:var(--space-12); }
 .ops-daily-sales-panel header small { display:block; margin-top:var(--space-3); color:var(--muted); font-size:var(--text-12); }
 .ops-daily-sales-table { overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%; min-width:0; }
