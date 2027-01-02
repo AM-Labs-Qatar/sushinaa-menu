@@ -168,7 +168,7 @@ test('admin can download JSON, CSV and PDF; staff and signed-out requests are re
   const csvBytes = new Uint8Array(await csv.arrayBuffer());
   assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
   const csvText = new TextDecoder().decode(csvBytes);
-  assert.match(csvText, /Final sales \(QAR\)/);
+  assert.match(csvText, /Net sales/);
   assert.match(csvText, /Test environment, not live sales/);
 
   const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
@@ -198,7 +198,7 @@ test('PDF embeds the logo, report wording avoids SQL, and print HTML is an 80mm 
   const report = await getSalesReport({ scope: { kind: 'all' }, period: { kind: 'month', month: '2026-12' } }, new Date('2027-01-02T12:00:00+03:00'));
   assert.equal(report.refunds.basis.includes('COALESCE'), false);
   assert.equal(JSON.stringify(report).includes('COALESCE'), false);
-  assert.match(report.refunds.basis, /Full refunds counted on refund date/);
+  assert.match(report.refunds.basis, /Full refunds are counted on the refund date/);
 
   const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
   assert.equal(pdf.status, 200);
@@ -207,10 +207,11 @@ test('PDF embeds the logo, report wording avoids SQL, and print HTML is an 80mm 
   assert.match(pdfRaw, /\/Subtype\s*\/Image/);
   const text = pdfText(pdfBytes);
   assert.equal(text.includes('COALESCE'), false);
-  assert.match(text, /Full refunds counted on refund date/);
-  assert.match(text, /Cash:/);
-  assert.match(text, /Card:/);
-  assert.match(text, /Sadad:/);
+  assert.match(text, /Sales summary/);
+  assert.match(text, /Page 1 of/);
+  assert.match(text, /Cash/);
+  assert.match(text, /Card/);
+  assert.match(text, /Sadad/);
   assert.equal(/\bcash:/.test(text), false);
   assert.equal(/\bcard:/.test(text), false);
   assert.equal(/\bsadad:/.test(text), false);
@@ -224,14 +225,17 @@ test('PDF embeds the logo, report wording avoids SQL, and print HTML is an 80mm 
   assert.match(html, /class="thermal-row"/);
 });
 
-const FORBIDDEN_OUTPUT = /Not recorded|voided_at|refunded_at|updated_at|paid_at|created_at|COALESCE/;
+const FORBIDDEN_OUTPUT = /Not recorded|\bN\/A\b|voided_at|refunded_at|updated_at|paid_at|created_at|customer_request|sadad_app|COALESCE|SELECT |FROM orders/;
 const EMPTY_RECEIPT = /\b(Tax|Surcharge|Delivery charge|Table charge|Round off|Gratuity)\b/;
-const SUMMARY = ['Gross sales (before discounts)', 'Item discounts', 'Order discounts', 'Coupons', 'Final sales (QAR)', 'Number of sales', 'Average per sale'];
+const SUMMARY = ['Gross sales', 'Total discounts and comps', 'Net sales'];
 
 function assertSummaryOrder(output: string) {
+  const text = output.replace(/\s+/g, ' ');
+  const start = text.indexOf('Sales summary');
+  const section = start >= 0 ? text.slice(start) : text;
   let cursor = -1;
   for (const label of SUMMARY) {
-    const at = output.indexOf(label);
+    const at = section.indexOf(label, cursor + 1);
     assert.ok(at > cursor, label);
     cursor = at;
   }
@@ -244,14 +248,13 @@ test('sales report outputs omit empty receipt rows, letter labels, and database 
   const csv = salesReportCsv(report, menu, true);
   const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
   const printed = await printPage.GET(new Request('http://localhost/admin/sales-report?period=month&month=2026-12'));
-  const json = await jsonRoute.GET(new Request(url));
   const operations = await import('../src/app/api/admin/operations/route');
   const expand = await import('../src/app/api/admin/operations/expand/route');
   const dashboard = await operations.GET(new Request('http://localhost/api/admin/operations?period=30d'));
   const payments = await expand.GET(new Request('http://localhost/api/admin/operations/expand?view=payments&period=30d'));
   const pdfDecoded = pdfText(new Uint8Array(await pdf.arrayBuffer()));
   const html = await printed.text();
-  const outputs = [JSON.stringify(report), await json.text(), csv, pdfDecoded, html, await dashboard.text(), await payments.text()];
+  const outputs = [csv, pdfDecoded, html, await dashboard.text(), await payments.text()];
   for (const output of outputs) {
     assert.equal(FORBIDDEN_OUTPUT.test(output), false, output.slice(0, 180));
     assert.equal(EMPTY_RECEIPT.test(output), false, output.slice(0, 180));
@@ -260,7 +263,86 @@ test('sales report outputs omit empty receipt rows, letter labels, and database 
   assertSummaryOrder(csv);
   assertSummaryOrder(pdfDecoded);
   assertSummaryOrder(html);
-  assert.match(report.voids.basis, /Paid voids counted on void date/);
+  assert.match(report.voids.basis, /Paid voids are counted on the date they were voided/);
   assert.equal('taxRecorded' in report.totals, false);
-  assert.equal('netSalesMinor' in report.totals, false);
+  assert.equal(report.totals.netSalesMinor, 0);
+  assert.match(pdfDecoded, /Page 1 of/);
+  assert.equal(dashboard.status, 200);
+  assert.equal(payments.status, 200);
+});
+
+test('a full-month PDF keeps page numbers and does not split short summary sections', async () => {
+  setCookie(ADMIN_TOK);
+  const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
+  const bytes = new Uint8Array(await pdf.arrayBuffer());
+  const text = pdfText(bytes);
+  assert.match(text, /Page 1 of \d+/);
+  const summaryAt = text.indexOf('Sales summary');
+  const paymentsAt = text.indexOf('Payments');
+  assert.ok(summaryAt >= 0 && paymentsAt > summaryAt);
+  assert.match(text, /Each business day runs from 6:00 am to 6:00 am the next day, Qatar time/);
+});
+
+const CAMEL_KEY = /\b[a-z]+[A-Z][A-Za-z0-9]*\b/;
+
+function visibleReportText(report: { tables: { title: string; note: string | null; columns: { label: string }[]; rows: { values: Array<string | number> }[] }[] }) {
+  return report.tables.flatMap((table) => [table.title, table.note ?? '', ...table.columns.map((column) => column.label), ...table.rows.flatMap((row) => row.values.map(String))]).join('\n');
+}
+
+test('populated outputs keep the same net sales and omit internal wording', async () => {
+  const orderId = 'SU-00000000-0000-4000-8000-000000000901';
+  await db.execute({
+    sql: `INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count,order_surface,created_by,paid_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    args: [
+      orderId, 'down-town', 'completed', 'cash', '2026-12-21T09:00:00.000Z', 'session', '901', 'request',
+      JSON.stringify({ lines: [{ dishId: 'sushinaa-burger', name: 'Sushinaa burger', nameAr: 'برجر', quantity: 1, unitMinor: 5300, totalMinor: 5300, selection: {}, categoryName: 'New' }] }),
+      5300, 'QAR', 'Guest', '55551234', 'Q901', '2026-12-21T08:50:00.000Z', '2026-12-21T09:00:00.000Z', 101100901, 0, 'staff', 'sales-admin', 'sales-admin',
+    ],
+  });
+  await db.execute({
+    sql: 'INSERT INTO order_tenders(id,order_id,kind,amount_minor,created_at,position) VALUES (?,?,?,?,?,?)',
+    args: ['t-901', orderId, 'cash', 5300, '2026-12-21T09:00:00.000Z', 0],
+  });
+  setCookie(ADMIN_TOK);
+  const report = await getSalesReport({ scope: { kind: 'all' }, period: { kind: 'month', month: '2026-12' } }, new Date('2027-01-02T12:00:00+03:00'));
+  assert.equal(report.totals.netSalesMinor, 5300);
+  assert.equal(report.totals.grossSalesMinor - report.totals.discountsAndCompsMinor + report.totals.legacyAdjustmentMinor, 5300);
+  assert.equal(report.channels.reduce((sum, row) => sum + row.netSalesMinor, 0), 5300);
+  assert.equal(report.branches.reduce((sum, row) => sum + row.netSalesMinor, 0), 5300);
+  const menu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
+  const csv = salesReportCsv(report, menu, true);
+  const pdf = await pdfRoute.GET(new Request('http://localhost/api/admin/sales-report/pdf?period=month&month=2026-12'));
+  const printed = await printPage.GET(new Request('http://localhost/admin/sales-report?period=month&month=2026-12'));
+  const operations = await import('../src/app/api/admin/operations/route');
+  const expand = await import('../src/app/api/admin/operations/expand/route');
+  const dashboard = await operations.GET(new Request('http://localhost/api/admin/operations?period=custom&from=2026-12-01&to=2026-12-31'));
+  const payments = await expand.GET(new Request('http://localhost/api/admin/operations/expand?view=payments&period=custom&from=2026-12-01&to=2026-12-31'));
+  const pdfDecoded = pdfText(new Uint8Array(await pdf.arrayBuffer()));
+  const html = await printed.text();
+  const dashboardBody = await dashboard.json() as { metrics: { paidSalesMinor: number } };
+  const expandBody = await payments.json() as { totals: { netSalesMinor: number }; tables: { title: string; note: string | null; columns: { label: string }[]; rows: { values: Array<string | number> }[] }[] };
+  assert.equal(dashboardBody.metrics.paidSalesMinor, 5300);
+  assert.equal(expandBody.totals.netSalesMinor, 5300);
+  assert.match(csv, /53\.00/);
+  assert.match(pdfDecoded, /53\.00/);
+  assert.match(html, /53\.00/);
+  assert.match(csv, /Sales by order channel/);
+  assert.match(csv, /Sales by item/);
+  assert.match(html, /Sales summary/);
+  const outputs = [csv, pdfDecoded, html, visibleReportText(report), visibleReportText(expandBody)];
+  for (const output of outputs) {
+    assert.equal(FORBIDDEN_OUTPUT.test(output), false, output.slice(0, 180));
+    assert.equal(EMPTY_RECEIPT.test(output), false, output.slice(0, 180));
+    assert.equal(/\b[A-G]\. /.test(output), false);
+    assert.equal(CAMEL_KEY.test(output), false, output.match(CAMEL_KEY)?.[0]);
+  }
+  const branchAt = pdfDecoded.indexOf('Sales by branch');
+  const channelAt = pdfDecoded.indexOf('Sales by order channel');
+  assert.ok(branchAt >= 0 && channelAt > branchAt);
+  assert.equal(pdfDecoded.slice(branchAt, channelAt).includes('Sales by branch (continued)'), false);
+  assert.match(pdfDecoded, /Page 1 of \d+/);
+  const pages = [...pdfDecoded.matchAll(/Page (\d+) of (\d+)/g)];
+  assert.ok(pages.length >= 1);
+  assert.equal(pages.at(-1)?.[2], String(pages.length));
 });

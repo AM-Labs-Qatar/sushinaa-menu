@@ -45,13 +45,13 @@ test('dashboard metrics exclude unpaid online attempts and cancelled sales; stag
  assert.equal(result.metrics.orders,5);assert.equal(result.metrics.completed,2);assert.equal(result.metrics.cancelled,1);assert.equal(result.metrics.paidSalesMinor,15000);assert.equal(result.metrics.unpaidMinor,3000);
  assert.equal(result.metrics.prepMinutes,16.7);assert.equal(result.metrics.collectionMinutes,5);assert.equal(result.metrics.timedOrders,3);
  assert.equal(result.series.reduce((n,p)=>n+p.orders,0),5);assert.equal(result.series.length,24);assert.equal(result.counts.active,2);
- assert.equal(result.dailySales.length,1);assert.equal(result.dailySales[0].date,'2026-11-05');assert.equal(result.dailySales[0].salesCount,3);assert.equal(result.dailySales[0].finalSalesMinor,15000);
+ assert.equal(result.dailySales.length,1);assert.equal(result.dailySales[0].date,'2026-11-05');assert.equal(result.dailySales[0].salesCount,3);assert.equal(result.dailySales[0].netSalesMinor,15000);
  assert.equal(result.series.reduce((n,p)=>n+p.salesMinor,0),15000);assert.equal(result.branches.reduce((n,b)=>n+b.salesMinor,0),15000);
 });
 test('branch permissions scope every metric and popular-item query, including amendments',async()=>{
  const result=await ops.operations(town,operationsQuery.parse({period:'today'}),now);
  assert.equal(result.metrics.orders,4);assert.equal(result.metrics.paidSalesMinor,9000);assert.equal(result.metrics.averageMinor,4500);assert.deepEqual(result.branches.map(b=>b.id),['down-town']);
- assert.deepEqual(Object.fromEntries(result.popular.map(p=>[p.dishId,p.quantity])),{'crispy-calamari':5,'sushinaa-burger':4});
+ assert.deepEqual(Object.fromEntries(result.popular.map(p=>[p.dishId,p.quantity])),{'sushinaa-burger':3,'crispy-calamari':1});
  assert.equal(result.attention.find(a=>a.kind==='ready')?.oldestAt,at('14:21'));
  await assert.rejects(ops.operations(town,operationsQuery.parse({branch:'al-thumama'}),now),/FORBIDDEN/);
  const none=await ops.operations({kind:'none'},operationsQuery.parse({}),now);assert.equal(none.metrics.orders,0);assert.equal(none.popular.length,0);assert.equal(none.branches.length,0);

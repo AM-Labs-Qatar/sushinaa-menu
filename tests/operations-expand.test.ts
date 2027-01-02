@@ -202,7 +202,7 @@ test('daily sales expand uses the shared report and includes a single-day row', 
   if (result.view !== 'payments') return;
   assert.equal(result.rows.length, 1);
   assert.equal(result.rows[0]?.date, '2026-11-05');
-  assert.equal(result.totals.finalSalesMinor, 14500);
+  assert.equal(result.totals.netSalesMinor, 14500);
   assert.equal(result.totals.salesCount, 3);
   assert.equal(result.rows[0]?.payments.find((line) => line.key === 'cash')?.amountMinor, 4000);
   assert.equal(result.rows[0]?.payments.find((line) => line.key === 'card')?.amountMinor, 6000);
@@ -210,5 +210,5 @@ test('daily sales expand uses the shared report and includes a single-day row', 
   const scoped = await expand.operationsExpand(town, operationsQuery.parse({ period: 'today' }), 'payments', now);
   assert.equal(scoped.view, 'payments');
   if (scoped.view !== 'payments') return;
-  assert.equal(scoped.totals.finalSalesMinor, 8500);
+  assert.equal(scoped.totals.netSalesMinor, 8500);
 });

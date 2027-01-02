@@ -24,6 +24,7 @@ let closeBusinessDay: typeof import('../src/ordering/shifts')['closeBusinessDay'
 let getClosedShift: typeof import('../src/ordering/shifts')['getClosedShift'];
 let getClosedBusinessDay: typeof import('../src/ordering/shifts')['getClosedBusinessDay'];
 let getSalesReport: typeof import('../src/ordering/sales-report')['getSalesReport'];
+let recordCashMovement: typeof import('../src/ordering/shifts')['recordCashMovement'];
 let dir: string;
 
 const baseMenu = menuSchema.parse(JSON.parse(readFileSync('data/initial-menu.json', 'utf8')));
@@ -80,6 +81,7 @@ before(async () => {
   ({ correctPaymentMethod } = await import('../src/ordering/payment-correction'));
   ({ openShift, closeShift, closeBusinessDay, getClosedShift, getClosedBusinessDay } = await import('../src/ordering/shifts'));
   ({ getSalesReport } = await import('../src/ordering/sales-report'));
+  ({ recordCashMovement } = await import('../src/ordering/shifts'));
 });
 
 after(() => {
@@ -146,8 +148,8 @@ test('report payments match closed shifts and End of day, and the bridge explain
       line.reportMinor,
     );
   }
-  assert.equal(report.days.reduce((sum, row) => sum + row.finalSalesMinor, 0), report.totals.finalSalesMinor);
-  assert.equal(report.branches.reduce((sum, row) => sum + row.finalSalesMinor, 0), report.totals.finalSalesMinor);
+  assert.equal(report.days.reduce((sum, row) => sum + row.netSalesMinor, 0), report.totals.netSalesMinor);
+  assert.equal(report.branches.reduce((sum, row) => sum + row.netSalesMinor, 0), report.totals.netSalesMinor);
 });
 
 test('paid order edited after payment keeps original cash tender in the report', async () => {
@@ -168,9 +170,21 @@ test('paid order edited after payment keeps original cash tender in the report',
   await closeShift(scope, opened.id, { countedCashMinor: unit, countedCardMinor: 0 }, ctx, t('2026-10-24T09:10:00Z'));
   await closeBusinessDay(scope, { branchId: 'down-town' }, adminCtx, 'admin', t('2026-10-24T09:11:00Z'));
   const report = await getSalesReport({ scope, period: { kind: 'custom', from: '2026-10-24', to: '2026-10-24' } }, t('2026-10-24T18:00:00+03:00'));
-  assert.equal(report.totals.finalSalesMinor, unit - 100);
+  assert.equal(report.totals.netSalesMinor, unit - 100);
   assert.equal(report.totals.payments.find((line) => line.key === 'cash')?.amountMinor, unit);
-  assert.equal(report.totals.paymentBridgeMinor, 100);
+  assert.equal(report.totals.paymentAdjustmentsMinor, 100);
   assert.equal(report.totals.owedBackMinor, 100);
   assert.equal(report.unexplainedBridge.length, 0);
+});
+
+test('closed shift cash movements appear in the cash drawer summary', async () => {
+  const opened = await openShift(scope, { branchId: 'down-town', openingFloatMinor: 5000 }, ctx, t('2026-10-25T09:00:00Z'));
+  await recordCashMovement(scope, opened.id, { kind: 'pay_in', amountMinor: 1500, reason: 'Change from the safe' }, ctx, { role: 'admin' }, t('2026-10-25T09:02:00Z'));
+  await closeShift(scope, opened.id, { countedCashMinor: 6500, countedCardMinor: 0 }, ctx, t('2026-10-25T09:10:00Z'));
+  const report = await getSalesReport({ scope, period: { kind: 'custom', from: '2026-10-25', to: '2026-10-25' } }, t('2026-10-25T18:00:00+03:00'));
+  const drawer = report.tables.find((table) => table.id === 'cash-drawer');
+  assert.ok(drawer);
+  assert.equal(drawer?.rows[0]?.values[1], 5000);
+  assert.equal(drawer?.rows[0]?.values[2], 1500);
+  assert.equal(drawer?.rows[0]?.values[6], 6500);
 });

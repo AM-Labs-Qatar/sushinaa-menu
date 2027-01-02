@@ -26,7 +26,9 @@ async function insertOrder(row: {
   paidAt: string | null;
   createdAt: string;
   total: number;
-  surface?: string;
+  surface?: string | null;
+  createdBy?: string | null;
+  paidBy?: string | null;
   voidedAt?: string | null;
   refundedAt?: string | null;
   coupon?: number;
@@ -37,14 +39,14 @@ async function insertOrder(row: {
     ...(row.coupon ? { coupon: { code: 'SAVE', discountMinor: row.coupon } } : {}),
   };
   await db.execute({
-    sql: `INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count,order_surface,voided_at,refunded_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    sql: `INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count,order_surface,voided_at,refunded_at,created_by,paid_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     args: [
       id(row.n), row.branch ?? 'down-town', row.status ?? 'completed', row.method, row.paidAt,
       'session', String(row.n), 'request', JSON.stringify(snapshot), row.total, 'QAR', `Guest ${row.n}`,
       '55551234', `Q${row.n}`, row.createdAt, row.refundedAt ?? row.voidedAt ?? row.paidAt ?? row.createdAt,
-      101100000 + row.n, 0, row.surface ?? (row.method === 'sadad' || row.method === 'mock' || row.method === 'pay_at_pickup' ? 'pickup' : 'staff'),
-      row.voidedAt ?? null, row.refundedAt ?? null,
+      101100000 + row.n, 0, row.surface === undefined ? (row.method === 'sadad' || row.method === 'mock' || row.method === 'pay_at_pickup' ? 'pickup' : 'staff') : row.surface,
+      row.voidedAt ?? null, row.refundedAt ?? null, row.createdBy ?? null, row.paidBy ?? null,
     ],
   });
 }
@@ -102,10 +104,10 @@ test('December 2026 is a half-open 06:00 Qatar window and leap February includes
 test('empty range returns zeros without NaN', async () => {
   const result = await report.getSalesReport({ scope: all, period: { kind: 'custom', from: '2026-01-01', to: '2026-01-02' } }, new Date('2026-06-01T12:00:00+03:00'));
   assert.equal(result.totals.salesCount, 0);
-  assert.equal(result.totals.finalSalesMinor, 0);
+  assert.equal(result.totals.netSalesMinor, 0);
   assert.equal(result.totals.averagePerSaleMinor, 0);
   assert.equal(result.days.length, 2);
-  assert.ok(result.days.every((day) => day.salesCount === 0 && Number.isFinite(day.finalSalesMinor)));
+  assert.ok(result.days.every((day) => day.salesCount === 0 && Number.isFinite(day.netSalesMinor)));
   assert.equal(Number.isNaN(result.totals.averagePerSaleMinor), false);
 });
 
@@ -119,7 +121,7 @@ test('cash, card, counter Sadad and website Sadad land in one Sadad line', async
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-10', to: '2026-12-10' } }, new Date('2026-12-11T12:00:00+03:00'));
   const pay = Object.fromEntries(result.totals.payments.map((line) => [line.key, line]));
   assert.equal(result.totals.salesCount, 4);
-  assert.equal(result.totals.finalSalesMinor, 14000);
+  assert.equal(result.totals.netSalesMinor, 14000);
   assert.equal(pay.cash.amountMinor, 4000);
   assert.equal(pay.card.amountMinor, 5000);
   assert.equal(pay.sadad.amountMinor, 5000);
@@ -137,7 +139,9 @@ test('split tenders including same-kind splits count each tender line', async ()
   assert.equal(result.totals.salesCount, 1);
   assert.equal(cash.count, 2);
   assert.equal(cash.amountMinor, 5000);
-  assert.equal(result.totals.finalSalesMinor, 5000);
+  assert.equal(result.totals.netSalesMinor, 5000);
+  assert.equal(result.totals.splitOrderCount, 1);
+  assert.match(result.tables.find((table) => table.id === 'payments')?.note ?? '', /split-payment/);
 });
 
 test('line discounts, complimentary items, replaced discounts, order discounts and coupons', async () => {
@@ -168,10 +172,13 @@ test('line discounts, complimentary items, replaced discounts, order discounts a
   });
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-12', to: '2026-12-12' } }, new Date('2026-12-13T12:00:00+03:00'));
   assert.equal(result.totals.grossSalesMinor, 8000);
-  assert.equal(result.totals.itemDiscountMinor, 4500);
+  assert.equal(result.totals.itemDiscountMinor, 500);
+  assert.equal(result.totals.complimentaryMinor, 4000);
   assert.equal(result.totals.orderDiscountMinor, 500);
   assert.equal(result.totals.couponMinor, 500);
-  assert.equal(result.totals.finalSalesMinor, 2500);
+  assert.equal(result.totals.discountsAndCompsMinor, 5500);
+  assert.equal(result.totals.netSalesMinor, 2500);
+  assert.equal(result.totals.grossSalesMinor - result.totals.itemDiscountMinor - result.totals.complimentaryMinor - result.totals.orderDiscountMinor - result.totals.couponMinor + result.totals.legacyAdjustmentMinor, result.totals.netSalesMinor);
   assert.equal(result.warnings.length, 0);
 });
 
@@ -188,7 +195,7 @@ test('voided lines are removed items, not discounts', async () => {
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-13', to: '2026-12-13' } }, new Date('2026-12-14T12:00:00+03:00'));
   assert.equal(result.totals.itemDiscountMinor, 0);
   assert.equal(result.totals.grossSalesMinor, 4000);
-  assert.equal(result.totals.finalSalesMinor, 4000);
+  assert.equal(result.totals.netSalesMinor, 4000);
 });
 
 test('unpaid, failed, cancelled, voids, refunds, mock and late payments stay out of sales', async () => {
@@ -218,7 +225,7 @@ test('unpaid, failed, cancelled, voids, refunds, mock and late payments stay out
   });
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-14', to: '2026-12-14' } }, new Date('2026-12-15T12:00:00+03:00'));
   assert.equal(result.totals.salesCount, 0);
-  assert.equal(result.totals.finalSalesMinor, 0);
+  assert.equal(result.totals.netSalesMinor, 0);
   assert.equal(result.unpaid.count, 1);
   assert.equal(result.voids.count, 1);
   assert.equal(result.voids.amountMinor, 1700);
@@ -239,9 +246,9 @@ test('Qatar 05:59:59 belongs to the previous business day and 06:00 starts the n
   const previous = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-15', to: '2026-12-15' } }, new Date('2026-12-17T12:00:00+03:00'));
   const next = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-16', to: '2026-12-16' } }, new Date('2026-12-17T12:00:00+03:00'));
   assert.equal(previous.totals.salesCount, 2);
-  assert.equal(previous.totals.finalSalesMinor, 2400);
+  assert.equal(previous.totals.netSalesMinor, 2400);
   assert.equal(next.totals.salesCount, 1);
-  assert.equal(next.totals.finalSalesMinor, 1200);
+  assert.equal(next.totals.netSalesMinor, 1200);
 });
 
 test('two branches and All branches add up, and a later-month refund stays out of the sale month', async () => {
@@ -251,9 +258,9 @@ test('two branches and All branches add up, and a later-month refund stays out o
   await tender(51, 'cash', 2300);
   const november = await report.getSalesReport({ scope: all, period: { kind: 'month', month: '2026-11' } }, new Date('2026-12-15T12:00:00+03:00'));
   const townOnly = await report.getSalesReport({ scope: all, branch: 'down-town', period: { kind: 'month', month: '2026-11' } }, new Date('2026-12-15T12:00:00+03:00'));
-  assert.equal(november.totals.finalSalesMinor, 2200);
-  assert.equal(november.branches.reduce((sum, row) => sum + row.finalSalesMinor, 0), 2200);
-  assert.equal(townOnly.totals.finalSalesMinor, 0);
+  assert.equal(november.totals.netSalesMinor, 2200);
+  assert.equal(november.branches.reduce((sum, row) => sum + row.netSalesMinor, 0), 2200);
+  assert.equal(townOnly.totals.netSalesMinor, 0);
   const december = await report.getSalesReport({ scope: town, period: { kind: 'month', month: '2026-12' } }, new Date('2026-12-15T12:00:00+03:00'));
   assert.equal(december.refunds.amountMinor >= 2300, true);
 });
@@ -277,10 +284,10 @@ test('post-payment adjustments keep recorded tenders and explain the payment bri
     args: ['adj-70', id(70), 'e-70', 1000, at('2026-12-17T12:05:00+03:00'), null],
   });
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-17', to: '2026-12-17' } }, new Date('2026-12-18T12:00:00+03:00'));
-  assert.equal(result.totals.finalSalesMinor, 3000);
+  assert.equal(result.totals.netSalesMinor, 3000);
   assert.equal(result.totals.payments.find((line) => line.key === 'cash')?.amountMinor, 4000);
   assert.equal(result.totals.recordedPaymentsMinor, 4000);
-  assert.equal(result.totals.paymentBridgeMinor, 1000);
+  assert.equal(result.totals.paymentAdjustmentsMinor, 1000);
   assert.equal(result.totals.owedBackMinor, 1000);
   assert.equal(result.unexplainedBridge.length, 0);
 });
@@ -292,7 +299,7 @@ test('payment correction rewrites tenders and the report uses the current method
   const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-18', to: '2026-12-18' } }, new Date('2026-12-19T12:00:00+03:00'));
   assert.equal(result.totals.payments.find((line) => line.key === 'cash')?.amountMinor, 2600);
   assert.equal(result.totals.payments.find((line) => line.key === 'card')?.amountMinor, 0);
-  assert.equal(result.totals.finalSalesMinor, 2600);
+  assert.equal(result.totals.netSalesMinor, 2600);
 });
 
 test('pay at pickup appears only when it has data', async () => {
@@ -315,6 +322,82 @@ test('month-end 05:59:59 stays in December and a future start is rejected', asyn
   await insertOrder({ n: 60, method: 'cash', paidAt: at('2027-01-01T05:59:59+03:00'), createdAt: at('2026-12-31T23:00:00+03:00'), total: 1400 });
   await tender(60, 'cash', 1400);
   const december = await report.getSalesReport({ scope: town, period: { kind: 'month', month: '2026-12' } }, new Date('2027-01-02T12:00:00+03:00'));
-  assert.equal(december.days.find((day) => day.date === '2026-12-31')?.finalSalesMinor, 1400);
+  assert.equal(december.days.find((day) => day.date === '2026-12-31')?.netSalesMinor, 1400);
   assert.throws(() => report.resolveSalesPeriod({ kind: 'custom', from: '2027-02-01', to: '2027-02-02' }, new Date('2027-01-02T12:00:00+03:00')));
+});
+
+test('section totals equal net sales and discount breakdowns match the summary', async () => {
+  const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-12', to: '2026-12-12' } }, new Date('2026-12-13T12:00:00+03:00'));
+  const net = result.totals.netSalesMinor;
+  assert.equal(result.totals.grossSalesMinor - result.totals.discountsAndCompsMinor + result.totals.legacyAdjustmentMinor, net);
+  assert.equal(result.channels.reduce((sum, row) => sum + row.netSalesMinor, 0), net);
+  assert.equal(result.days.reduce((sum, row) => sum + row.netSalesMinor, 0), net);
+  assert.equal(result.hours.reduce((sum, row) => sum + row.salesMinor, 0), net);
+  assert.equal(result.weekdays.reduce((sum, row) => sum + row.salesMinor, 0), net);
+  const items = result.tables.find((table) => table.id === 'items');
+  const categories = result.tables.find((table) => table.id === 'categories');
+  const cashiers = result.tables.find((table) => table.id === 'cashiers');
+  const coupons = result.tables.find((table) => table.id === 'coupons');
+  const reasons = result.tables.find((table) => table.id === 'discount-reasons');
+  assert.equal(items?.rows.at(-1)?.values.at(-1), net);
+  assert.equal(categories?.rows.at(-1)?.values[4], net);
+  assert.equal(cashiers?.rows.at(-1)?.values.at(-1), result.totals.recordedPaymentsMinor);
+  assert.equal(coupons?.rows.at(-1)?.values[3], result.totals.couponMinor);
+  assert.equal(reasons?.rows.at(-1)?.values[1], result.totals.itemDiscountMinor + result.totals.complimentaryMinor + result.totals.orderDiscountMinor);
+  assert.equal(result.totals.recordedPaymentsMinor - result.totals.paymentAdjustmentsMinor, net);
+  assert.ok(result.channels.some((row) => row.key === 'staff' && row.salesCount > 0));
+  assert.equal(result.totals.zeroValueOrderCount, 1);
+  assert.match(result.tables.find((table) => table.id === 'payments')?.note ?? '', /zero-value/);
+});
+
+test('channels, edits, coupons, deleted dishes, purged orders and choices stay consistent', async () => {
+  await insertOrder({
+    n: 80, method: 'cash', paidAt: at('2026-12-20T12:00:00+03:00'), createdAt: at('2026-12-20T11:50:00+03:00'),
+    total: 4500, surface: 'staff', createdBy: 'cashier1', paidBy: 'cashier1',
+    lines: [{ ...burger, unitMinor: 4000, totalMinor: 4000, categoryName: 'Mains', selection: { extras: ['spicy-mayo'] }, extras: [{ id: 'spicy-mayo', name: 'Spicy mayo' }], kind: { type: 'addons', extras: [{ id: 'spicy-mayo', name: 'Spicy mayo' }] } }],
+  });
+  await tender(80, 'cash', 4500);
+  await db.execute({
+    sql: 'INSERT INTO order_edits(id,order_id,kind,line_id,payload,reason_code,actor,before_total_minor,after_total_minor,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    args: ['e-80a', id(80), 'add_item', null, JSON.stringify({ kind: 'add_item', line: { id: 'A1', dishId: 'gone-dish', name: 'Old sauce', nameAr: 'صوص', quantity: 1, unitMinor: 500, note: '', voided: false, compliment: false, discount: null, selection: {}, categoryName: 'Sauces', categoryNameAr: 'صلصات', categoryOrder: 1 } }), 'customer_request', 'cashier1', 4000, 4500, at('2026-12-20T11:55:00+03:00')],
+  });
+  await insertOrder({
+    n: 81, method: 'sadad', paidAt: at('2026-12-20T13:00:00+03:00'), createdAt: at('2026-12-20T12:50:00+03:00'),
+    total: 3000, surface: 'pickup', coupon: 500,
+    lines: [{ dishId: 'retired-roll', name: 'Retired roll', nameAr: 'رول', quantity: 1, unitMinor: 3500, totalMinor: 3500, selection: { protein: 'salmon' }, kind: { type: 'roll', proteins: [{ id: 'salmon', name: 'Salmon' }] } }],
+  });
+  await db.execute({ sql: 'UPDATE orders SET snapshot=? WHERE id=?', args: [JSON.stringify({ lines: [{ dishId: 'retired-roll', name: 'Retired roll', nameAr: 'رول', quantity: 1, unitMinor: 3500, totalMinor: 3500, selection: { protein: 'salmon' }, kind: { type: 'roll', proteins: [{ id: 'salmon', name: 'Salmon' }] } }], coupon: { code: 'SAVE2', kind: 'amount', discountMinor: 500 } }), id(81)] });
+  await insertOrder({
+    n: 82, method: 'card', paidAt: at('2026-12-20T14:00:00+03:00'), createdAt: at('2026-12-20T13:50:00+03:00'),
+    total: 2000, surface: 'pickup', coupon: 0,
+    lines: [{ ...burger, dishId: 'sushinaa-burger', unitMinor: 2500, totalMinor: 2500 }],
+  });
+  await tender(82, 'card', 2000);
+  await db.execute({ sql: 'UPDATE orders SET snapshot=? WHERE id=?', args: [JSON.stringify({ lines: [{ ...burger, unitMinor: 2500, totalMinor: 2500 }], coupon: { code: 'SAVE3', kind: 'percent', discountMinor: 500 } }), id(82)] });
+  await insertOrder({ n: 83, method: 'cash', paidAt: at('2026-12-20T15:00:00+03:00'), createdAt: at('2026-12-20T14:50:00+03:00'), total: 1000 });
+  await tender(83, 'cash', 1000);
+  await db.execute({ sql: 'DELETE FROM order_tenders WHERE order_id=?', args: [id(83)] });
+  await db.execute({ sql: 'DELETE FROM orders WHERE id=?', args: [id(83)] });
+
+  const result = await report.getSalesReport({ scope: town, period: { kind: 'custom', from: '2026-12-20', to: '2026-12-20' } }, new Date('2026-12-21T12:00:00+03:00'));
+  assert.equal(result.totals.salesCount, 3);
+  assert.equal(result.channels.find((row) => row.key === 'staff')?.netSalesMinor, 4500);
+  assert.equal(result.channels.find((row) => row.key === 'pickup')?.label, 'Website car pickup');
+  assert.equal(result.channels.find((row) => row.key === 'pickup')?.netSalesMinor, 5000);
+  assert.equal(result.channels.reduce((sum, row) => sum + row.netSalesMinor, 0), result.totals.netSalesMinor);
+  assert.equal(result.totals.couponMinor, 1000);
+  const coupons = result.tables.find((table) => table.id === 'coupons');
+  assert.equal(coupons?.rows.filter((row) => !row.total).length, 2);
+  assert.equal(coupons?.rows.at(-1)?.values[3], 1000);
+  const items = result.tables.find((table) => table.id === 'items');
+  assert.ok(items?.rows.some((row) => row.values[1] === 'Retired roll'));
+  assert.ok(items?.rows.some((row) => row.values[0] === 'Other items' && row.values[1] === 'Retired roll'));
+  const paid = result.tables.find((table) => table.id === 'paid-addons');
+  assert.ok(paid?.rows.some((row) => row.values[0] === 'Spicy mayo'));
+  assert.ok(paid?.rows.some((row) => row.values[0] === 'Old sauce'));
+  assert.equal(paid?.rows.some((row) => row.values[0] === 'Burger'), false);
+  const choices = result.tables.find((table) => table.id === 'choices');
+  assert.ok(choices?.rows.some((row) => row.values[0] === 'Salmon'));
+  assert.equal(result.tables.find((table) => table.id === 'items')?.rows.at(-1)?.values.at(-1), result.totals.netSalesMinor);
+  assert.equal(result.branches.reduce((sum, row) => sum + row.netSalesMinor, 0), result.totals.netSalesMinor);
 });
