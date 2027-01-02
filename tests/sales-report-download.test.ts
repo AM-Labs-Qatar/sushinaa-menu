@@ -223,9 +223,11 @@ test('PDF embeds the logo, report wording avoids SQL, and print HTML is an 80mm 
   assert.match(html, /\.thermal-row > :last-child \{[^}]*text-align: right/);
   assert.match(html, /font: 10\.5pt\/1\.3 Arial, Helvetica, sans-serif/);
   assert.match(html, /class="thermal-row"/);
+  assert.equal(html.includes('thermal-detail'), false);
+  assert.match(html, /<p class="thermal-row"><span>Cash<\/span><span>/);
 });
 
-const FORBIDDEN_OUTPUT = /Not recorded|\bN\/A\b|voided_at|refunded_at|updated_at|paid_at|created_at|customer_request|sadad_app|COALESCE|SELECT |FROM orders/;
+const FORBIDDEN_OUTPUT = /Not recorded|\bN\/A\b|voided_at|refunded_at|updated_at|paid_at|created_at|customer_request|sadad_app|COALESCE|SELECT |FROM orders|·/;
 const EMPTY_RECEIPT = /\b(Tax|Surcharge|Delivery charge|Table charge|Round off|Gratuity)\b/;
 const SUMMARY = ['Gross sales', 'Total discounts and comps', 'Net sales'];
 
@@ -320,16 +322,27 @@ test('populated outputs keep the same net sales and omit internal wording', asyn
   const payments = await expand.GET(new Request('http://localhost/api/admin/operations/expand?view=payments&period=custom&from=2026-12-01&to=2026-12-31'));
   const pdfDecoded = pdfText(new Uint8Array(await pdf.arrayBuffer()));
   const html = await printed.text();
-  const dashboardBody = await dashboard.json() as { metrics: { paidSalesMinor: number } };
-  const expandBody = await payments.json() as { totals: { netSalesMinor: number }; tables: { title: string; note: string | null; columns: { label: string }[]; rows: { values: Array<string | number> }[] }[] };
+  const dashboardText = await dashboard.text();
+  const expandText = await payments.text();
+  const dashboardBody = JSON.parse(dashboardText) as { metrics: { paidSalesMinor: number } };
+  const expandBody = JSON.parse(expandText) as { totals: { netSalesMinor: number }; tables: { title: string; note: string | null; columns: { label: string }[]; rows: { values: Array<string | number> }[] }[] };
   assert.equal(dashboardBody.metrics.paidSalesMinor, 5300);
   assert.equal(expandBody.totals.netSalesMinor, 5300);
+  assert.equal(FORBIDDEN_OUTPUT.test(dashboardText), false);
+  assert.equal(FORBIDDEN_OUTPUT.test(expandText), false);
   assert.match(csv, /53\.00/);
   assert.match(pdfDecoded, /53\.00/);
   assert.match(html, /53\.00/);
   assert.match(csv, /Sales by order channel/);
   assert.match(csv, /Sales by item/);
   assert.match(html, /Sales summary/);
+  assert.equal(html.includes('thermal-detail'), false);
+  assert.match(html, /<p class="thermal-row"><span>Cash<\/span><span>53\.00 QAR<\/span><\/p>/);
+  assert.equal(html.includes('>Number of payments<'), false);
+  const dashboardSource = readFileSync('src/components/admin/Dashboard.tsx', 'utf8');
+  assert.equal(dashboardSource.includes(' · '), false);
+  assert.match(dashboardSource, /Sales by order channel/);
+  assert.match(dashboardSource, /Number of sales/);
   const outputs = [csv, pdfDecoded, html, visibleReportText(report), visibleReportText(expandBody)];
   for (const output of outputs) {
     assert.equal(FORBIDDEN_OUTPUT.test(output), false, output.slice(0, 180));
