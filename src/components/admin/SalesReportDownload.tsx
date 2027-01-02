@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { useLocale } from '@/i18n/locale';
 import { currentBusinessMonth, previousCompletedBusinessMonth } from '@/ordering/sales-report-period';
-import { useModal } from './Fields';
+import { TextField, useModal } from './Fields';
 import { Button } from '@/components/ui/Button';
 import { printThermalHtml } from './print-ticket';
 
@@ -134,36 +134,30 @@ function SalesReportDialog({
 }) {
   useModal(dialog);
   return (
-    <dialog ref={dialog} aria-labelledby="sales-report-title" onClose={onClose} onCancel={onClose}>
+    <dialog ref={dialog} className="sales-report-dialog" aria-labelledby="sales-report-title" onClose={onClose} onCancel={onClose}>
       <header className="admin-dialog-head">
         <h2 id="sales-report-title">{text('Download sales report', 'تنزيل تقرير المبيعات')}</h2>
         <button type="button" onClick={() => dialog.current?.close()}>{text('Close', 'إغلاق')}</button>
       </header>
       <div className="admin-dialog-body">
-        <div className="ops-date-controls">
-          <label>
-            <input type="radio" name="sales-report-mode" checked={mode === 'month'} onChange={() => setMode('month')} />
-            {text('Month', 'شهر')}
-          </label>
-          <label>
-            <input type="radio" name="sales-report-mode" checked={mode === 'custom'} onChange={() => setMode('custom')} />
-            {text('Custom dates', 'تواريخ مخصصة')}
-          </label>
+        <div className="ops-segment" role="group" aria-label={text('Report period', 'فترة التقرير')}>
+          <button type="button" aria-pressed={mode === 'month'} onClick={() => setMode('month')}>{text('Month', 'شهر')}</button>
+          <button type="button" aria-pressed={mode === 'custom'} onClick={() => setMode('custom')}>{text('Custom dates', 'تواريخ مخصصة')}</button>
         </div>
         {mode === 'month' ? (
-          <label>
-            {text('Month', 'شهر')}
-            <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+          <label className="admin-field sales-report-month">
+            <span className="sr-only">{text('Month', 'شهر')}</span>
+            <input type="month" aria-label={text('Month', 'شهر')} value={month} onChange={(event) => setMonth(event.target.value)} />
           </label>
         ) : (
-          <div className="ops-date-controls">
-            <input type="date" aria-label={text('From', 'من')} value={from} onChange={(event) => setFrom(event.target.value)} />
-            <input type="date" aria-label={text('To', 'إلى')} value={to} onChange={(event) => setTo(event.target.value)} />
+          <div className="sales-report-dates">
+            <TextField label={text('From', 'من')} type="date" value={from} onChange={setFrom} />
+            <TextField label={text('To', 'إلى')} type="date" value={to} onChange={setTo} />
           </div>
         )}
-        <div className="ops-date-controls">
-          <button type="button" onClick={() => { setMode('month'); setMonth(lastMonth); }}>{text('Last month', 'الشهر الماضي')}</button>
-          <button type="button" onClick={() => { setMode('month'); setMonth(thisMonth); }}>{text('This month', 'هذا الشهر')}</button>
+        <div className="sales-report-shortcuts">
+          <Button type="button" variant="secondary" onClick={() => { setMode('month'); setMonth(lastMonth); }}>{text('Last month', 'الشهر الماضي')}</Button>
+          <Button type="button" variant="secondary" onClick={() => { setMode('month'); setMonth(thisMonth); }}>{text('This month', 'هذا الشهر')}</Button>
         </div>
         {error && <p className="ops-inline-message ops-message-error" role="alert">{error}</p>}
       </div>
