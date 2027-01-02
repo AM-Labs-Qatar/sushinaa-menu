@@ -10,6 +10,7 @@ import { formatMinor } from '@/lib/money';
 import type { Role } from '@/cms/permissions';
 import { OpsIcon,useAdminClock,useOperations } from './OperationsUI';
 import { DashboardExpand } from './DashboardExpand';
+import { SalesReportDownload } from './SalesReportDownload';
 import type { ExpandView } from '@/ordering/operations-contracts';
 
 export type OrderIntent={status?:string;unprinted?:boolean;orderId?:string;view?:'active'|'history'|'voided'};
@@ -43,7 +44,7 @@ export function Dashboard({menu,onEdit,onMenu,onOrders,onBranches,branch,role}:{
     </section>
 
     <section className="ops-layer" aria-labelledby="ops-layer-performance">
-      <div className="ops-section-heading"><h2 id="ops-layer-performance">{text('Performance','الأداء')}</h2>{dateControls}</div>
+      <div className="ops-section-heading"><h2 id="ops-layer-performance">{text('Performance','الأداء')}</h2><div className="ops-expand-head-actions">{role==='admin'&&<SalesReportDownload branch={branch}/>}{dateControls}</div></div>
       {!valid&&<p className="ops-inline-message" role="status">{text('Choose a date range of up to 92 days.','اختر فترة لا تتجاوز ٩٢ يوماً.')}</p>}
       {failed&&<div className="ops-inline-message ops-message-error" role="alert">{text('Could not refresh figures. Showing the last available data.','تعذّر تحديث الأرقام. تُعرض آخر البيانات المتاحة.')}<button onClick={refresh}>{text('Retry','إعادة المحاولة')}</button></div>}
       <div className="ops-metrics">

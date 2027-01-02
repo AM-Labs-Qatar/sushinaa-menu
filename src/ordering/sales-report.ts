@@ -65,6 +65,8 @@ export type SalesReportBranch = {
   recordedPaymentsMinor: number;
 };
 
+export type SalesReportBranchDay = SalesReportDay & { branchId: BranchId };
+
 export type SalesReportTotals = {
   salesCount: number;
   complimentaryCount: number;
@@ -127,6 +129,7 @@ export type SalesReport = {
   totals: SalesReportTotals;
   days: SalesReportDay[];
   branches: SalesReportBranch[];
+  branchDays: SalesReportBranchDay[];
   voids: { count: number; amountMinor: number; basis: string };
   refunds: { count: number; amountMinor: number; basis: string };
   unpaid: { count: number; amountMinor: number };
@@ -227,6 +230,8 @@ function monthBounds(month: string): { from: string; to: string } {
 export function businessDayStartIso(date: string): string {
   return new Date(`${date}T${String(BUSINESS_DAY_CUTOFF_HOUR).padStart(2, '0')}:00:00+03:00`).toISOString();
 }
+
+export { currentBusinessMonth, previousCompletedBusinessMonth } from './sales-report-period';
 
 export function resolveSalesPeriod(period: SalesReportPeriod, now = new Date()) {
   const bounds = period.kind === 'month'
@@ -466,6 +471,7 @@ export async function getSalesReport(
   const days = new Map(period.dates.map((date) => [date, emptyDay(date, includePickupProbe)]));
   const dayBags = new Map(period.dates.map((date) => [date, emptyBag()]));
   const branchBags = new Map<string, { salesCount: number; finalSalesMinor: number; bag: PaymentBag }>();
+  const branchDayBags = new Map<string, { day: SalesReportDay; bag: PaymentBag }>();
   const totalsBag = emptyBag();
   const warnings: SalesReportWarning[] = [];
   const unexplainedBridge: SalesReportBridgeGap[] = [];
@@ -538,6 +544,20 @@ export async function getSalesReport(
     branch.finalSalesMinor += stored;
     addBag(branch.bag, bagFromAllocation(orderAlloc, [order]));
     branchBags.set(order.branchId, branch);
+
+    const branchDayKey = `${order.branchId}:${order.businessDate}`;
+    const branchDay = branchDayBags.get(branchDayKey) ?? { day: emptyDay(order.businessDate, includePickupProbe), bag: emptyBag() };
+    branchDay.day.salesCount += 1;
+    if (stored === 0) branchDay.day.complimentaryCount += 1;
+    branchDay.day.itemDiscountMinor += money.itemDiscountMinor;
+    branchDay.day.complimentaryMinor += money.complimentaryMinor;
+    branchDay.day.netSalesMinor += money.netSalesMinor;
+    branchDay.day.orderDiscountMinor += money.orderDiscountMinor;
+    branchDay.day.couponMinor += money.couponMinor;
+    branchDay.day.discountMinor += money.discountMinor;
+    branchDay.day.finalSalesMinor += stored;
+    addBag(branchDay.bag, bagFromAllocation(orderAlloc, [order]));
+    branchDayBags.set(branchDayKey, branchDay);
 
     const recorded = orderRecordedMinor(order, loaded.tenders);
     const difference = recorded - stored;
@@ -629,6 +649,11 @@ export async function getSalesReport(
       day.voidCount += 1;
       day.voidMinor += Number(row.total_minor);
     }
+    const branchDayKey = `${String(row.branch_id)}:${date}`;
+    const branchDay = branchDayBags.get(branchDayKey) ?? { day: emptyDay(date, includePickupProbe), bag: emptyBag() };
+    branchDay.day.voidCount += 1;
+    branchDay.day.voidMinor += Number(row.total_minor);
+    branchDayBags.set(branchDayKey, branchDay);
   }
   let refundCount = 0;
   let refundMinor = 0;
@@ -641,6 +666,11 @@ export async function getSalesReport(
       day.refundCount += 1;
       day.refundMinor += Number(row.total_minor);
     }
+    const branchDayKey = `${String(row.branch_id)}:${date}`;
+    const branchDay = branchDayBags.get(branchDayKey) ?? { day: emptyDay(date, includePickupProbe), bag: emptyBag() };
+    branchDay.day.refundCount += 1;
+    branchDay.day.refundMinor += Number(row.total_minor);
+    branchDayBags.set(branchDayKey, branchDay);
   }
 
   const lateAmount = lateRows.rows.reduce((sum, row) => sum + Number(row.amount_minor ?? 0), 0);
@@ -699,6 +729,15 @@ export async function getSalesReport(
         recordedPaymentsMinor: recordedMinor(row.bag),
       };
     }),
+    branchDays: branchIds.flatMap((id) => period.dates.map((date) => {
+      const row = branchDayBags.get(`${id}:${date}`) ?? { day: emptyDay(date, includePickup), bag: emptyBag() };
+      return {
+        ...row.day,
+        branchId: id,
+        payments: paymentLines(row.bag, includePickup),
+        recordedPaymentsMinor: recordedMinor(row.bag),
+      };
+    })),
     voids: {
       count: voidCount,
       amountMinor: voidMinor,
