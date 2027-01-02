@@ -218,6 +218,96 @@ function finiteMinor(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+export type ShiftPaymentAllocation = {
+  cashMinor: number;
+  cardMinor: number;
+  cashCount: number;
+  cardCount: number;
+  posOrderCount: number;
+  sadadPosMinor: number;
+  sadadPosCount: number;
+  payAtPickupCount: number;
+  payAtPickupMinor: number;
+  sadadOrderCount: number;
+  sadadMinor: number;
+  sadadOrders: ShiftSadadOrder[];
+  totalSalesMinor: number;
+};
+
+/**
+ * One owner for shift payment allocation. Cash and card come from tender
+ * lines. Sadad POS, website Sadad and pay-at-pickup use the order total.
+ * Shift close and the sales report both call this so the figures stay aligned.
+ */
+export function allocateShiftPayments(
+  orders: readonly ShiftOrderFact[],
+  tenders: readonly ShiftTenderFact[],
+): ShiftPaymentAllocation {
+  const orderIds = new Set(orders.map((order) => order.id));
+  let cashMinor = 0;
+  let cardMinor = 0;
+  let cashCount = 0;
+  let cardCount = 0;
+  for (const tender of tenders) {
+    if (!orderIds.has(tender.orderId)) continue;
+    if (tender.kind === 'cash') {
+      cashMinor += tender.amountMinor;
+      cashCount += 1;
+    } else if (tender.kind === 'card') {
+      cardMinor += tender.amountMinor;
+      cardCount += 1;
+    }
+  }
+
+  let posOrderCount = 0;
+  let sadadPosMinor = 0;
+  let sadadPosCount = 0;
+  let payAtPickupCount = 0;
+  let payAtPickupMinor = 0;
+  let sadadOrderCount = 0;
+  let sadadMinor = 0;
+  const sadadOrders: ShiftSadadOrder[] = [];
+
+  for (const order of orders) {
+    if (order.paymentMethod === 'cash' || order.paymentMethod === 'card' || order.paymentMethod === 'split') {
+      posOrderCount += 1;
+    } else if (order.paymentMethod === 'sadad_app') {
+      posOrderCount += 1;
+      sadadPosCount += 1;
+      sadadPosMinor += order.totalMinor;
+    } else if (order.paymentMethod === 'pay_at_pickup') {
+      payAtPickupCount += 1;
+      payAtPickupMinor += order.totalMinor;
+    } else if (order.paymentMethod === 'sadad') {
+      sadadOrderCount += 1;
+      sadadMinor += order.totalMinor;
+      sadadOrders.push({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        totalMinor: order.totalMinor,
+        paidAt: order.paidAt,
+        reference: order.sadadReference,
+      });
+    }
+  }
+
+  return {
+    cashMinor,
+    cardMinor,
+    cashCount,
+    cardCount,
+    posOrderCount,
+    sadadPosMinor,
+    sadadPosCount,
+    payAtPickupCount,
+    payAtPickupMinor,
+    sadadOrderCount,
+    sadadMinor,
+    sadadOrders,
+    totalSalesMinor: cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor,
+  };
+}
+
 /** Old closed-shift JSON omitted refund fields; treat those as zero, never NaN. */
 export function normalizeShiftSummary(raw: unknown): ShiftSummary {
   const row = raw && typeof raw === 'object' ? raw as Partial<ShiftSummary> : {};
@@ -355,57 +445,17 @@ export function computeShiftSummary(input: {
   cashMovements?: readonly ShiftCashMovementLine[];
   varianceAlertMinor?: number;
 }): ShiftSummary {
-  const orderIds = new Set(input.orders.map((order) => order.id));
-  let cashMinor = 0;
-  let cardMinor = 0;
-  let cashCount = 0;
-  let cardCount = 0;
-  for (const tender of input.tenders) {
-    if (!orderIds.has(tender.orderId)) continue;
-    if (tender.kind === 'cash') {
-      cashMinor += tender.amountMinor;
-      cashCount += 1;
-    } else if (tender.kind === 'card') {
-      cardMinor += tender.amountMinor;
-      cardCount += 1;
-    }
-  }
-
-  let posOrderCount = 0;
-  let sadadPosMinor = 0;
-  let payAtPickupCount = 0;
-  let payAtPickupMinor = 0;
-  let sadadOrderCount = 0;
-  let sadadMinor = 0;
-  const sadadOrders: ShiftSadadOrder[] = [];
-
-  for (const order of input.orders) {
-    if (order.paymentMethod === 'cash' || order.paymentMethod === 'card' || order.paymentMethod === 'split') {
-      posOrderCount += 1;
-    } else if (order.paymentMethod === 'sadad_app') {
-      posOrderCount += 1;
-      sadadPosMinor += order.totalMinor;
-    } else if (order.paymentMethod === 'pay_at_pickup') {
-      payAtPickupCount += 1;
-      payAtPickupMinor += order.totalMinor;
-    } else if (order.paymentMethod === 'sadad') {
-      sadadOrderCount += 1;
-      sadadMinor += order.totalMinor;
-      sadadOrders.push({
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        totalMinor: order.totalMinor,
-        paidAt: order.paidAt,
-        reference: order.sadadReference,
-      });
-    }
-  }
+  const allocated = allocateShiftPayments(input.orders, input.tenders);
+  const {
+    cashMinor, cardMinor, cashCount, cardCount, posOrderCount,
+    sadadPosMinor, payAtPickupCount, payAtPickupMinor,
+    sadadOrderCount, sadadMinor, sadadOrders, totalSalesMinor,
+  } = allocated;
 
   const refunds = input.refunds ?? [];
   let refundMinor = 0;
   for (const refund of refunds) refundMinor += finiteMinor(refund.totalMinor);
 
-  const totalSalesMinor = cashMinor + cardMinor + sadadPosMinor + payAtPickupMinor + sadadMinor;
   const cashMovements = [...(input.cashMovements ?? [])];
   let payInMinor = 0;
   let payOutMinor = 0;

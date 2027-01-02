@@ -11,14 +11,24 @@ export type OperationCounts = { received:number; preparing:number; ready:number;
 /** Slim counts-only payload returned by /api/admin/operations for non-admin staff (no money figures). */
 export type OperationsCountsData = { generatedAt:string; range:{from:string;to:string}; counts:OperationCounts };
 export type Performance = { orders:number; completed:number; cancelled:number; paidSalesMinor:number; unpaidMinor:number; averageMinor:number; prepMinutes:number|null; acceptMinutes:number|null; collectionMinutes:number|null; timedOrders:number };
+export type DailySalesRow = {
+  date: string;
+  salesCount: number;
+  netSalesMinor: number;
+  payments: { key: string; label: string; labelAr: string; count: number; amountMinor: number }[];
+};
 export type OperationsData = OperationsCountsData & {
   metrics:Performance;
   series:{key:string;orders:number;salesMinor:number}[]; hourly:boolean;
   branches:({id:BranchId}&OperationCounts&{orders:number;salesMinor:number})[];
   popular:{dishId:string;name:string;nameAr:string;quantity:number}[];
   attention:{kind:'received'|'ready'|'unprinted';count:number;oldestAt:string|null}[];
+  dailySales: DailySalesRow[];
+  salesPayments: DailySalesRow['payments'];
+  salesConvention: string;
+  salesChannels: { key: string; label: string; labelAr: string; salesCount: number; netSalesMinor: number; shareBps: number }[];
 };
-export const expandViews = ['menu', 'branches', 'service', 'ledger'] as const;
+export const expandViews = ['menu', 'branches', 'service', 'ledger', 'payments'] as const;
 export type ExpandView = (typeof expandViews)[number];
 export type MenuPerformanceRow = {
   dishId: string; name: string; nameAr: string;
@@ -63,4 +73,9 @@ export type LedgerExpandData = {
   view: 'ledger'; generatedAt: string; range: { from: string; to: string }; hourly: boolean;
   rows: LedgerRow[];
 };
-export type OperationsExpandData = MenuPerformanceData | BranchComparisonData | ServiceExpandData | LedgerExpandData;
+export type PaymentsExpandData = {
+  view: 'payments'; generatedAt: string; range: { from: string; to: string };
+  convention: string; rows: DailySalesRow[]; totals: DailySalesRow;
+  tables: { id: string; title: string; titleAr: string; note: string | null; noteAr: string | null; columns: { label: string; labelAr: string; kind: string }[]; rows: { values: Array<string | number>; total?: boolean; kinds?: string[] }[] }[];
+};
+export type OperationsExpandData = MenuPerformanceData | BranchComparisonData | ServiceExpandData | LedgerExpandData | PaymentsExpandData;

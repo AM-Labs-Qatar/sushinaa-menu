@@ -7,10 +7,32 @@ import { formatOrderNumber } from '@/ordering/order-number';
 import type { MenuData } from '@/cms/schema';
 import type {
   BranchComparisonData, ExpandView, LedgerExpandData, MenuPerformanceData,
-  OperationsExpandData, ServiceExpandData,
+  OperationsExpandData, PaymentsExpandData, ServiceExpandData,
 } from '@/ordering/operations-contracts';
 import { filterMenuPerformance, sortMenuPerformance } from '@/ordering/operations-expand-helpers';
 import { OpsIcon } from './OperationsUI';
+
+function reportLabel(value: string, ar: boolean) {
+  if (!ar) return value;
+  const labels: Record<string, string> = {
+    'Net sales': 'صافي المبيعات', 'Number of sales': 'عدد المبيعات', 'Average sale': 'متوسط البيع', 'Items sold': 'الأصناف المباعة',
+    'Total discounts and comps': 'إجمالي الخصومات والمجاملات', Refunds: 'المبالغ المستردة', 'Gross sales': 'المبيعات الإجمالية',
+    'Less item discounts': 'خصومات الأصناف', 'Less complimentary items': 'الأصناف المجانية', 'Less order discounts': 'خصومات الطلب',
+    'Less coupons': 'القسائم', 'Legacy order adjustments': 'تسويات الطلبات القديمة', Cash: 'نقد', Card: 'بطاقة', Sadad: 'سداد',
+    'Pay at pickup': 'الدفع عند الاستلام', Total: 'الإجمالي', 'Total payments recorded': 'إجمالي المدفوعات المسجلة',
+    'Adjustments after payment': 'تسويات بعد الدفع', 'Staff orders': 'طلبات الموظفين', 'Website car pickup': 'استلام السيارة من الموقع',
+    'Website payments': 'مدفوعات الموقع', 'Earlier orders without a staff name': 'طلبات سابقة بلا اسم موظف',
+    'Earlier orders without a cashier': 'طلبات سابقة بلا أمين صندوق', 'Other items': 'أصناف أخرى', Other: 'أخرى',
+    'Customer request': 'طلب العميل', 'Wrong item': 'صنف خاطئ', 'Item unavailable': 'الصنف غير متوفر', 'Quality issue': 'مشكلة في الجودة',
+    'Staff error': 'خطأ الموظف', Goodwill: 'مجاملة', Loyalty: 'ولاء', 'Duplicate order': 'طلب مكرر', 'Test order': 'طلب تجريبي',
+    'Created in error': 'أُنشئ بالخطأ', Unavailable: 'غير متوفر', 'Branch closed': 'الفرع مغلق', Percentage: 'نسبة مئوية',
+    'Fixed amount': 'مبلغ ثابت', 'Shift totals match this report': 'إجمالي الورديات يطابق هذا التقرير',
+    'Money returned to customers': 'مبالغ أُعيدت للعملاء', 'Money still owed to customers': 'مبالغ ما زالت مستحقة للعملاء',
+    Spicy: 'حار', 'Not spicy': 'عادي', Sunday: 'الأحد', Monday: 'الاثنين', Tuesday: 'الثلاثاء', Wednesday: 'الأربعاء',
+    Thursday: 'الخميس', Friday: 'الجمعة', Saturday: 'السبت',
+  };
+  return labels[value] ?? value;
+}
 
 function expandQuery(view: ExpandView, branch: string, period: string, from: string, to: string) {
   const query = new URLSearchParams({ period, view });
@@ -51,6 +73,7 @@ export function DashboardExpand({
     branches: ['Branch comparison', 'مقارنة الفروع'],
     service: ['Speed and bottlenecks', 'السرعة والاختناقات'],
     ledger: ['Period ledger', 'سجل الفترة'],
+    payments: ['Daily sales by payment type', 'المبيعات اليومية حسب طريقة الدفع'],
   };
 
   useEffect(() => {
@@ -133,8 +156,96 @@ export function DashboardExpand({
         {data?.view === 'ledger' && (
           <LedgerExpand data={data} chart={chart} onChart={setChart} onExport={exportCsv} text={text} num={num} money={money} lang={lang} />
         )}
+        {data?.view === 'payments' && <PaymentsExpand data={data} text={text} num={num} money={money} ar={ar} branch={branch} />}
       </div>
     </dialog>
+  );
+}
+
+function PaymentsExpand({
+  data, text, num, money, ar, branch,
+}: {
+  data: PaymentsExpandData;
+  text: (en: string, arabic: string) => string;
+  num: (v: number) => string;
+  money: (v: number) => string;
+  ar: boolean;
+  branch: string;
+}) {
+  async function download(kind: 'pdf' | 'csv') {
+    const query = new URLSearchParams({ period: 'custom', from: data.range.from, to: data.range.to });
+    if (branch) query.set('branch', branch);
+    const response = await fetch(`/api/admin/sales-report/${kind}?${query}`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = `sushinaa-sales.${kind}`;
+    link.click();
+    URL.revokeObjectURL(href);
+  }
+  return (
+    <>
+      <p className="ops-inline-message">{data.convention}</p>
+      <div className="ops-expand-toolbar">
+        <button type="button" className="ops-quiet-button" onClick={() => void download('csv')}>{text('Download CSV', 'تنزيل CSV')}</button>
+        <button type="button" className="ops-quiet-button" onClick={() => void download('pdf')}>{text('Download PDF', 'تنزيل PDF')}</button>
+      </div>
+      <div className="ops-expand-table ops-daily-sales-table">
+        <table>
+          <thead>
+            <tr>
+              <th>{text('Business day', 'يوم العمل')}</th>
+              {data.totals.payments.map((line) => <th key={line.key} className="ops-num">{ar ? line.labelAr : line.label}</th>)}
+              <th className="ops-num">{text('Number of sales', 'عدد المبيعات')}</th>
+              <th className="ops-num">{text('Total', 'الإجمالي')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((row) => (
+              <tr key={row.date}>
+                <td>{row.date}</td>
+                {row.payments.map((line) => <td key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></td>)}
+                <td className="ops-num">{num(row.salesCount)}</td>
+                <td className="ops-num">{money(row.netSalesMinor)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th>{text('Total', 'الإجمالي')}</th>
+              {data.totals.payments.map((line) => <th key={line.key} className="ops-num"><span>{money(line.amountMinor)}</span><small>{num(line.count)}</small></th>)}
+              <th className="ops-num">{num(data.totals.salesCount)}</th>
+              <th className="ops-num">{money(data.totals.netSalesMinor)}</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {(data.tables ?? []).filter((table) => table.id !== 'daily').map((table) => (
+        <section key={table.id} className="ops-report-section">
+          <h3>{ar ? table.titleAr : table.title}</h3>
+          {table.note && <p className="ops-inline-message">{ar ? table.noteAr || table.note : table.note}</p>}
+          <div className="ops-expand-table">
+            <table>
+              <thead><tr>{table.columns.map((column, index) => <th key={column.label} className={column.kind === 'text' && !table.rows.some((row) => typeof row.values[index] === 'number') ? undefined : 'ops-num'}>{ar ? column.labelAr : column.label}</th>)}</tr></thead>
+              <tbody>
+                {table.rows.map((row, index) => (
+                  <tr key={`${table.id}-${index}`}>
+                    {row.values.map((value, cell) => {
+                      const kind = row.kinds?.[cell] ?? table.columns[cell]?.kind;
+                      const textValue = typeof value !== 'number' ? reportLabel(value, ar) : kind === 'money' ? money(value) : kind === 'share' ? `${(value / 100).toFixed(1)}%` : num(value);
+                      const Tag = row.total ? 'th' : 'td';
+                      return <Tag key={cell} className={typeof value === 'number' ? 'ops-num' : undefined}>{textValue}</Tag>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 

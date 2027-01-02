@@ -16,7 +16,7 @@ export const orderQuery = z.object({
   surface: z.enum(['pickup', 'staff']).optional(),
   /** Soft filter: only tickets punched by the signed-in staff user (server binds username). */
   mine: z.literal('1').optional(),
-  page: z.coerce.number().int().min(1).max(1000).default(1),
+  page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25), since: orderId.optional(),
   arrivedSince: z.iso.datetime().optional(),
   amendedSince: z.iso.datetime().optional(),

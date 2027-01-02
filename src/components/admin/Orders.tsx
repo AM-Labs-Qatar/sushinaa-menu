@@ -21,7 +21,7 @@ import { formatOrderArrival, formatQatarDateTime } from '@/lib/datetime';
 import { OpsIcon,useAdminClock,useOperations } from './OperationsUI';
 import { qatarDate } from '@/ordering/operations-calendar';
 import type { OrderIntent } from './Dashboard';
-import { HISTORY_DISPLAY_DAYS, historyEarliestDate, historyLatestDate, historyRangeAllowed } from '@/ordering/history-window';
+import { historyLatestDate } from '@/ordering/history-window';
 import { createLiveRefetchGate } from './live-refetch';
 
 type List=OrderListResult&{version?:string};
@@ -115,16 +115,21 @@ export function Orders({active,onUnread,onPoll,role,menu,branch='',view='active'
   </section>;
 }
 function historyDate(offset=0){return qatarDate(new Date(Date.now()+offset*86400000));}
-function applyPeriod(value:string,setFrom:(v:string)=>void,setTo:(v:string)=>void,history:boolean){
+function previousMonthRange(now=new Date()){
+  const today=qatarDate(now);
+  const [year,month]=today.split('-').map(Number);
+  const prevMonth=month===1?12:month-1;
+  const prevYear=month===1?year-1:year;
+  const from=`${prevYear}-${String(prevMonth).padStart(2,'0')}-01`;
+  const to=qatarDate(new Date(Date.parse(`${today.slice(0,8)}01T00:00:00+03:00`)-86400000));
+  return {from,to};
+}
+function applyPeriod(value:string,setFrom:(v:string)=>void,setTo:(v:string)=>void){
   if(value==='all'){setFrom('');setTo('');return;}
   if(value==='custom')return;
-  const offset=value==='today'?0:value==='yesterday'?-1:value==='30d'?-(HISTORY_DISPLAY_DAYS-1):value==='7d'?-6:-6;
-  let from=historyDate(offset);
-  if(history){
-    const earliest=historyEarliestDate();
-    if(from<earliest)from=earliest;
-  }
-  setFrom(from);
+  if(value==='prev'){const range=previousMonthRange();setFrom(range.from);setTo(range.to);return;}
+  const offset=value==='today'?0:value==='yesterday'?-1:value==='30d'?-30:value==='7d'?-6:-6;
+  setFrom(historyDate(offset));
   setTo(historyDate(value==='yesterday'?-1:0));
 }
 function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalToken,sound,onSound,soundSettings,onSoundSettings,onPreviewSound,autoPrint,onAutoPrint}:{view:'active'|'history'|'voided';branch:string;role:Role;menu:MenuData;revision:number;refresh:()=>void;intent:OrderIntent;approvalToken?:string;sound:boolean;onSound:()=>void;soundSettings:SoundSettings;onSoundSettings:(next:SoundSettings)=>void;onPreviewSound:(event:OrderSoundEvent)=>void;autoPrint:boolean;onAutoPrint:()=>void}){
@@ -134,7 +139,7 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
   const [mine,setMine]=useState(false);
   // Deep-link from Coupons: open detail, search that id, and drop the default 30d history window.
   const deepLink=Boolean(intent.orderId);
-  const [from,setFrom]=useState((history||voided)&&!deepLink?historyEarliestDate():''),[to,setTo]=useState((history||voided)&&!deepLink?historyLatestDate():''),[period,setPeriod]=useState((history||voided)&&!deepLink?'30d':'all');
+  const [from,setFrom]=useState((history||voided)&&!deepLink?historyDate(-30):''),[to,setTo]=useState((history||voided)&&!deepLink?historyLatestDate():''),[period,setPeriod]=useState((history||voided)&&!deepLink?'30d':'all');
   const [q,setQ]=useState(intent.orderId??''),[search,setSearch]=useState(intent.orderId??''),[page,setPage]=useState(1),[result,setResult]=useState<{key:string;data:List}|null>(null),[detail,setDetail]=useState<string|null>(intent.orderId??null),[error,setError]=useState('');
   const {data:operations,refresh:refreshCounts}=useOperations(branch,'today','','',view==='active',approvalToken);
   const now=useAdminClock();
@@ -143,10 +148,10 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
   for(const [key,value] of Object.entries({branch,status,from,to,q:search,unprinted:unprinted&&!history&&!voided?'1':'',surface,mine:mine?'1':''}))if(value)query.set(key,value);
   const queryKey=query.toString();
   const hasDates=Boolean(from||to);
-  // Deep-link opens detail by id; list may omit dates. Browse history always needs a window ≤ 31 days; the voided view is an audit view with the same window.
+  // Deep-link opens detail by id; list may omit dates. History and voided views accept any real from/to range.
   const valid=(history||voided)
-    ? (!hasDates&&deepLink)||Boolean(from&&to&&historyRangeAllowed(from,to))
-    : !hasDates||Boolean(from&&to&&from<=to&&(Date.parse(to)-Date.parse(from))/86400000<92);
+    ? (!hasDates&&deepLink)||Boolean(from&&to&&from<=to)
+    : !hasDates||Boolean(from&&to&&from<=to);
   useEffect(()=>{const timer=setTimeout(()=>{setSearch(q.trim());setPage(1);},200);return()=>clearTimeout(timer);},[q]);
   useEffect(()=>{if(!valid)return;const controller=new AbortController();fetch(`/api/admin/orders?${queryKey}`,{cache:'no-store',signal:controller.signal,...(approvalToken?{headers:{'x-supervisor-approval':approvalToken}}:{})}).then(async r=>{const body=await r.json();if(!r.ok)throw Error(body.code);setResult({key:queryKey,data:body});setError('');}).catch(e=>{if(e.name!=='AbortError')setError(e.message==='INVALID'?'INVALID':'LOAD_FAILED');});return()=>controller.abort();},[queryKey,revision,valid,approvalToken]);
   const num=(value:number)=>new Intl.NumberFormat(lang).format(value);const counts=operations?.counts;
@@ -171,15 +176,16 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
       </div>
       <div className="ops-order-controls">
         <div className="ops-control-field ops-order-search"><OpsIcon name="search" size={16}/><input type="search" maxLength={80} value={q} onChange={e=>setQ(e.target.value)} aria-label={text('Search orders','البحث في الطلبات')} placeholder={text('Search…','بحث…')}/></div>
-        <select aria-label={(history||voided)?text('History period','فترة السجل'):text('Date filter','تصفية التاريخ')} value={period} onChange={e=>{const value=e.target.value;setPeriod(value);setPage(1);applyPeriod(value,setFrom,setTo,history||voided);}}>
+        <select aria-label={(history||voided)?text('History period','فترة السجل'):text('Date filter','تصفية التاريخ')} value={period} onChange={e=>{const value=e.target.value;setPeriod(value);setPage(1);applyPeriod(value,setFrom,setTo);}}>
           {!history&&!voided&&<option value="all">{text('All dates','كل التواريخ')}</option>}
           <option value="today">{text('Today','اليوم')}</option>
           <option value="yesterday">{text('Yesterday','أمس')}</option>
           <option value="7d">{text('Last 7 days','آخر ٧ أيام')}</option>
-          <option value="30d">{text((history||voided)?`Last ${HISTORY_DISPLAY_DAYS} days`:'Last 30 days',(history||voided)?`آخر ${HISTORY_DISPLAY_DAYS} يوماً`:'آخر ٣٠ يوماً')}</option>
+          <option value="30d">{text((history||voided)?'Last 31 days':'Last 30 days',(history||voided)?'آخر ٣١ يوماً':'آخر ٣٠ يوماً')}</option>
+          {(history||voided)&&<option value="prev">{text('Previous month','الشهر السابق')}</option>}
           <option value="custom">{text('Custom dates','تواريخ مخصصة')}</option>
         </select>
-        {period==='custom'&&<><input type="date" aria-label={text('From','من')} min={(history||voided)?historyEarliestDate():undefined} max={(history||voided)?historyLatestDate():undefined} value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/><input type="date" aria-label={text('To','إلى')} min={(history||voided)?historyEarliestDate():undefined} max={(history||voided)?historyLatestDate():undefined} value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></>}
+        {period==='custom'&&<><input type="date" aria-label={text('From','من')} max={(history||voided)?historyLatestDate():undefined} value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/><input type="date" aria-label={text('To','إلى')} max={(history||voided)?historyLatestDate():undefined} value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></>}
         {!history&&!voided&&<button type="button" aria-pressed={unprinted} className="ops-unprinted-toggle" onClick={()=>{setUnprinted(v=>!v);setPage(1);}}><OpsIcon name="print" size={15}/>{text('Not printed','لم تُطبع')}{counts?` ${num(counts.unprinted)}`:''}</button>}
         {!history&&!voided&&<button type="button" className="ops-quiet-button ops-icon-btn" aria-pressed={sound} aria-label={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')} onClick={onSound} title={sound?text('Sound on','الصوت مفعّل'):text('Enable sound','تفعيل الصوت')}><OpsIcon name={sound?'sound':'muted'} size={16}/></button>}
         {!history&&!voided&&<OrderSoundSettings settings={soundSettings} muted={!sound} onChange={onSoundSettings} onPreview={onPreviewSound}/>}
@@ -188,7 +194,7 @@ function OrderWorkspace({view,branch,role,menu,revision,refresh,intent,approvalT
         {(history||voided)&&valid&&!(role!=='admin'&&approvalToken)&&<a className="ops-export" href={`/api/admin/orders/export?${queryKey}`}><OpsIcon name="export" size={15}/>{text('Export CSV','تصدير CSV')}</a>}
       </div>
     </div>
-    {!valid&&<p className="ops-inline-message" role="status">{(history||voided)?text(`History shows the last ${HISTORY_DISPLAY_DAYS} days only. Older orders stay stored for audit.` ,`يعرض السجل آخر ${HISTORY_DISPLAY_DAYS} يوماً فقط. تبقى الطلبات الأقدم محفوظة للتدقيق.`):text('Choose a valid date range of up to 92 days.','اختر فترة صحيحة لا تتجاوز ٩٢ يوماً.')}</p>}
+    {!valid&&<p className="ops-inline-message" role="status">{text('Choose a valid date range. The start date must be on or before the end date.','اختر فترة صحيحة. يجب أن يكون تاريخ البداية في يوم النهاية أو قبله.')}</p>}
     {error&&<div role="alert" className="staff-error">{error==='INVALID'?text('Check the filters and date range.','تحقق من عوامل التصفية والفترة الزمنية.'):text('Unable to load orders.','تعذّر تحميل الطلبات.')} <button onClick={refresh}>{text('Retry','إعادة المحاولة')}</button></div>}
     {!filteredData&&!error&&valid&&<div className="ops-orders-loading"><span className="ops-loading-dot"/>{text('Loading your orders…','جارٍ تحميل الطلبات…')}</div>}
     <div className={`ops-order-workspace${detail?' has-detail':''}${history||voided?' is-history':''}`}>

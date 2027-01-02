@@ -50,7 +50,7 @@ before(async () => {
       sql: `INSERT INTO orders(id,branch_id,status,payment_method,paid_at,session_hash,idempotency_key,request_hash,snapshot,total_minor,currency,customer_name,customer_phone,car_plate,created_at,updated_at,order_number,print_count,order_surface,voided_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       args: [
-        id(n), branch, status, extra.method ?? (paid ? 'mock' : 'pay_at_pickup'), paid ? created : null,
+        id(n), branch, status, extra.method ?? (paid ? 'sadad' : 'pay_at_pickup'), paid ? created : null,
         'session', String(n), 'request', JSON.stringify(snapshot), total, 'QAR', `Guest ${n}`, '55551234', `Q${n}23`,
         created, created, 101100000 + n, 0, extra.surface ?? 'pickup', extra.voided ? created : null,
       ],
@@ -194,4 +194,21 @@ test('period ledger uses Qatar buckets and subtracts coupons and voids from net 
   const csv = await expand.operationsLedgerCsv(all, operationsQuery.parse({ period: 'today' }), now);
   assert.equal(csv.csv.startsWith('\uFEFF'), true);
   assert.match(csv.csv, /"12:00"/);
+});
+
+test('daily sales expand uses the shared report and includes a single-day row', async () => {
+  const result = await expand.operationsExpand(all, operationsQuery.parse({ period: 'today' }), 'payments', now);
+  assert.equal(result.view, 'payments');
+  if (result.view !== 'payments') return;
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0]?.date, '2026-11-05');
+  assert.equal(result.totals.netSalesMinor, 14500);
+  assert.equal(result.totals.salesCount, 3);
+  assert.equal(result.rows[0]?.payments.find((line) => line.key === 'cash')?.amountMinor, 4000);
+  assert.equal(result.rows[0]?.payments.find((line) => line.key === 'card')?.amountMinor, 6000);
+  assert.equal(result.rows[0]?.payments.find((line) => line.key === 'sadad')?.amountMinor, 4500);
+  const scoped = await expand.operationsExpand(town, operationsQuery.parse({ period: 'today' }), 'payments', now);
+  assert.equal(scoped.view, 'payments');
+  if (scoped.view !== 'payments') return;
+  assert.equal(scoped.totals.netSalesMinor, 8500);
 });
