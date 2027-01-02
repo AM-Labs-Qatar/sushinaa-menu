@@ -35,8 +35,6 @@ html, body { width: 80mm; margin: 0; padding: 0; background: #fff; color: #000; 
 .thermal-row { display: flex; align-items: baseline; justify-content: space-between; gap: 3mm; }
 .thermal-row > :first-child { flex: 1; min-width: 0; text-align: left; }
 .thermal-row > :last-child { flex: none; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.thermal-detail { margin: 0 0 1.2mm; }
-.thermal-detail p { margin: 0.2mm 0; }
 .thermal-rule { border: 0; border-top: 1px dashed #000; margin: 2.5mm 0; }
 `;
 
@@ -47,23 +45,23 @@ function shown(value: string | number, kind: SalesReportCellKind | undefined) {
   return String(value);
 }
 
+function receiptAmountIndex(table: SalesReportTable) {
+  const net = table.columns.findIndex((column, index) => index > 0 && column.label.startsWith('Net sales'));
+  if (net > 0) return net;
+  for (let index = table.columns.length - 1; index > 0; index -= 1) {
+    if (table.columns[index]?.kind === 'money') return index;
+  }
+  return Math.max(1, table.columns.length - 1);
+}
+
 function section(table: SalesReportTable) {
   const lines = [`<h2>${escapeHtml(table.title)}</h2>`];
   if (table.note) lines.push(`<p>${escapeHtml(table.note)}</p>`);
+  const amountIndex = receiptAmountIndex(table);
   for (const row of table.rows) {
     const label = String(row.values[0] ?? '');
-    if (row.values.length === 2) {
-      const amount = shown(row.values[1], row.kinds?.[1] ?? table.columns[1]?.kind);
-      lines.push(`<p class="thermal-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(String(amount))}</span></p>`);
-      continue;
-    }
-    lines.push(`<div class="thermal-detail"><p>${escapeHtml(label)}</p>`);
-    row.values.slice(1).forEach((value, index) => {
-      const column = table.columns[index + 1];
-      const amount = shown(value, row.kinds?.[index + 1] ?? column?.kind);
-      lines.push(`<p class="thermal-row"><span>${escapeHtml(column?.label ?? '')}</span><span>${escapeHtml(String(amount))}</span></p>`);
-    });
-    lines.push('</div>');
+    const amount = shown(row.values[amountIndex], row.kinds?.[amountIndex] ?? table.columns[amountIndex]?.kind);
+    lines.push(`<p class="thermal-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(String(amount))}</span></p>`);
   }
   return lines.join('');
 }
